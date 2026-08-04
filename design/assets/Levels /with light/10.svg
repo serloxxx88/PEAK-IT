@@ -1,0 +1,47 @@
+<svg viewBox="0 0 99.2614 99.2614" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="99.261353" height="99.261353" fill="none" customFrame="#000000">
+	<defs>
+		<g id="pixso_custom_effect_8">
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="0.583101034" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="1.16620207" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="4.08170748" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="8.16341496" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="13.9944248" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(232,1,40)" fill-opacity="1" effectType="dropShadow" stdDeviation="24.4902439" radius="0" />
+		</g>
+		<filter id="filter_8" width="99.261353" height="99.261353" x="0.000000" y="0.000000" filterUnits="userSpaceOnUse" customEffect="url(#pixso_custom_effect_8)" color-interpolation-filters="sRGB">
+			<feFlood flood-opacity="0" result="BackgroundImageFix" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="0.194367006" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_1" in2="BackgroundImageFix" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="0.388734013" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_2" in2="effect_dropShadow_1" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="1.36056912" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_3" in2="effect_dropShadow_2" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="2.72113824" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_4" in2="effect_dropShadow_3" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="4.66480827" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_5" in2="effect_dropShadow_4" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="8.16341496" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.909804 0 0 0 0 0.00392157 0 0 0 0 0.156863 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_6" in2="effect_dropShadow_5" mode="normal" />
+			<feBlend result="shape" in="SourceGraphic" in2="effect_dropShadow_6" mode="normal" />
+		</filter>
+	</defs>
+	<g id="10">
+		<g filter="url(#filter_8)">
+			<ellipse id="свечение" rx="25.140436" ry="25.140438" cx="25.1404362" cy="25.1404381" fill="rgb(32,33,38)" transform="matrix(-1,0,0,1,74.7711,24.4902)" />
+		</g>
+		<path id="Вектор 50" d="M49.6308 34.9651C41.5312 34.9651 34.9652 41.5311 34.9652 49.6307C34.9652 53.6723 36.6001 57.332 39.2446 59.9847L35.1689 64.0634C31.4204 60.3594 29.199 55.4743 29.199 49.7881L29.199 49.6307C29.199 38.3465 38.3466 29.1989 49.6308 29.1989C58.1195 29.1989 65.3993 34.376 68.4852 41.7447C71.6248 48.9971 70.1636 57.8541 64.1256 64.0634L60.0197 59.9847C60.0197 59.9847 63.0988 57.2711 64.0325 52.4629C64.9662 47.6547 63.1802 44.0088 63.1802 44.0088C60.9748 38.6987 55.739 34.9651 49.6308 34.9651Z" fill="rgb(232,1,40)" fill-rule="evenodd" />
+		<path id="" d="M47.2738 43.5259L47.2738 54.5618L45.9498 55.699L44.6549 55.699L44.6549 46.5515L42.8038 48.083L41.6127 46.5889L45.1488 43.5259L47.2738 43.5259ZM57.5944 49.7847Q57.5944 52.4534 56.5734 54.1011Q55.4528 55.919 53.3444 55.919Q51.2194 55.919 50.1113 54.1509Q49.0778 52.4866 49.0778 49.7847Q49.0778 47.0454 50.1113 45.2442Q51.2194 43.3059 53.3071 43.3059Q55.6894 43.3059 56.8266 45.8045Q57.5944 47.5061 57.5944 49.7847ZM53.2905 53.7608Q54.2451 53.7608 54.6186 52.5032Q54.9921 51.2788 54.9921 49.8013Q54.9921 48.4068 54.7016 47.0952Q54.3447 45.4641 53.3071 45.4641Q52.34 45.4641 51.9997 46.9956Q51.6926 48.2864 51.6926 49.8013Q51.6926 51.3826 52.0661 52.5862Q52.4438 53.7608 53.2905 53.7608Z" fill="rgb(255,255,255)" fill-rule="nonzero" />
+	</g>
+</svg>
