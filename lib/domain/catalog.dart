@@ -69,27 +69,33 @@ farmer|Прогулка фермера|Кор|Гантели|carry|Перено�
 hang|Вис на перекладине|Предплечья|Турник|time|Длительность непрерывного виса.
 """;
 final templates = [
-  template('Всё тело · старт', 2, 10, {
+  template('full-body', 'Всё тело · старт', 2, 10, {
     1: 'legpress chest lat bridge',
     4: 'goblet row pressup plank',
   }),
-  template('Силовой фитнес', 3, 8, {
+  template('fitness', 'Силовой фитнес', 3, 8, {
     1: 'squat bench row plank',
     3: 'rdl shoulder lat lunge',
     5: 'legpress dbpress pull farmer',
   }),
-  template('Бодибилдинг', 3, 10, {
+  template('bodybuilding', 'Бодибилдинг', 3, 10, {
     1: 'incline pec shoulder laterals rope',
     3: 'lat barrow reverse curl hammer',
     5: 'squat legcurl extend thrust calf',
   }),
-  template('Базовое троеборье', 3, 5, {
+  template('powerlifting', 'Базовое троеборье', 3, 5, {
     1: 'squat bench row',
     3: 'deadlift ohp lat',
     5: 'bench front rdl',
   }),
 ];
-Plan template(String name, int sets, int reps, Map<int, String> days) => Plan(
+Plan template(
+  String key,
+  String name,
+  int sets,
+  int reps,
+  Map<int, String> days,
+) => Plan(
   name,
   days.map(
     (k, v) => MapEntry(
@@ -100,4 +106,5 @@ Plan template(String name, int sets, int reps, Map<int, String> days) => Plan(
       }).toList(),
     ),
   ),
+  id: 'template:$key',
 );

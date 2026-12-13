@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:flutter/foundation.dart' show listEquals;
 import '../ui.dart';
 import 'workout.dart';
 import 'plans.dart';
@@ -10,63 +11,26 @@ class Trend extends StatelessWidget {
   final String name;
   final Color color;
   const Trend(this.name, this.values, this.color, {super.key});
+
   @override
   Widget build(BuildContext context) {
-    final maxValue = values.fold<double>(0, (n, p) => max(n, p.value));
-    final minValue = values.fold<double>(maxValue, (n, p) => min(n, p.value));
+    var maxValue = values.firstOrNull?.value ?? 0.0;
+    var minValue = maxValue;
+    for (final p in values) {
+      maxValue = max(maxValue, p.value);
+      minValue = min(minValue, p.value);
+    }
+    final latest = values.lastOrNull;
+    final span = values.isEmpty ? 0 : values.last.day - values.first.day;
+    final step = (maxValue - minValue) / 4;
+    final showTicks =
+        step >= .01 && MediaQuery.textScalerOf(context).scale(11) <= 17;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(child: gradientText(name, weight: FontWeight.w600)),
-                if (values.isNotEmpty)
-                  label(numText(values.last.value), color: color, bold: true),
-              ],
-            ),
-            gap(),
-            if (values.isEmpty)
-              label('Нет данных за период')
-            else ...[
-              SizedBox(
-                height: 125,
-                child: Row(
-                  children: [
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        gradientText(numText(maxValue), size: 11),
-                        if (maxValue != minValue)
-                          gradientText(numText(minValue), size: 11),
-                      ],
-                    ),
-                    gap(),
-                    Expanded(
-                      child: CustomPaint(
-                        painter: _Curve(values, color, minValue, maxValue),
-                        size: Size.infinite,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              gap(6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  gradientText(stamp(values.first.day), size: 11),
-                  if (values.length > 1)
-                    gradientText(stamp(values.last.day), size: 11),
-                ],
-              ),
-            ],
-          ],
-        ),
-        color: Colors.black,
-        tap: values.isEmpty
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GlassPanel(
+        radius: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        onTap: latest == null
             ? null
             : () => push(
                 context,
@@ -75,6 +39,75 @@ class Trend extends StatelessWidget {
                     stat(stamp(p.day), numText(p.value), color: color),
                 ]),
               ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              children: [
+                label(name, size: 14, bold: true, align: TextAlign.center),
+                if (latest != null)
+                  label(numText(latest.value), color: color, bold: true),
+              ],
+            ),
+            gap(4),
+            if (latest == null)
+              label('Нет данных за период', size: 13, align: TextAlign.center)
+            else ...[
+              SizedBox(
+                height: values.length == 1 ? 64 : 144,
+                child: Row(
+                  children: [
+                    if (maxValue != minValue) ...[
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 56),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final v in [
+                              maxValue,
+                              if (showTicks) ...[
+                                maxValue - step,
+                                maxValue - 2 * step,
+                                maxValue - 3 * step,
+                              ],
+                              minValue,
+                            ])
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: label(numText(v), size: 11),
+                              ),
+                          ],
+                        ),
+                      ),
+                      gap(8),
+                    ],
+                    Expanded(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _Curve(values, color, minValue, maxValue),
+                          size: Size.infinite,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                mainAxisAlignment: span == 0
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(child: label(stamp(values.first.day), size: 11)),
+                  if (span > 0)
+                    Flexible(child: label(stamp(latest.day), size: 11)),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -85,47 +118,58 @@ class _Curve extends CustomPainter {
   final Color color;
   final double low, high;
   _Curve(this.points, this.color, this.low, this.high);
+
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = line;
-    for (int i = 0; i < 5; i++) {
-      final y = 5 + (size.height - 10) * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    const inset = 8.0, left = 2.0;
+    final bottom = size.height - inset;
+    final grid = Paint()
+      ..color = line
+      ..strokeWidth = .8;
+    for (final x in [left, size.width / 2]) {
+      canvas.drawLine(Offset(x, inset), Offset(x, bottom), grid);
     }
-    final path = Path();
+    for (int i = 1; i <= 4; i++) {
+      final y = inset + (bottom - inset) * i / 4;
+      canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
+    }
+    if (points.length == 1) {
+      canvas.drawCircle(size.center(Offset.zero), 3, Paint()..color = color);
+      return;
+    }
     final span = points.last.day - points.first.day;
-    final dots = <Offset>[];
-    for (final (i, p) in points.indexed) {
+    final path = Path();
+    for (final (index, point) in points.indexed) {
       final x = span == 0
           ? size.width / 2
-          : 5 + (size.width - 10) * (p.day - points.first.day) / span;
+          : left +
+                (size.width - 2 * left) * (point.day - points.first.day) / span;
       final y = low == high
           ? size.height / 2
-          : 5 + (size.height - 10) * (high - p.value) / (high - low);
-      if (i == 0) {
+          : inset + (bottom - inset) * (high - point.value) / (high - low);
+      if (index == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
-      dots.add(Offset(x, y));
     }
     canvas.drawPath(
       path,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..strokeJoin = StrokeJoin.round,
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
     );
-    if (points.length < 32) {
-      for (final p in dots) {
-        canvas.drawCircle(p, 3, Paint()..color = color);
-      }
-    }
   }
 
   @override
-  bool shouldRepaint(_Curve old) => points != old.points || color != old.color;
+  bool shouldRepaint(_Curve old) =>
+      color != old.color ||
+      low != old.low ||
+      high != old.high ||
+      !listEquals(points, old.points);
 }
 
 class StatisticsScreen extends StatefulWidget {
@@ -173,6 +217,71 @@ class _StatisticsState extends State<StatisticsScreen> {
     );
   }
 
+  Widget _filter(
+    String name,
+    String value,
+    VoidCallback onTap, {
+    VoidCallback? clear,
+  }) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+    minTileHeight: 64,
+    title: label(name, size: 13, bold: true),
+    subtitle: Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Text(
+        value,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 15, color: AppColors.silver),
+      ),
+    ),
+    onTap: onTap,
+    trailing: clear == null
+        ? const Icon(Icons.expand_more, size: 18, color: muted)
+        : IconButton(
+            tooltip: 'Сбросить упражнение',
+            onPressed: clear,
+            icon: const Icon(Icons.close, size: 18, color: muted),
+          ),
+  );
+
+  Widget _noData() {
+    final filtered = program != null || exercise != null || period != 0;
+    return GlassPanel(
+      radius: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      child: Column(
+        children: [
+          label(
+            'Пока нет результатов',
+            size: 17,
+            bold: true,
+            color: Colors.white,
+            align: TextAlign.center,
+          ),
+          gap(8),
+          label(
+            filtered
+                ? 'По выбранным условиям нет завершённых тренировок.'
+                : 'Завершите тренировку, чтобы увидеть графики и сводку. Разминка и черновики в расчёт не входят.',
+            align: TextAlign.center,
+          ),
+          if (filtered) ...[
+            gap(8),
+            TextButton(
+              onPressed: () => setState(() {
+                program = null;
+                exercise = null;
+                period = 0;
+              }),
+              child: const Text('Сбросить фильтры'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => live(() {
     final end = period == -1 ? to! : today();
@@ -186,7 +295,7 @@ class _StatisticsState extends State<StatisticsScreen> {
           (w) =>
               w.day >= begin &&
               w.day <= end &&
-              (program == null || program == w.plan) &&
+              (program == null || program == w.source) &&
               (exercise == null ||
                   w.moves.any(
                     (m) => m.ex.id == exercise!.id && m.work.isNotEmpty,
@@ -237,22 +346,32 @@ class _StatisticsState extends State<StatisticsScreen> {
         }
       }
     }
-    final selected = diary.plans.where((p) => p.id == program).firstOrNull;
+    final sources = [
+      ...diary.plans.where(
+        (p) =>
+            !diary.deletedPlans.contains(p.id) ||
+            diary.history.any((w) => w.source == p.id),
+      ),
+      ...templates.where((p) => diary.history.any((w) => w.source == p.id)),
+    ];
+    final selected = sources.where((p) => p.id == program).firstOrNull;
+    const divider = Divider(height: 1, indent: 14, endIndent: 14, color: line);
     final content = <Widget>[
-      box(
-        Column(
+      GlassPanel(
+        radius: 14,
+        raised: true,
+        child: Column(
           children: [
-            item(
+            _filter(
+              'Период',
               period == -1
                   ? '${stamp(begin)} — ${stamp(end)}'
                   : periods[period]!,
               periodPicker,
-              sub: 'Период',
-              filter: true,
-              icon: Icons.calendar_month_outlined,
             ),
-            const Divider(),
-            item(
+            divider,
+            _filter(
+              'Программа',
               selected?.name ?? 'Все программы',
               () => sheet<void>(
                 context,
@@ -262,118 +381,119 @@ class _StatisticsState extends State<StatisticsScreen> {
                     setState(() => program = null);
                     close(c);
                   }),
-                  for (final (i, p) in diary.plans.indexed)
-                    item('${p.name} · №${i + 1}', () {
-                      setState(() => program = p.id);
-                      close(c);
-                    }),
+                  for (final p in sources)
+                    item(
+                      diary.deletedPlans.contains(p.id)
+                          ? '${p.name} · удалена'
+                          : diary.plans.contains(p)
+                          ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
+                          : p.name,
+                      () {
+                        setState(() => program = p.id);
+                        close(c);
+                      },
+                    ),
                 ],
               ),
-              filter: true,
-              icon: Icons.list_alt,
             ),
-            const Divider(),
-            item(
+            divider,
+            _filter(
+              'Упражнение',
               exercise?.name ?? 'Все упражнения',
               () async {
                 final e = await chooseExercise(context);
                 if (e != null && mounted) setState(() => exercise = e);
               },
-              filter: true,
-              icon: Icons.fitness_center,
-              tail: exercise == null
+              clear: exercise == null
                   ? null
-                  : IconButton(
-                      onPressed: () => setState(() => exercise = null),
-                      icon: const Icon(Icons.clear),
-                    ),
+                  : () => setState(() => exercise = null),
             ),
           ],
         ),
-        color: Colors.black,
-        outlined: true,
-        padding: 6,
       ),
-      gap(18),
-      if (t.workouts == 0) ...[
-        section('Пока нет результатов'),
-        label(
-          'Завершите тренировку или измените фильтры. Разминка и черновики в сводку не входят.',
-        ),
-        gap(18),
-      ],
-      graph(
-        'Тоннаж · $unit',
-        green,
-        (v) => v.weighted == 0 ? null : v.volume / factor,
-      ),
-      graph(
-        'Длительность занятий · мин',
-        AppColors.silver,
-        (v) => v.elapsed / 60,
-      ),
-      graph(
-        'Плотность нагрузки · $unit/мин',
-        AppColors.orange,
-        (v) => v.density == null ? null : v.density! * 1000 / factor,
-      ),
-      if (exercise?.kind == Format.weight) ...[
+      gap(12),
+      if (t.workouts == 0)
+        _noData()
+      else ...[
         graph(
-          'Расчётный 1ПМ · $unit',
+          'Тоннаж · $unit',
           green,
-          (v) => v.strength == null ? null : v.strength! / factor,
+          (v) => v.weighted == 0 ? null : v.volume / factor,
         ),
         graph(
-          'Максимальный вес · $unit',
-          orange,
-          (v) => v.heaviest == null ? null : v.heaviest! / factor,
+          'Длительность занятий · мин',
+          AppColors.silver,
+          (v) => v.elapsed / 60,
         ),
-      ] else if (exercise != null)
-        Trend(exercise!.kind.timed ? 'Время · с' : 'Повторения', [
-          for (final e in byDay.entries)
-            (
-              day: e.key,
-              value: e.value
-                  .expand((w) => w.moves)
-                  .where((m) => m.ex.id == exercise!.id)
-                  .expand((m) => m.work)
-                  .fold<double>(0, (n, a) => n + a.seconds + a.reps),
-            ),
-        ], green)
-      else
-        label(
-          'Выберите упражнение, чтобы увидеть его динамику и расчётный 1ПМ.',
+        graph(
+          'Плотность нагрузки · $unit/мин',
+          AppColors.orange,
+          (v) => v.density == null ? null : v.density! * 1000 / factor,
         ),
-      section('Сводка'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Column(
-          children: [
-            stat('Тренировок', '${t.workouts}'),
-            stat('Упражнений', '${t.moves}'),
-            stat('Разновидностей', '${t.unique.length}'),
-            stat('Подходов', '${t.sets}'),
-            stat('Повторений', '${t.reps}'),
-            stat('Общее время', clock(t.elapsed)),
-            stat(
-              'Среднее время',
-              t.workouts > 0 ? clock(t.elapsed ~/ t.workouts) : '—',
-            ),
-            stat('Общий тоннаж', t.weighted > 0 ? diary.weight(t.volume) : '—'),
-            stat(
-              'Средний тоннаж',
-              t.weighted > 0
-                  ? diary.weight((t.volume / t.weighted).round())
-                  : '—',
-            ),
-            if (exercise == null)
-              stat(
-                'Выполнение плана',
-                done + miss == 0 ? '—' : '$done из ${done + miss}',
+        if (exercise?.kind == Format.weight) ...[
+          graph(
+            'Расчётный 1ПМ · $unit',
+            green,
+            (v) => v.strength == null ? null : v.strength! / factor,
+          ),
+          graph(
+            'Максимальный вес · $unit',
+            orange,
+            (v) => v.heaviest == null ? null : v.heaviest! / factor,
+          ),
+        ] else if (exercise != null)
+          Trend(exercise!.kind.timed ? 'Время · с' : 'Повторения', [
+            for (final e in byDay.entries)
+              (
+                day: e.key,
+                value: e.value
+                    .expand((w) => w.moves)
+                    .where((m) => m.ex.id == exercise!.id)
+                    .expand((m) => m.work)
+                    .fold<double>(0, (n, a) => n + a.seconds + a.reps),
               ),
-          ],
+          ], green)
+        else
+          label(
+            'Выберите упражнение, чтобы увидеть его динамику и расчётный 1ПМ.',
+          ),
+      ],
+      if (t.workouts > 0 || (exercise == null && done + miss > 0)) ...[
+        if (exercise == null) gap(12),
+        GlassPanel(
+          radius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            children: [
+              stat('Тренировок', '${t.workouts}'),
+              stat('Упражнений', '${t.moves}'),
+              stat('Разновидностей', '${t.unique.length}'),
+              stat('Подходов', '${t.sets}'),
+              stat('Повторений', '${t.reps}'),
+              stat('Общее время', clock(t.elapsed)),
+              stat(
+                'Среднее время',
+                t.workouts > 0 ? clock(t.elapsed ~/ t.workouts) : '—',
+              ),
+              stat(
+                'Общий тоннаж',
+                t.weighted > 0 ? diary.weight(t.volume) : '—',
+              ),
+              stat(
+                'Средний тоннаж',
+                t.weighted > 0
+                    ? diary.weight((t.volume / t.weighted).round())
+                    : '—',
+              ),
+              if (exercise == null)
+                stat(
+                  'Выполнение плана',
+                  done + miss == 0 ? '—' : '$done из ${done + miss}',
+                ),
+            ],
+          ),
         ),
-      ),
+      ],
       if (list.isNotEmpty) ...[
         section('Занятия'),
         for (final s in list.reversed) sessionTile(context, s),

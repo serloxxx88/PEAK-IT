@@ -4,8 +4,8 @@ import '../ui.dart';
 import 'plans.dart';
 import 'workout.dart';
 import 'athlete.dart';
-
-const appVersion = '0.1-beta';
+import 'calculators.dart';
+import 'glass_settings.dart';
 
 const avatars = [
   Icons.bolt,
@@ -15,9 +15,18 @@ const avatars = [
   Icons.rocket_launch,
   Icons.sports_martial_arts,
 ];
+const _avatarNames = [
+  'Молния',
+  'Гантель',
+  'Огонь',
+  'Гора',
+  'Ракета',
+  'Единоборства',
+];
+
 Widget avatar(int i) => CircleAvatar(
-  backgroundColor: AppColors.yellow,
   radius: 26,
+  backgroundColor: AppColors.yellow,
   child: Icon(avatars[i], color: Colors.black, size: 28),
 );
 
@@ -59,58 +68,84 @@ class _RecordText extends StatelessWidget {
 
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({required this.peak, required this.onEdit});
-  final Peak? peak;
+  final WeightRecord? peak;
   final VoidCallback onEdit;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    borderRadius: BorderRadius.circular(4),
-    clipBehavior: Clip.antiAlias,
-    child: Ink(
-      decoration: const BoxDecoration(gradient: AppColors.card),
-      child: InkWell(
-        onTap: onEdit,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 96),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final score = store.score;
+      final stacked =
+          peak != null &&
+          (constraints.maxWidth < 320 ||
+              MediaQuery.textScalerOf(context).scale(14) > 16);
+      final identity = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 22),
+        child: Row(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
               children: [
-                Center(child: avatar(diary.avatar)),
-                gap(),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        title(diary.name.isEmpty ? 'Мой профиль' : diary.name),
-                        label(
-                          store.score == null
-                              ? 'Изменить профиль'
-                              : '${store.score!.r} ELO · Уровень ${store.score!.rank}',
-                          size: 12,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (peak case final record?)
-                  Expanded(child: _record(record))
-                else
-                  const Icon(Icons.edit_outlined, color: muted),
+                avatar(diary.avatar),
+                if (score != null) levelIcon(score.rank, size: 17),
               ],
             ),
-          ),
+            gap(12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    diary.name.isEmpty ? 'Мой профиль' : diary.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 18,
+                    ),
+                  ),
+                  gap(4),
+                  label(
+                    score == null ? 'Изменить профиль' : '${score.r} ELO',
+                    size: 13,
+                  ),
+                ],
+              ),
+            ),
+            if (peak == null || stacked)
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(Icons.edit_outlined, color: muted, size: 19),
+              ),
+          ],
         ),
-      ),
-    ),
+      );
+      final record = peak;
+      return GlassPanel(
+        radius: 14,
+        raised: true,
+        onTap: onEdit,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: record == null
+            ? identity
+            : stacked
+            ? Column(children: [identity, const Divider(), _record(record)])
+            : IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: Center(child: identity)),
+                    gap(8),
+                    SizedBox(width: 124, child: _record(record)),
+                  ],
+                ),
+              ),
+      );
+    },
   );
 
-  Widget _record(Peak record) => Stack(
+  Widget _record(WeightRecord record) => Stack(
     alignment: Alignment.center,
     clipBehavior: Clip.none,
     children: [
@@ -141,27 +176,34 @@ class _ProfileCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            gradientText(
-              'Рекорд · ${record.type}',
-              size: 11,
-              gradient: AppColors.recordTitle,
+            label(
+              'Последний рекорд',
+              size: 12,
+              bold: true,
               align: TextAlign.center,
             ),
             gap(5),
-            _RecordText(
-              record.unit == 'g'
-                  ? diary.weight(record.value)
-                  : '${record.value} ${record.unit}',
-              size: 18,
-              bold: true,
-            ),
-            _RecordText(record.ex.name, size: 10),
+            _RecordText(diary.weight(record.grams), size: 20, bold: true),
+            _RecordText(record.exercise.name, size: 11),
           ],
         ),
       ),
     ],
   );
 }
+
+Widget _rowGroup(List<Widget> rows, {double indent = 18}) => GlassPanel(
+  radius: 14,
+  child: Column(
+    children: [
+      for (final (index, row) in rows.indexed) ...[
+        if (index > 0)
+          Divider(height: 1, indent: indent, endIndent: 18, thickness: .6),
+        row,
+      ],
+    ],
+  ),
+);
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -175,16 +217,26 @@ class ProfileScreen extends StatelessWidget {
         field(name, 'Имя'),
         gap(18),
         Wrap(
-          spacing: 6,
+          alignment: WrapAlignment.center,
+          spacing: 8,
           runSpacing: 10,
           children: [
             for (var i = 0; i < avatars.length; i++)
-              InkWell(
-                onTap: () {
-                  index = i;
-                  update();
-                },
-                child: Opacity(opacity: i == index ? 1 : .4, child: avatar(i)),
+              Semantics(
+                label: _avatarNames[i],
+                selected: index == i,
+                button: true,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    index = i;
+                    update();
+                  },
+                  child: Opacity(
+                    opacity: i == index ? 1 : .4,
+                    child: avatar(i),
+                  ),
+                ),
               ),
           ],
         ),
@@ -204,36 +256,49 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => live(() {
-    final peak = records(diary.history).lastOrNull;
+    final peak = heaviestLift(diary.history);
     return tab(
       'Профиль',
       [
         _ProfileCard(peak: peak, onEdit: () => edit(context)),
-        gap(22),
-        const Divider(),
-        gap(8),
-        for (final entry in <(String, Widget)>[
-          ('Программы', const Programs()),
-          ('Упражнения', const Library()),
-          ('История', const History()),
-          ('Замеры', const Measurements()),
-          ('Рейтинг', const RatingPage()),
-          ('Рекорды и достижения', const Achievements()),
-          ('Справочник', const Guide()),
-          ('Калькуляторы', const Calculators()),
-          ('Настройки', const Settings()),
+        const Divider(height: 20, color: line),
+        for (final (name, screen) in const <(String, Widget)>[
+          ('Программы', Programs()),
+          ('Упражнения', Library()),
+          ('История', History()),
+          ('Замеры', Measurements()),
+          ('Рейтинг', RatingPage()),
+          ('Рекорды и достижения', Achievements()),
+          ('Справочник', Guide()),
+          ('Калькуляторы', Calculators()),
+          ('Настройки', Settings()),
         ]) ...[
-          gap(12),
-          action(
-            entry.$1,
-            () => push(context, entry.$2),
-            primary: false,
-            profileMenu: true,
+          GlassPanel(
+            radius: 14,
+            onTap: () => push(context, screen),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Center(
+                  child: label(name, size: 18, align: TextAlign.center),
+                ),
+              ),
+            ),
           ),
+          gap(6),
         ],
       ],
-      footer: const Center(
-        child: Text(appVersion, style: TextStyle(color: muted, fontSize: 12)),
+      footer: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Text(
+          store.appVersion ?? 'PEAK-IT',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: muted, fontSize: 12, letterSpacing: .5),
+        ),
       ),
     );
   });
@@ -264,7 +329,7 @@ class Settings extends StatelessWidget {
         replay(imported, store.groups, today());
         if (!await confirm(
           context,
-          'Профиль: ${imported.name.isEmpty ? "Без имени" : imported.name}\nТренировок: ${imported.history.length}\nЗамеров: ${imported.body.length}\nПрограмм: ${imported.plans.length}\nЧерновик: ${imported.draft == null ? "нет" : "есть"}\n\nПолностью заменить текущий дневник? Предыдущая версия сохранится на устройстве до следующего восстановления.',
+          'Профиль: ${imported.name.isEmpty ? "Без имени" : imported.name}\nТренировок: ${imported.history.length}\nЗамеров: ${imported.body.length}\nПрограмм: ${imported.visiblePlans.length}\nЧерновиков программ: ${imported.planDrafts.length}\nЧерновик тренировки: ${imported.draft == null ? "нет" : "есть"}\n\nПолностью заменить текущий дневник? Предыдущая версия сохранится на устройстве до следующего восстановления.',
           yes: 'Заменить',
         )) {
           return;
@@ -300,6 +365,15 @@ class Settings extends StatelessWidget {
   Widget build(BuildContext context) => live(() {
     final day = today(), paused = diary.stopped(day);
     return page('Настройки', [
+      section('Оформление'),
+      _rowGroup([
+        item(
+          'Liquid Glass',
+          () => push(context, const GlassSettings()),
+          sub: 'Яркость, прозрачность и размытие',
+          icon: Icons.blur_on_rounded,
+        ),
+      ]),
       section('Единицы массы'),
       choices(
         {false: 'Килограммы', true: 'Фунты'},
@@ -307,126 +381,137 @@ class Settings extends StatelessWidget {
         (v) => store.change((j) => j.lb = v),
       ),
       section('Таймер отдыха'),
-      SwitchListTile(
-        title: const Text('После рабочего подхода'),
-        value: diary.auto,
-        onChanged: (v) => store.change((j) => j.auto = v),
-      ),
-      item('Длительность', () {
-        final input = TextEditingController(text: '${diary.rest}');
-        String? error;
-        sheet<void>(
-          context,
-          'Время отдыха',
-          (c, update) => [
-            field(input, 'Секунды', number: true),
-            if (error != null) label(error!, color: red),
-            gap(),
-            action('Сохранить', () async {
-              final sec = int.tryParse(input.text) ?? 0;
-              if (sec < 5 || sec > 3600) {
-                error = 'От 5 до 3600 секунд';
-                update();
-                return;
-              }
-              if (await store.change((j) => j.rest = sec) && c.mounted) {
-                close(c);
-              }
-            }),
-          ],
-        );
-      }, sub: '${diary.rest} с'),
-      SwitchListTile(
-        title: const Text('Звук'),
-        value: diary.sound,
-        onChanged: (v) => store.change((j) => j.sound = v),
-      ),
-      SwitchListTile(
-        title: const Text('Вибрация'),
-        value: diary.vibrate,
-        onChanged: (v) => store.change((j) => j.vibrate = v),
-      ),
+      _rowGroup([
+        SwitchListTile(
+          title: const Text('После рабочего подхода'),
+          value: diary.auto,
+          onChanged: (v) => store.change((j) => j.auto = v),
+        ),
+        item('Длительность', () {
+          final input = TextEditingController(text: '${diary.rest}');
+          String? error;
+          sheet<void>(
+            context,
+            'Время отдыха',
+            (c, update) => [
+              field(input, 'Секунды', number: true),
+              if (error != null) label(error!, color: red),
+              gap(),
+              action('Сохранить', () async {
+                final sec = int.tryParse(input.text) ?? 0;
+                if (sec < 5 || sec > 3600) {
+                  error = 'От 5 до 3600 секунд';
+                  update();
+                  return;
+                }
+                if (await store.change((j) => j.rest = sec) && c.mounted) {
+                  close(c);
+                }
+              }),
+            ],
+          );
+        }, sub: '${diary.rest} с'),
+        SwitchListTile(
+          title: const Text('Звук'),
+          value: diary.sound,
+          onChanged: (v) => store.change((j) => j.sound = v),
+        ),
+        SwitchListTile(
+          title: const Text('Вибрация'),
+          value: diary.vibrate,
+          onChanged: (v) => store.change((j) => j.vibrate = v),
+        ),
+      ]),
+      gap(10),
       label(
         'Отсчёт сохраняется при выходе. Сигнал звучит при активном приложении.',
       ),
       section('Пауза в тренировках'),
-      item(
-        paused ? 'Закончить паузу' : 'Приостановить рейтинг',
-        () async {
-          if (paused) {
+      _rowGroup([
+        item(
+          paused ? 'Закончить паузу' : 'Приостановить рейтинг',
+          () async {
+            if (paused) {
+              if (await confirm(
+                context,
+                'Возобновить учёт с сегодняшнего дня?',
+              )) {
+                await store.change((j) {
+                  j.breaks.removeWhere((k, v) => k == day);
+                  j.breaks.updateAll((k, v) => v >= day ? day - 1 : v);
+                });
+              }
+              return;
+            }
+            final until = await pickDay(
+              context,
+              day + 6,
+              min: day,
+              max: day + 365,
+            );
+            if (until == null || !context.mounted) return;
             if (await confirm(
               context,
-              'Возобновить учёт с сегодняшнего дня?',
+              'Заморозить очки и сроки с сегодняшнего дня по ${stamp(until)} включительно? Записи в дневнике останутся доступны.',
             )) {
-              await store.change((j) {
-                j.breaks.removeWhere((k, v) => k == day);
-                j.breaks.updateAll((k, v) => v >= day ? day - 1 : v);
-              });
+              await store.change((j) => j.breaks[day] = until);
             }
-            return;
-          }
-          final until = await pickDay(
-            context,
-            day + 6,
-            min: day,
-            max: day + 365,
-          );
-          if (until == null || !context.mounted) return;
-          if (await confirm(
-            context,
-            'Заморозить очки и сроки с сегодняшнего дня по ${stamp(until)} включительно? Записи в дневнике останутся доступны.',
-          )) {
-            await store.change((j) => j.breaks[day] = until);
-          }
-        },
-        sub: paused
-            ? 'До ${stamp(diary.breaks.values.firstWhere((v) => v >= day))} включительно'
-            : 'Отдых, болезнь или поездка',
-        icon: Icons.pause_circle_outline,
-      ),
+          },
+          sub: paused
+              ? 'До ${stamp(diary.breaks.values.firstWhere((v) => v >= day))} включительно'
+              : 'Отдых, болезнь или поездка',
+          icon: Icons.pause_circle_outline,
+        ),
+      ]),
       section('Личные данные'),
-      item(
-        'Резервная копия',
-        () => file(context, 'backup'),
-        sub: 'Весь дневник · ZIP',
-        icon: Icons.save_outlined,
-      ),
-      item(
-        'Восстановить из копии',
-        () => file(context, 'restore'),
-        icon: Icons.settings_backup_restore,
-      ),
-      item(
-        'Вернуть предыдущий дневник',
-        () => file(context, 'previous'),
-        sub: 'Защитная копия перед последним восстановлением',
-        icon: Icons.undo,
-      ),
-      item(
-        'Экспорт в CSV',
-        () => file(context, 'csv'),
-        sub: 'Тренировки, подходы и замеры · ZIP',
-        icon: Icons.table_chart_outlined,
-      ),
-      item(
-        'Удалить все данные',
-        () async {
-          if (await confirm(
-                context,
-                'Профиль, история, черновик, замеры, программы и внутренняя защитная копия будут удалены. Чтобы сохранить их, отмените действие и создайте резервную копию.',
-                yes: 'Удалить всё',
-              ) &&
-              await store.change((_) {}, replace: Journal(), reset: true)) {
-            hint('Локальные данные удалены');
-          }
-        },
-        color: red,
-        icon: Icons.delete_outline,
-      ),
+      _rowGroup([
+        item(
+          'Резервная копия',
+          () => file(context, 'backup'),
+          sub: 'Весь дневник · ZIP',
+          icon: Icons.save_outlined,
+        ),
+        item(
+          'Восстановить из копии',
+          () => file(context, 'restore'),
+          icon: Icons.settings_backup_restore,
+        ),
+        item(
+          'Вернуть предыдущий дневник',
+          () => file(context, 'previous'),
+          sub: 'Защитная копия перед последним восстановлением',
+          icon: Icons.undo,
+        ),
+        item(
+          'Экспорт в CSV',
+          () => file(context, 'csv'),
+          sub: 'Тренировки, подходы и замеры · ZIP',
+          icon: Icons.table_chart_outlined,
+        ),
+        item(
+          'Удалить все данные',
+          () async {
+            if (await confirm(
+                  context,
+                  'Профиль, история, черновик, замеры, программы и внутренняя защитная копия будут удалены. Чтобы сохранить их, отмените действие и создайте резервную копию.',
+                  yes: 'Удалить всё',
+                ) &&
+                await store.change((_) {}, replace: Journal(), reset: true)) {
+              hint('Локальные данные удалены');
+            }
+          },
+          color: red,
+          icon: Icons.delete_outline,
+        ),
+      ], indent: 56),
       gap(),
       item(
-        'PEAK-IT $appVersion',
-        () => showLicensePage(context: context, applicationName: 'PEAK-IT'),
+        ['PEAK-IT', ?store.appVersion].join(' '),
+        () => showLicensePage(
+          context: context,
+          applicationName: 'PEAK-IT',
+          applicationVersion: store.appVersion,
+        ),
         sub: 'Лицензии компонентов',
       ),
     ]);
@@ -437,140 +522,40 @@ class Guide extends StatelessWidget {
   const Guide({super.key});
   @override
   Widget build(BuildContext context) => page('Справочник', [
-    item(
-      'Упражнения и оборудование',
-      () => push(context, const Library()),
-      icon: Icons.fitness_center,
-    ),
-    for (final e in const {
-      'Как начать':
-          'Нажмите «Начать тренировку» на главной или выберите программу в профиле. Укажите рабочие подходы и завершите запись. Черновик сохраняется после подтверждения действий.',
-      'План и отдых':
-          'В программе задайте дни, упражнения и цели. Зачёт — от 60% запланированных подходов с округлением вверх. Лишние подходы одного упражнения не заменяют другое. Будущий день можно перенести через календарь.',
-      'Рабочий подход':
-          'Группа повторов с выбранной нагрузкой. Отмечайте разминку отдельно. Записывайте суммарный вес гантелей в парных упражнениях и вес одной гантели в односторонних.',
-      'Свой вес и помощь':
-          'В отжиманиях и подтягиваниях введите только дополнительный груз. В гравитроне укажите противовес. Эти форматы не входят в тоннаж.',
-      'Расчётный 1ПМ':
-          'Оценка максимума на одно повторение по формуле Эпли для 2–10 повторов. Зависит от техники и запаса повторов. Не требует проверки максимальным весом.',
-      'Тоннаж и плотность':
-          'Тоннаж — сумма произведений внешнего веса на повторения. Плотность делит этот объём на минуты занятий с внешней нагрузкой. Это не оценка роста мышц.',
-      'Контроль и восстановление':
-          'Контрольный подход отмечайте только при сопоставимых условиях. Обычная лёгкая работа не создаёт отрицательный сигнал. Временную паузу можно оформить в настройках.',
-      'Данные и источники':
-          'Локальный дневник. Шаблоны программ и описания составлены для PEAK-IT. Ориентиры: ACE Exercise Library, ACSM 2026. Соревновательные данные: OpenPowerlifting, public domain, data.openpowerlifting.org. Игровые коэффициенты PEAK-IT находятся на проверке.',
-    }.entries)
-      ExpansionTile(
-        title: Text(e.key),
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: label(e.value, size: 16),
-          ),
-        ],
-      ),
-    item('Как устроен рейтинг', () => push(context, const RatingPage())),
-  ]);
-}
-
-Map<double, int> plates(double goal, double bar) {
-  var side = ((goal - bar) * 1000).round() ~/ 2;
-  final result = <double, int>{};
-  for (final size in [25000, 20000, 15000, 10000, 5000, 2500, 1250, 500, 250]) {
-    if (side >= size) {
-      result[size / 1000] = side ~/ size;
-      side %= size;
-    }
-  }
-  return result;
-}
-
-class Calculators extends StatefulWidget {
-  const Calculators({super.key});
-  @override
-  State<Calculators> createState() => _CalculatorsState();
-}
-
-class _CalculatorsState extends State<Calculators> {
-  int mode = 0;
-  final input = TextEditingController(), second = TextEditingController();
-  @override
-  void dispose() {
-    input.dispose();
-    second.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final lb = diary.lb;
-    final n = parse(input.text);
-    final value = grams(input.text, lb);
-    final reps = int.tryParse(second.text) ?? 0;
-    final maxWeight = estimate(value ?? 0, reps);
-    final bar = parse(second.text);
-    String result = 'Введите значения';
-    if (input.text.isNotEmpty) {
-      result = 'Проверьте значения';
-      if (mode == 0 && maxWeight != null) {
-        result = '≈ ${diary.weight(maxWeight)}';
-      }
-      if (mode == 1 &&
-          n != null &&
-          bar != null &&
-          bar > 0 &&
-          n >= bar &&
-          n <= 2000) {
-        final discs = plates(n, bar);
-        final actual =
-            bar +
-            discs.entries.fold<double>(
-              0,
-              (sum, e) => sum + 2 * e.key * e.value,
-            );
-        result =
-            'На сторону\n${discs.entries.map((e) => "${numText(e.key)} кг × ${e.value}").join("\n")}\nИтого ${numText(actual)} кг${(actual - n).abs() > 0.00001 ? " · ближайший меньший вес" : ""}';
-      }
-      if (mode == 2 && n != null) {
-        result =
-            '${numText(n)} кг = ${numText(n * 1000 / pound, 3)} фунт.\n${numText(n)} фунт. = ${numText(n * pound / 1000, 3)} кг';
-      }
-    }
-    return page('Калькуляторы', [
-      choices(
-        {0: '1ПМ', 1: 'Диски', 2: 'Кг ↔ фунты'},
-        mode,
-        (v) => setState(() {
-          mode = v;
-          input.clear();
-          second.text = v == 1 ? '20' : '';
-        }),
-      ),
-      gap(20),
-      field(
-        input,
-        ['Вес, ${diary.unit}', 'Общий вес, кг', 'Масса'][mode],
-        number: true,
-        onChange: (_) => setState(() {}),
-      ),
-      gap(),
-      if (mode != 2)
-        field(
-          second,
-          mode == 0 ? 'Повторы · 1–10' : 'Гриф, кг',
-          number: true,
-          onChange: (_) => setState(() {}),
+    _rowGroup([
+      item('Упражнения и оборудование', () => push(context, const Library())),
+      item('Как устроен рейтинг', () => push(context, const RatingPage())),
+    ]),
+    gap(16),
+    _rowGroup([
+      for (final e in const {
+        'Как начать':
+            'Нажмите «Начать тренировку» на главной или выберите программу в профиле. Укажите рабочие подходы и завершите запись. Черновик сохраняется после подтверждения действий.',
+        'План и отдых':
+            'В программе задайте дни, упражнения и цели. Зачёт — от 60% запланированных подходов с округлением вверх. Лишние подходы одного упражнения не заменяют другое. Будущий день можно перенести через календарь.',
+        'Рабочий подход':
+            'Группа повторов с выбранной нагрузкой. Отмечайте разминку отдельно. Записывайте суммарный вес гантелей в парных упражнениях и вес одной гантели в односторонних.',
+        'Свой вес и помощь':
+            'В отжиманиях и подтягиваниях введите только дополнительный груз. В гравитроне укажите противовес. Эти форматы не входят в тоннаж.',
+        'Расчётный 1ПМ':
+            'Оценка максимума на одно повторение по формуле Эпли для 2–10 повторов. Зависит от техники и запаса повторов. Не требует проверки максимальным весом.',
+        'Тоннаж и плотность':
+            'Тоннаж — сумма произведений внешнего веса на повторения. Плотность делит этот объём на минуты занятий с внешней нагрузкой. Это не оценка роста мышц.',
+        'Контроль и восстановление':
+            'Контрольный подход отмечайте только при сопоставимых условиях. Обычная лёгкая работа не создаёт отрицательный сигнал. Временную паузу можно оформить в настройках.',
+        'Данные и источники':
+            'Локальный дневник. Шаблоны программ и описания составлены для PEAK-IT. Ориентиры: ACE Exercise Library, ACSM 2026. Соревновательные данные: OpenPowerlifting, public domain, data.openpowerlifting.org. Игровые коэффициенты PEAK-IT находятся на проверке.',
+      }.entries)
+        ExpansionTile(
+          title: Text(e.key),
+          shape: const Border(),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+              child: label(e.value, size: 15),
+            ),
+          ],
         ),
-      gap(20),
-      box(label(result, color: orange, size: 20, bold: true)),
-      gap(),
-      label(
-        [
-          '1 повтор — введённый вес. Для 2–10 повторов: вес × (1 + повторы / 30). Это оценка, а не вес для попытки.',
-          'Симметрично, без замков. Диски 25, 20, 15, 10, 5, 2,5, 1,25, 0,5 и 0,25 кг. Количество пар не ограничено.',
-          '1 фунт = 0,45359237 кг.',
-        ][mode],
-      ),
-    ]);
-  }
+    ]),
+  ]);
 }

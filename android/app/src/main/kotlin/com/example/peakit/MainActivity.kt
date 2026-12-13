@@ -96,6 +96,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "peakit/local").setMethodCallHandler { call, result ->
             when (call.method) {
+                "appVersion" -> result.success("${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}")
                 "open" -> async(result) { diary.read() }
                 "previous" -> async(result) { diary.read(true) }
                 "save" -> async(result) {

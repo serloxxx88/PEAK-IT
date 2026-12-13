@@ -16,6 +16,14 @@ void validate(Journal data) {
         data.lastClock >= 0 &&
         data.lastClock < 100000 * millis,
   );
+  final glass = data.glass;
+  require(
+    [
+      glass.brightness,
+      glass.transparency,
+      glass.blur,
+    ].every((value) => value >= 0 && value <= 100),
+  );
   final exercises = {
     for (final e in [...catalog, ...data.custom]) e.id: e,
   };
@@ -29,6 +37,13 @@ void validate(Journal data) {
   }
   final ids = data.plans.map((p) => p.id).toSet();
   require(!ids.contains('') && ids.length == data.plans.length);
+  require(ids.containsAll(data.deletedPlans));
+  final drafts = data.planDrafts.map((p) => p.id).toSet();
+  require(
+    !drafts.contains('') &&
+        drafts.length == data.planDrafts.length &&
+        drafts.intersection(ids).isEmpty,
+  );
   for (final e in data.schedule.entries) {
     require(day(e.key) && (e.value.isEmpty || ids.contains(e.value)));
   }
@@ -36,6 +51,22 @@ void validate(Journal data) {
     require(day(e.key) && day(e.value) && e.key <= e.value);
   }
   void checkMove(Move m, bool planned) {
+    final settings = m.settings;
+    require(settings.step.abs() <= 1);
+    for (final rest in [settings.warm, settings.work, settings.finish]) {
+      require(rest == null || rest == 0 || (rest >= 5 && rest <= 3600));
+    }
+    if (settings.step != 0) {
+      final limit = m.ex.kind.timed ? 86400 : 10000;
+      require(
+        m.target > 0 &&
+            m.target <= 100 &&
+            m.goal >= 1 &&
+            m.goal <= limit &&
+            m.goalAt(m.target - 1) >= 1 &&
+            m.goalAt(m.target - 1) <= limit,
+      );
+    }
     require(
       exercises[m.ex.id]?.kind == m.ex.kind && m.ex.name.trim().isNotEmpty,
     );
@@ -49,18 +80,28 @@ void validate(Journal data) {
     if (planned) {
       require(
         m.sets.isEmpty &&
-            m.target > 0 &&
-            m.target <= 100 &&
-            m.goal > 0 &&
-            m.goal <= 86400,
+            ((m.target == 0 && m.goal == 0) ||
+                (m.target > 0 &&
+                    m.target <= 100 &&
+                    m.goal > 0 &&
+                    m.goal <= 86400)),
       );
     }
   }
 
-  for (final p in data.plans) {
-    require(p.name.trim().isNotEmpty && p.days.isNotEmpty);
+  for (final p in [...data.plans, ...data.planDrafts]) {
+    require(p.name.trim().isNotEmpty && (drafts.contains(p.id) || p.ready));
+    require(
+      p.createdAt == null ||
+          (p.createdAt! >= 0 && p.createdAt! < 100000 * millis),
+    );
+    require(
+      p.dayInfo.entries.every(
+        (e) => p.days.containsKey(e.key) && e.value.name.trim().isNotEmpty,
+      ),
+    );
     for (final e in p.days.entries) {
-      require(e.key >= 1 && e.key <= 7 && e.value.isNotEmpty);
+      require(e.key >= 1 && e.key <= 7);
       for (final m in e.value) {
         checkMove(m, true);
       }
@@ -78,6 +119,24 @@ void validate(Journal data) {
           data.slot(e.value) != null,
     );
   }
+  void checkSeed(WorkoutSeed seed) {
+    require(
+      day(seed.day) &&
+          (seed.minute == null || seed.minute! >= 0 && seed.minute! < 1440),
+    );
+    require(
+      seed.source == null
+          ? seed.weekday == null
+          : seed.source!.isNotEmpty &&
+                (seed.weekday ?? 0) >= 1 &&
+                seed.weekday! <= 7,
+    );
+  }
+
+  for (final entry in data.bookings.entries) {
+    checkSeed(entry.value);
+    require(entry.key == entry.value.day);
+  }
   final workouts = <String>{}, slots = <int>{};
   for (final w in [...data.history, ?data.draft]) {
     require(
@@ -92,6 +151,11 @@ void validate(Journal data) {
           ? w.end == null
           : w.end != null && w.seconds(0) > 0 && w.work.isNotEmpty,
     );
+    if (w.setup case final setup?) {
+      checkSeed(setup);
+      require(w.plan == null || w.plan == setup.source);
+    }
+    if (w.booking != null) require(day(w.booking!));
     if (w.plan != null) {
       require(slots.add(w.day) && data.slot(w.day)?.plan.id == w.plan);
     }
@@ -115,20 +179,18 @@ void validate(Journal data) {
   int previousTime = 0;
   final creditIds = <String>{};
   for (final p in data.periods) {
-    var creditTotal = 0;
     for (final credit in p.credits) {
       require(
         credit.id.isNotEmpty &&
             creditIds.add(credit.id) &&
             day(credit.day) &&
             credit.day >= p.day &&
-            credit.points > 0 &&
+            credit.points != 0 &&
+            credit.points >= -maxElo &&
             credit.points <= maxElo &&
             credit.note.runes.length <= 120,
       );
-      creditTotal += credit.points;
     }
-    require(creditTotal <= maxElo);
     require(
       day(p.day) &&
           p.day >= previous &&
@@ -264,12 +326,26 @@ String csvRow(List<Object?> items) => items
     })
     .join(';');
 Uint8List exportCsv(Journal j) {
-  final sessions = ['id;дата;программа_id;секунды;заметка'];
+  final sessions = [
+    'id;дата;программа_id;секунды;заметка;название;цель;источник_id;день_программы',
+  ];
   final sets = [
-    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка',
+    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения',
   ];
   for (final w in j.history) {
-    sessions.add(csvRow([w.id, stamp(w.day), w.plan, w.seconds(0), w.note]));
+    sessions.add(
+      csvRow([
+        w.id,
+        stamp(w.day),
+        w.plan,
+        w.seconds(0),
+        w.note,
+        w.setup?.name,
+        w.setup?.goal,
+        w.source,
+        w.setup?.weekday,
+      ]),
+    );
     for (final m in w.moves) {
       for (final (i, a) in m.sets.indexed) {
         sets.add(
@@ -286,6 +362,8 @@ Uint8List exportCsv(Journal j) {
             a.control,
             a.assisted,
             a.note,
+            a.effort?.title,
+            m.note,
           ]),
         );
       }

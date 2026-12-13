@@ -109,11 +109,25 @@ class Exercise {
   );
 }
 
+enum Effort {
+  low('Низкое'),
+  medium('Среднее'),
+  high('Высокое'),
+  maximum('Максимальное');
+
+  const Effort(this.title);
+  final String title;
+}
+
 class Entry {
+  final Effort? effort;
+  final String? suggestionId;
   final int g, reps, seconds, at;
   final bool warm, control, assisted;
   final String note;
   Entry({
+    this.effort,
+    this.suggestionId,
     this.g = 0,
     this.reps = 0,
     this.seconds = 0,
@@ -125,6 +139,7 @@ class Entry {
   }) : at = at ?? nowMs();
   int? get best => warm || assisted ? null : estimate(g, reps);
   bool valid(Format f) =>
+      (!warm || effort == null) &&
       g >= 0 &&
       g <= 2000000 &&
       (f == Format.body || f == Format.time || g > 0) &&
@@ -138,6 +153,8 @@ class Entry {
     'reps': reps,
     'sec': seconds,
     'warm': warm,
+    if (effort != null) 'effort': effort!.name,
+    if (suggestionId != null) 'suggestionId': suggestionId,
     'control': control,
     'assisted': assisted,
     'note': note,
@@ -148,6 +165,8 @@ class Entry {
     reps: j['reps'],
     seconds: j['sec'],
     warm: j['warm'],
+    suggestionId: j['suggestionId'],
+    effort: j['effort'] == null ? null : Effort.values.byName(j['effort']),
     control: j['control'],
     assisted: j['assisted'],
     note: j['note'],
@@ -155,63 +174,345 @@ class Entry {
   );
 }
 
+enum Marker { none, silver, green, yellow, orange, red }
+
+/// Per-exercise overrides. Null follows the diary setting, zero disables rest.
+class SetPlan {
+  final int step;
+  final int? warm, work, finish;
+  final Marker marker;
+  const SetPlan({
+    this.step = 0,
+    this.warm,
+    this.work,
+    this.finish,
+    this.marker = Marker.none,
+  });
+  Json toJson() => {
+    'step': step,
+    'warm': warm,
+    'work': work,
+    'finish': finish,
+    'marker': marker.name,
+  };
+  factory SetPlan.read(Json j) => SetPlan(
+    step: j['step'],
+    warm: j['warm'],
+    work: j['work'],
+    finish: j['finish'],
+    marker: Marker.values.byName(j['marker']),
+  );
+}
+
 class Move {
+  String note;
+  bool finished;
   final Exercise ex;
   int target, goal;
   final List<Entry> sets;
   final String? original;
+  final SetPlan settings;
   Move(
     this.ex, {
+    this.note = '',
+    this.finished = false,
+    this.settings = const SetPlan(),
     this.target = 0,
     this.goal = 0,
     this.original,
     List<Entry>? sets,
   }) : sets = sets ?? [];
   Iterable<Entry> get work => sets.where((s) => !s.warm);
-  Move copy() =>
-      Move(ex, target: target, goal: goal, original: original, sets: [...sets]);
+  int goalAt(int index) =>
+      goal + settings.step * index.clamp(0, max(0, target - 1));
+  String get prescription {
+    if (target == 0) return '';
+    if (goal == 0) return workingSets(target);
+    final end = settings.step == 0 ? '' : ' – ${goalAt(target - 1)}';
+    return '$target × $goal$end${ex.kind.timed ? " с" : ""}';
+  }
+
+  // Called after inserting a set. Warm-ups do not advance the plan.
+  int? restAfter(Entry entry, Journal journal) {
+    final last = target > 0 && work.length == target;
+    final override = entry.warm
+        ? settings.warm
+        : last
+        ? settings.finish
+        : settings.work;
+    if (override != null) return override;
+    return !entry.warm && journal.auto ? journal.rest : null;
+  }
+
+  Move copy({SetPlan? withSettings}) => Move(
+    ex,
+    target: target,
+    goal: goal,
+    original: original,
+    settings: withSettings ?? settings,
+    sets: [...sets],
+    note: note,
+    finished: finished,
+  );
   Json toJson() => {
     'ex': ex,
+    if (note.isNotEmpty) 'note': note,
+    if (finished) 'finished': true,
     'target': target,
     'goal': goal,
     'original': original,
+    if (settings != const SetPlan()) 'settings': settings,
     'sets': sets,
   };
   factory Move.read(Json j) => Move(
     Exercise.read(j['ex']),
+    note: j['note'] ?? '',
+    finished: j['finished'] ?? false,
     target: j['target'],
     goal: j['goal'],
     original: j['original'],
+    settings: j['settings'] == null
+        ? const SetPlan()
+        : SetPlan.read(j['settings']),
     sets: rows(j['sets'], Entry.read),
+  );
+}
+
+enum PlanGoal {
+  strength('Сила и объём'),
+  definition('Рельеф и похудение'),
+  general('Общая физическая подготовка'),
+  endurance('Выносливость'),
+  mobility('Мобильность и гибкость'),
+  competition('Подготовка к соревнованиям'),
+  recovery('Восстановление');
+
+  const PlanGoal(this.title);
+  final String title;
+}
+
+class PlanInfo {
+  String name, description, comment;
+  Marker marker;
+  PlanInfo(
+    this.name, {
+    this.description = '',
+    this.comment = '',
+    this.marker = Marker.none,
+  });
+  PlanInfo copy() => PlanInfo(
+    name,
+    description: description,
+    comment: comment,
+    marker: marker,
+  );
+  Json toJson() => {
+    'name': name,
+    'description': description,
+    'comment': comment,
+    'marker': marker.name,
+  };
+  factory PlanInfo.read(Json j) => PlanInfo(
+    j['name'],
+    description: j['description'] ?? '',
+    comment: j['comment'] ?? '',
+    marker: Marker.values.byName(j['marker'] ?? 'none'),
   );
 }
 
 class Plan {
   final String id;
-  String name;
+  final PlanInfo info;
+  String get name => info.name;
+  set name(String value) => info.name = value;
+  PlanGoal? goal;
+  int? createdAt;
+  final Map<int, PlanInfo> dayInfo;
   final Map<int, List<Move>> days;
-  Plan(this.name, this.days, {String? id}) : id = id ?? uid();
+  Plan(String name, this.days, {String? id})
+    : id = id ?? uid(),
+      info = PlanInfo(name),
+      dayInfo = {};
+  Plan._(
+    this.id,
+    this.info,
+    this.days,
+    this.dayInfo,
+    this.goal,
+    this.createdAt,
+  );
+  bool get ready =>
+      days.isNotEmpty && days.values.every((day) => day.isNotEmpty);
+  void setDay(int weekday, PlanInfo details, {int? previous}) {
+    require(
+      weekday >= 1 &&
+          weekday <= 7 &&
+          (previous == weekday || !days.containsKey(weekday)),
+      'Выберите свободный день недели',
+    );
+    final moves = previous == null ? <Move>[] : days.remove(previous)!;
+    dayInfo.remove(previous);
+    days[weekday] = moves;
+    dayInfo[weekday] = details;
+  }
+
   Json toJson() => {
     'id': id,
-    'name': name,
+    ...info.toJson(),
+    'goal': goal?.name,
+    'createdAt': createdAt,
+    'dayInfo': dayInfo.map((k, v) => MapEntry('$k', v)),
     'days': days.map((k, v) => MapEntry('$k', v)),
   };
-  factory Plan.read(Json j) => Plan(
-    j['name'],
+  factory Plan.read(Json j) => Plan._(
+    j['id'] as String,
+    PlanInfo.read(j),
     (j['days'] as Json).map(
       (k, v) => MapEntry(int.parse(k), rows(v, Move.read)),
     ),
-    id: j['id'] as String,
+    (j['dayInfo'] as Json? ?? {}).map(
+      (k, v) => MapEntry(int.parse(k), PlanInfo.read(v)),
+    ),
+    j['goal'] == null ? null : PlanGoal.values.byName(j['goal']),
+    j['createdAt'],
   );
-  Plan version() => Plan(
-    name,
+  Plan copy({bool newVersion = false}) => Plan._(
+    newVersion ? uid() : id,
+    info.copy(),
     days.map((k, v) => MapEntry(k, [for (final m in v) m.copy()])),
+    dayInfo.map((k, v) => MapEntry(k, v.copy())),
+    goal,
+    newVersion ? nowMs() : createdAt,
+  );
+  Plan version() => copy(newVersion: true);
+  String dayName(int key) =>
+      dayInfo[key]?.name ??
+      'День №${(days.keys.toList()..sort()).indexOf(key) + 1}';
+
+  /// Remap in one pass so swapping two days cannot overwrite a workout.
+  Plan scheduled(Map<int, int> weekdays) {
+    require(
+      ready &&
+          weekdays.keys.toSet().containsAll(days.keys) &&
+          weekdays.length == days.length &&
+          weekdays.values.toSet().length == days.length &&
+          weekdays.values.every((day) => day >= 1 && day <= 7),
+      'Выберите отдельный день недели для каждой тренировки',
+    );
+    return Plan._(
+      id,
+      info.copy(),
+      days.map(
+        (key, moves) =>
+            MapEntry(weekdays[key]!, [for (final m in moves) m.copy()]),
+      ),
+      days.map(
+        (key, _) => MapEntry(
+          weekdays[key]!,
+          dayInfo[key]?.copy() ?? PlanInfo(dayName(key)),
+        ),
+      ),
+      goal,
+      createdAt,
+    );
+  }
+}
+
+/// The selected program is independent of the schedule slot used for credit.
+class WorkoutSeed {
+  final Day day;
+  final int? minute, weekday;
+  final String name, goal;
+  final String? source;
+  final Marker marker;
+  const WorkoutSeed({
+    required this.day,
+    this.minute,
+    this.name = '',
+    this.goal = '',
+    this.marker = Marker.none,
+    this.source,
+    this.weekday,
+  });
+  bool countsForPlan(Journal diary) {
+    final slot = diary.slot(day);
+    return slot != null &&
+        slot.plan.id == source &&
+        date(slot.source).weekday == weekday &&
+        !diary.stopped(day) &&
+        diary.linked(day) == null;
+  }
+
+  Session begin(
+    Journal diary,
+    Plan? selected, {
+    required bool logged,
+    Day? booking,
+  }) {
+    require(diary.draft == null, 'Сначала завершите текущую тренировку');
+    require(
+      day <= today() && (logged || day == today()),
+      'Проверьте дату тренировки',
+    );
+    require(
+      source == selected?.id &&
+          (source == null || selected?.days[weekday]?.isNotEmpty == true),
+      'Выберите программу и тренировочный день',
+    );
+    final d = date(day);
+    final at = minute == null
+        ? DateTime.now()
+        : DateTime(d.year, d.month, d.day, minute! ~/ 60, minute! % 60);
+    require(
+      !at.isAfter(DateTime.now()),
+      'Начало занятия не может быть в будущем',
+    );
+    return Session(
+      day,
+      [
+        if (selected != null)
+          for (final m in selected.days[weekday]!)
+            diary.prepareMove(m, day, at.millisecondsSinceEpoch),
+      ],
+      start: at.millisecondsSinceEpoch,
+      offset: at.timeZoneOffset.inMinutes,
+      setup: this,
+      logged: logged,
+      booking: booking,
+      plan: countsForPlan(diary) ? source : null,
+    );
+  }
+
+  String get time =>
+      minute == null ? '' : '${two(minute! ~/ 60)}:${two(minute! % 60)}';
+  Json toJson() => {
+    'day': day,
+    'minute': minute,
+    'name': name,
+    'goal': goal,
+    'marker': marker.name,
+    'source': source,
+    'weekday': weekday,
+  };
+  factory WorkoutSeed.read(Json j) => WorkoutSeed(
+    day: j['day'],
+    minute: j['minute'],
+    name: j['name'],
+    goal: j['goal'],
+    marker: Marker.values.byName(j['marker']),
+    source: j['source'],
+    weekday: j['weekday'],
   );
 }
 
 class Session {
+  WorkoutSeed? setup;
+  final bool logged;
+  final Day? booking;
+  String? get source => setup?.source ?? plan;
   final String id;
-  final int start, offset;
+  int start;
+  final int offset;
   Day day;
   final String? plan;
   final List<Move> moves;
@@ -222,6 +523,9 @@ class Session {
     this.day,
     this.moves, {
     this.plan,
+    this.setup,
+    this.logged = false,
+    this.booking,
     this.note = '',
     this.end,
     this.completedAt,
@@ -235,9 +539,29 @@ class Session {
   }) : id = id ?? uid(),
        start = start ?? nowMs(),
        offset = offset ?? DateTime.now().timeZoneOffset.inMinutes;
-  int seconds(int now) =>
-      max(0, ((end ?? paused ?? now) - start - pausedMs) ~/ 1000);
+  int seconds(int now) => logged && end == null
+      ? 0
+      : max(0, ((end ?? paused ?? now) - start - pausedMs) ~/ 1000);
   Iterable<Entry> get work => moves.expand((m) => m.work);
+  void changeDay(Day next) {
+    require(plan == null && end != null && next >= 0 && next <= today());
+    final shift = (next - day) * millis;
+    start += shift;
+    end = end! + shift;
+    day = next;
+    if (setup case final seed?) {
+      setup = WorkoutSeed(
+        day: next,
+        minute: seed.minute,
+        name: seed.name,
+        goal: seed.goal,
+        marker: seed.marker,
+        source: seed.source,
+        weekday: seed.weekday,
+      );
+    }
+  }
+
   void togglePause(int t) {
     if (paused == null) {
       paused = t;
@@ -252,6 +576,9 @@ class Session {
     'day': day,
     'moves': moves,
     'plan': plan,
+    if (setup != null) 'setup': setup,
+    if (logged) 'logged': true,
+    if (booking != null) 'booking': booking,
     'note': note,
     'start': start,
     'offset': offset,
@@ -267,6 +594,9 @@ class Session {
     rows(j['moves'], Move.read),
     id: j['id'] as String,
     plan: j['plan'],
+    setup: j['setup'] == null ? null : WorkoutSeed.read(j['setup']),
+    logged: j['logged'] ?? false,
+    booking: j['booking'],
     note: j['note'],
     start: j['start'] as int,
     offset: j['offset'] as int,
@@ -349,8 +679,10 @@ class Slot {
   final Plan plan;
   List<Move> get moves => plan.days[date(source).weekday]!;
   Slot(this.source, this.day, this.plan);
+  // An exercise with no prescription counts once, on its first working set.
+  int _limit(Move m) => max(1, m.target);
   int get requiredSets =>
-      (moves.fold<int>(0, (n, m) => n + m.target) * 3 + 4) ~/ 5;
+      (moves.fold<int>(0, (n, m) => n + _limit(m)) * 3 + 4) ~/ 5;
   int count(Session w) {
     final available = <String, int>{};
     for (final m in w.moves) {
@@ -359,7 +691,7 @@ class Slot {
     }
     var count = 0;
     for (final m in moves) {
-      final done = min(available[m.ex.id] ?? 0, m.target);
+      final done = min(available[m.ex.id] ?? 0, _limit(m));
       available[m.ex.id] = (available[m.ex.id] ?? 0) - done;
       count += done;
     }
@@ -367,16 +699,87 @@ class Slot {
   }
 }
 
+typedef GlassPreferences = ({int brightness, int transparency, int blur});
+
+const defaultGlass = (brightness: 50, transparency: 75, blur: 50);
+
+GlassPreferences _readGlass(Json? settings) => settings == null
+    ? defaultGlass
+    : (
+        brightness: settings['brightness'] as int,
+        transparency: settings['transparency'] as int,
+        blur: settings['blur'] as int,
+      );
+
 class Journal {
+  GlassPreferences glass = defaultGlass;
   String name = '';
   int avatar = 0, rest = 90, lastClock = 0;
   bool lb = false, sound = true, vibrate = true, auto = true;
   List<Exercise> custom = [];
   Set<String> favorites = {}, archived = {};
   List<Plan> plans = [];
+  Set<String> deletedPlans = {};
+  List<Plan> get visiblePlans =>
+      plans.where((p) => !deletedPlans.contains(p.id)).toList();
+  bool hasSchedule(Plan p) => schedule.containsValue(p.id);
+
+  bool _referenced(String id) =>
+      schedule.containsValue(id) ||
+      draft?.source == id ||
+      bookings.values.any((b) => b.source == id) ||
+      history.any((w) => w.source == id);
+
+  void deletePlan(String id, Day day) {
+    require(visiblePlans.any((p) => p.id == id), 'Программа не найдена');
+    // Keep previous slots, one-off bookings and today's workout intact.
+    transfers.removeWhere((from, _) => from > day && active(from)?.id == id);
+    if (active(day)?.id == id) schedule.putIfAbsent(day + 1, () => '');
+    schedule.updateAll((from, plan) => from > day && plan == id ? '' : plan);
+    if (_referenced(id)) {
+      deletedPlans.add(id);
+    } else {
+      plans.removeWhere((p) => p.id == id);
+    }
+  }
+
+  Plan activateSavedPlan(String id, Map<int, int> weekdays, Day day) {
+    final original = visiblePlans.where((p) => p.id == id).firstOrNull;
+    if (original == null) throw const FormatException('Программа не найдена');
+    final scheduled = original.scheduled(weekdays);
+    var selected = original;
+    if (weekdays.entries.any((e) => e.key != e.value)) {
+      if (_referenced(id)) {
+        selected = scheduled.version();
+      } else {
+        selected = scheduled;
+        plans[plans.indexOf(original)] = selected;
+      }
+    }
+    activate(selected, day);
+    return selected;
+  }
+
+  List<Plan> planDrafts = [];
+  void savePlanDraft(Plan draft) {
+    planDrafts.removeWhere((p) => p.id == draft.id);
+    planDrafts.add(draft);
+  }
+
+  void finishPlan(Plan plan, Day day, {required bool select}) {
+    require(plan.ready, 'Добавьте упражнение в каждый тренировочный день');
+    planDrafts.removeWhere((p) => p.id == plan.id);
+    if (select) {
+      activate(plan, day);
+    } else {
+      plans.add(plan);
+    }
+  }
+
   Map<Day, String> schedule = {};
   Map<Day, Day> transfers = {};
   Map<Day, Day> breaks = {};
+  final bookings = <Day, WorkoutSeed>{};
   List<Session> history = [];
   Session? draft;
   List<Measure> body = [];
@@ -385,6 +788,51 @@ class Journal {
   String weight(int g) => '${mass(g, lb)} $unit';
   Period? get current => periods.lastOrNull;
   bool stopped(Day d) => breaks.entries.any((e) => d >= e.key && d <= e.value);
+
+  /// Only completed, earlier sessions can supply suggestions. Never copy a
+  /// row into the current session until it has been confirmed.
+  Iterable<({Session session, Move move})> previousMoves(
+    Exercise ex,
+    Day day,
+    int start, {
+    String? exclude,
+  }) sync* {
+    for (final s in history.reversed) {
+      if (s.id == exclude ||
+          s.day > day ||
+          (s.day == day && s.start >= start)) {
+        continue;
+      }
+      for (final move in s.moves.reversed) {
+        if (move.ex.id == ex.id &&
+            move.ex.kind == ex.kind &&
+            move.sets.isNotEmpty) {
+          yield (session: s, move: move);
+        }
+      }
+    }
+  }
+
+  Move prepareMove(Move move, Day day, int start, {String? exclude}) {
+    final old = previousMoves(
+      move.ex,
+      day,
+      start,
+      exclude: exclude,
+    ).firstOrNull?.move.settings;
+    if (old == null) return move.copy();
+    final own = move.settings;
+    return move.copy(
+      withSettings: SetPlan(
+        step: own.step,
+        marker: own.marker,
+        warm: own.warm ?? old.warm,
+        work: own.work ?? old.work,
+        finish: own.finish ?? old.finish,
+      ),
+    );
+  }
+
   Plan? active(Day d) {
     final start = schedule.keys.where((v) => v <= d).fold(-1, max);
     return plans.where((p) => p.id == schedule[start]).firstOrNull;
@@ -453,6 +901,7 @@ class Journal {
     w.end = w.start + seconds * 1000 + w.pausedMs;
     w.completedAt = t;
     w.paused = w.restEnd = w.restLeft = null;
+    if (w.booking != null) bookings.remove(w.booking);
     history.add(w);
     draft = null;
   }
@@ -461,6 +910,11 @@ class Journal {
     'name': name,
     'avatar': avatar,
     'lb': lb,
+    'glass': {
+      'brightness': glass.brightness,
+      'transparency': glass.transparency,
+      'blur': glass.blur,
+    },
     'sound': sound,
     'vibrate': vibrate,
     'rest': rest,
@@ -470,8 +924,11 @@ class Journal {
     'favorites': favorites.toList(),
     'archived': archived.toList(),
     'plans': plans,
+    if (deletedPlans.isNotEmpty) 'deletedPlans': deletedPlans.toList(),
+    'planDrafts': planDrafts,
     'schedule': schedule.map((k, v) => MapEntry('$k', v)),
     'transfers': transfers.map((k, v) => MapEntry('$k', v)),
+    if (bookings.isNotEmpty) 'bookings': bookings.values.toList(),
     'breaks': breaks.map((k, v) => MapEntry('$k', v)),
     'body': body,
     'periods': periods,
@@ -482,6 +939,7 @@ class Journal {
       ..name = j['name']
       ..avatar = j['avatar']
       ..lb = j['lb']
+      ..glass = _readGlass(j['glass'])
       ..sound = j['sound']
       ..vibrate = j['vibrate']
       ..rest = j['rest']
@@ -491,10 +949,16 @@ class Journal {
       ..favorites = Set<String>.from(j['favorites'])
       ..archived = Set<String>.from(j['archived'])
       ..plans = rows(j['plans'], Plan.read)
+      ..deletedPlans = Set<String>.from(j['deletedPlans'] ?? [])
+      ..planDrafts = rows(j['planDrafts'] ?? [], Plan.read)
       ..body = rows(j['body'], Measure.read)
       ..periods = rows(j['periods'], Period.read)
       ..history = rows(j['history'], Session.read)
       ..draft = j['draft'] == null ? null : Session.read(j['draft']);
+    for (final seed in rows(j['bookings'] ?? [], WorkoutSeed.read)) {
+      require(!data.bookings.containsKey(seed.day));
+      data.bookings[seed.day] = seed;
+    }
     for (final e in (j['schedule'] as Json).entries) {
       data.schedule[int.parse(e.key)] = e.value;
     }

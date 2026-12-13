@@ -1,6 +1,15 @@
 import 'dart:async';
 import '../ui.dart';
 import 'plans.dart';
+import '../widgets/glass_segments.dart';
+import 'statistics_screen.dart';
+import 'workout_entry.dart';
+import 'workout_options.dart';
+import 'workout_setup.dart';
+
+part 'workout_clock.dart';
+part 'workout_start.dart';
+part 'workout_exercise.dart';
 
 String setText(Exercise e, Entry a) {
   final x = e.kind;
@@ -14,32 +23,6 @@ String setText(Exercise e, Entry a) {
             ? "+"
             : ""}${diary.weight(a.g)}';
   return '${load.isEmpty ? "" : "$load × "}${x.timed ? "${a.seconds} с" : "${a.reps}"}';
-}
-
-String workoutName(Session w) =>
-    diary.plans.where((p) => p.id == w.plan).firstOrNull?.name ??
-    'Свободная тренировка';
-
-Future<void> start(BuildContext c, int day, {bool planned = false}) async {
-  if (store.saving) return;
-  if (diary.draft == null) {
-    final s = planned ? diary.slot(day) : null;
-    if (planned && (s == null || diary.linked(day) != null)) {
-      hint('План уже связан с тренировкой');
-      return;
-    }
-    final w = Session(day, [
-      if (s != null)
-        for (final m in s.moves) m.copy(),
-    ], plan: s?.plan.id);
-    if (!await store.change((j) {
-      require(j.draft == null);
-      j.draft = w;
-    })) {
-      return;
-    }
-  }
-  if (c.mounted) await push(c, const Workout());
 }
 
 Widget sessionTile(BuildContext c, Session w) => item(
@@ -64,12 +47,13 @@ class History extends StatelessWidget {
         final plan =
             diary.slot(d) != null &&
             diary.linked(d) == null &&
+            !diary.stopped(d) &&
             await confirm(
               context,
               'Связать тренировку с планом? При отмене откроется свободная запись.',
               yes: 'По плану',
             );
-        if (context.mounted) start(context, d, planned: plan);
+        if (context.mounted) start(context, d, planned: plan, logged: true);
       }, primary: false),
       gap(),
       if (diary.history.isEmpty)
@@ -91,6 +75,8 @@ class Summary extends StatelessWidget {
     return page('Итоги тренировки', [
       title(workoutName(w)),
       label(stamp(w.day)),
+      if (w.setup != null && w.setup!.goal.isNotEmpty)
+        label('Цель · ${w.setup!.goal}'),
       gap(),
       box(
         Column(
@@ -123,7 +109,9 @@ class Summary extends StatelessWidget {
       ],
       for (final m in w.moves) ...[
         section(m.ex.name),
-        if (m.original != null) label('Замена по плану'),
+        if (m.original != null)
+          label(w.plan == null ? 'Замена упражнения' : 'Замена по плану'),
+        if (m.note.isNotEmpty) label(m.note),
         if (m.sets.isEmpty) label('Пропущено'),
         for (final (i, a) in m.sets.indexed)
           stat(
@@ -131,7 +119,7 @@ class Summary extends StatelessWidget {
                 ? "Разминка"
                 : a.control
                 ? "Контроль"
-                : "Рабочий"}${a.assisted ? " · с помощью" : ""}${a.note.isEmpty ? "" : " · ${a.note}"}',
+                : "Рабочий"}${a.effort == null ? "" : " · ${a.effort!.title} усилие"}${a.assisted ? " · с помощью" : ""}${a.note.isEmpty ? "" : " · ${a.note}"}',
             setText(m.ex, a),
           ),
       ],
@@ -167,32 +155,15 @@ class Summary extends StatelessWidget {
 
 class Workout extends StatefulWidget {
   final Session? history;
-  const Workout({super.key, this.history});
+  final int Function() now;
+  const Workout({super.key, this.history, this.now = nowMs});
   @override
   State<Workout> createState() => _WorkoutState();
 }
 
 class _WorkoutState extends State<Workout> {
-  final repeatDelay = Stopwatch();
   late final editing = widget.history?.clone();
   Session get w => editing ?? diary.draft!;
-  Timer? ticker;
-  final scroll = ScrollController();
-  @override
-  void initState() {
-    super.initState();
-    ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && editing == null && diary.draft != null) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    ticker?.cancel();
-    scroll.dispose();
-    super.dispose();
-  }
-
   Future<bool> modify(void Function() fn) async {
     if (editing != null) {
       setState(fn);
@@ -201,190 +172,147 @@ class _WorkoutState extends State<Workout> {
     final ok = await store.change((_) {
       fn();
     });
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
     return ok;
   }
 
-  Entry? previous(Move m) {
-    if (m.sets.isNotEmpty) return m.sets.last;
-    for (final session in diary.history.reversed) {
-      if (session.id == w.id || session.day > w.day) continue;
-      for (final ex in session.moves.reversed) {
-        if (ex.ex.id == m.ex.id && ex.work.isNotEmpty) return ex.work.last;
-      }
-    }
-    return null;
+  Future<void> openMove(int index) async {
+    await push<void>(
+      context,
+      _ExerciseView(
+        index: index,
+        session: () => w,
+        modify: modify,
+        now: widget.now,
+        liveSession: editing == null && !w.logged,
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
-  Future<bool> submit(Move m, Entry a, int? index) => modify(() {
-    if (index != null) {
-      m.sets[index] = a;
-      return;
+  Future<void> add() async {
+    final e = await chooseExercise(context);
+    if (e == null || !mounted) return;
+    final inserted = diary.prepareMove(Move(e), w.day, w.start, exclude: w.id);
+    final added = await modify(() => w.moves.add(inserted));
+    if (added && mounted) await openMove(w.moves.indexOf(inserted));
+  }
+
+  Future<void> changeMove(Move current, String key) async {
+    final i = w.moves.indexOf(current);
+    if (i < 0) return;
+    switch (key) {
+      case 'options':
+        await push<bool>(
+          context,
+          WorkoutOptions(
+            move: current,
+            onSave: (m) => modify(() => w.moves[i] = m),
+          ),
+        );
+      case 'remove':
+        if ((current.sets.isEmpty && current.note.isEmpty) ||
+            await confirm(
+              context,
+              'Убрать упражнение, его подходы и комментарий?',
+              yes: 'Убрать',
+            )) {
+          if (mounted) await modify(() => w.moves.removeAt(i));
+        }
+      case 'reopen':
+        await modify(() => w.moves[i].finished = false);
     }
-    m.sets.add(a);
-    if (editing == null && diary.auto && !a.warm) {
-      w.restLeft = null;
-      w.restEnd = nowMs() + diary.rest * 1000;
-    }
-  });
-  Future<void> input(Move m, [int? index]) async {
-    final position = w.moves.indexOf(m);
-    final e = m.ex, f = e.kind;
-    final old = index == null ? previous(m) : m.sets[index];
-    final weight = TextEditingController(
-      text: old == null || old.g == 0 ? '' : mass(old.g, diary.lb),
-    );
-    final count = TextEditingController(
-      text: old != null
-          ? '${f.timed ? old.seconds : old.reps}'
-          : m.goal == 0
-          ? ''
-          : '${m.goal}',
-    );
-    final note = TextEditingController(text: index == null ? '' : old?.note);
-    bool warm = index != null && old!.warm,
-        control = index != null && old!.control,
-        assisted = index != null && old!.assisted;
-    String? error;
-    await sheet<void>(
-      context,
-      e.name,
-      (c, update) => [
-        label('${e.gear} · ${e.info}'),
-        gap(),
-        Row(
+  }
+
+  Widget exercise(int index, Move m, int position) {
+    final subtitle = [
+      if (m.target > 0) m.goal > 0 ? m.prescription : workingSets(m.target),
+      if (m.sets.isEmpty) _restHint(m) else _moveStats(m),
+      if (m.original != null) 'Замена',
+    ];
+    return Padding(
+      key: ObjectKey(m),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GlassPanel(
+        onTap: () => openMove(index),
+        padding: const EdgeInsets.fromLTRB(6, 12, 2, 12),
+        child: Row(
           children: [
-            if (f != Format.time) ...[
-              Expanded(
-                child: field(
-                  weight,
-                  '${f == Format.assist
-                      ? "Помощь"
-                      : f == Format.body
-                      ? "Доп. вес"
-                      : "Вес"}, ${diary.unit}',
-                  number: true,
-                  focus: true,
+            if (!m.finished)
+              ReorderableDragStartListener(
+                index: position,
+                child: const SizedBox(
+                  width: 32,
+                  height: 50,
+                  child: Icon(
+                    Icons.drag_indicator_rounded,
+                    color: muted,
+                    size: 20,
+                  ),
                 ),
               ),
-              gap(),
-            ],
-            Expanded(
-              child: field(
-                count,
-                f.timed ? 'Секунды' : 'Повторы',
-                number: true,
-                focus: f == Format.time,
+            if (m.finished)
+              SizedBox(
+                width: 32,
+                child: Icon(
+                  m.sets.isEmpty
+                      ? Icons.remove_circle_outline
+                      : Icons.check_circle_rounded,
+                  color: m.sets.isEmpty ? muted : green,
+                  size: 19,
+                ),
               ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    m.ex.name,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: m.finished ? muted : Colors.white,
+                    ),
+                  ),
+                  gap(5),
+                  label(subtitle.join('  ·  '), size: 13),
+                  if (m.finished)
+                    label(
+                      m.sets.isEmpty ? 'Пропущено' : 'Завершено',
+                      size: 12,
+                      color: m.sets.isEmpty ? muted : green,
+                    ),
+                ],
+              ),
+            ),
+            if (m.settings.marker != Marker.none)
+              Icon(
+                Icons.circle,
+                color: markerColor(m.settings.marker),
+                size: 10,
+              ),
+            PopupMenuButton<String>(
+              tooltip: 'Действия · ${m.ex.name}',
+              onSelected: (key) => changeMove(m, key),
+              itemBuilder: (_) => [
+                if (m.finished)
+                  const PopupMenuItem(
+                    value: 'reopen',
+                    child: Text('Вернуть в работу'),
+                  ),
+                const PopupMenuItem(
+                  value: 'options',
+                  child: Text('Настроить или заменить'),
+                ),
+                const PopupMenuItem(value: 'remove', child: Text('Убрать')),
+              ],
             ),
           ],
         ),
-        gap(),
-        field(note, 'Заметка к подходу'),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Разминка'),
-          value: warm,
-          onChanged: (v) {
-            warm = v;
-            if (v) control = false;
-            update();
-          },
-        ),
-        if (!f.timed && f != Format.assist)
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('С помощью или неполный'),
-            value: assisted,
-            onChanged: (v) {
-              assisted = v!;
-              if (v) control = false;
-              update();
-            },
-          ),
-        if (e.rated && !warm && !assisted)
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Контрольный подход'),
-            subtitle: const Text('Сопоставим с прошлой проверкой силы'),
-            value: control,
-            onChanged: (v) {
-              control = v!;
-              update();
-            },
-          ),
-        if (error != null) label(error!, color: red),
-        action(index == null ? 'Записать подход' : 'Сохранить', () async {
-          final g = weight.text.isEmpty ? 0 : grams(weight.text, diary.lb);
-          final n = int.tryParse(count.text) ?? 0;
-          final entry = Entry(
-            g: g ?? -1,
-            reps: f.timed ? 0 : n,
-            seconds: f.timed ? n : 0,
-            warm: warm,
-            assisted: assisted,
-            control: control,
-            note: note.text.trim(),
-            at: index == null ? null : old!.at,
-          );
-          if (!entry.valid(f)) {
-            error = control
-                ? 'Для контроля нужны вес и 1–10 повторов'
-                : 'Проверьте вес и положительное целое количество';
-            update();
-            return;
-          }
-          if (await submit(w.moves[position], entry, index)) {
-            if (c.mounted) close(c);
-          } else if (c.mounted) {
-            error = 'Сохранение не удалось. Проверьте место и повторите.';
-            update();
-          }
-        }),
-        if (index != null)
-          TextButton(
-            onPressed: () async {
-              if (await modify(() => w.moves[position].sets.removeAt(index)) &&
-                  c.mounted) {
-                close(c);
-              }
-            },
-            child: label('Удалить подход', color: red),
-          ),
-      ],
+      ),
     );
-  }
-
-  Future<void> add([int? index]) async {
-    if (index != null &&
-        w.moves[index].sets.isNotEmpty &&
-        !await confirm(
-          context,
-          'Замена удалит подходы этого упражнения. Продолжить?',
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    final e = await chooseExercise(context);
-    if (e == null || !mounted) return;
-    await modify(() {
-      if (index == null) {
-        w.moves.add(Move(e));
-      } else {
-        final old = w.moves[index];
-        w.moves[index] = Move(
-          e,
-          target: old.target,
-          goal: old.ex.kind.timed == e.kind.timed ? old.goal : 0,
-          original: old.original ?? old.ex.id,
-        );
-      }
-    });
-    if (index == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
-      });
-    }
   }
 
   Future<void> finish() async {
@@ -393,7 +321,9 @@ class _WorkoutState extends State<Workout> {
       return;
     }
     final duration = TextEditingController(
-      text: clock(w.seconds(nowMs()).clamp(1, 604799)),
+      text: editing == null && w.logged
+          ? ''
+          : clock(w.seconds(widget.now()).clamp(1, 604799)),
     );
     String? error;
     await sheet<void>(
@@ -405,11 +335,11 @@ class _WorkoutState extends State<Workout> {
           item('Изменить дату', () async {
             final picked = await pickDay(c, w.day);
             if (picked != null && c.mounted) {
-              setState(() => w.day = picked);
+              setState(() => w.changeDay(picked));
               update();
             }
           }, icon: Icons.calendar_month_outlined),
-        if (w.day != today() || w.seconds(nowMs()) > 14400)
+        if (w.logged || w.day != today() || w.seconds(widget.now()) > 14400)
           label('Уточните фактическое время занятия', color: orange),
         gap(),
         field(duration, 'Длительность · чч:мм:сс'),
@@ -436,7 +366,7 @@ class _WorkoutState extends State<Workout> {
           final session = w;
           final ok = await store.change((j) {
             if (editing == null) {
-              j.finish(session, sec, nowMs());
+              j.finish(session, sec, widget.now());
             } else {
               session.end = session.start + session.pausedMs + sec * 1000;
               j.history[j.history.indexWhere((x) => x.id == session.id)] =
@@ -463,239 +393,185 @@ class _WorkoutState extends State<Workout> {
     );
   }
 
-  Widget restTimer() {
-    final rest =
-        w.restLeft ?? (((w.restEnd ?? nowMs()) - nowMs()) / 1000).ceil();
-    return Row(
-      children: [
-        Expanded(
-          child: label(
-            rest <= 0 ? 'Отдых · ${diary.rest} с' : 'Отдых · ${clock(rest)}',
-            color: rest > 0 ? green : muted,
-            bold: true,
-          ),
-        ),
-        IconButton(
-          tooltip: rest <= 0 ? 'Запустить отдых' : 'Пауза или продолжение',
-          onPressed: () => modify(() {
-            if (rest > 0 && w.restEnd != null) {
-              w.restLeft = rest;
-              w.restEnd = null;
-            } else {
-              w.restEnd = nowMs() + (rest <= 0 ? diary.rest : rest) * 1000;
-              w.restLeft = null;
-            }
-          }),
-          icon: Icon(w.restEnd == null ? Icons.play_arrow : Icons.pause),
-        ),
-        TextButton(
-          onPressed: () => modify(() {
-            if (w.restLeft != null) {
-              w.restLeft = rest + 15;
-            } else {
-              w.restEnd = nowMs() + (rest.clamp(0, 7200) + 15) * 1000;
-            }
-          }),
-          child: const Text('+15 с'),
-        ),
-        if (rest > 0)
-          IconButton(
-            icon: const Icon(Icons.stop),
-            tooltip: 'Сброс',
-            onPressed: () => modify(() {
-              w.restEnd = w.restLeft = null;
-            }),
-          ),
-      ],
-    );
-  }
-
-  Widget exercise(int i, Move m) {
-    final prev = previous(m);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(child: title(m.ex.name)),
-                PopupMenuButton<String>(
-                  onSelected: (key) async {
-                    switch (key) {
-                      case 'replace':
-                        await add(i);
-                      case 'up':
-                        await modify(
-                          () => w.moves.insert(i - 1, w.moves.removeAt(i)),
-                        );
-                      case 'remove':
-                        if (m.sets.isEmpty ||
-                            await confirm(
-                              context,
-                              'Убрать упражнение и его подходы?',
-                            )) {
-                          await modify(() => w.moves.removeAt(i));
-                        }
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    if (i > 0)
-                      const PopupMenuItem(value: 'up', child: Text('Выше')),
-                    const PopupMenuItem(
-                      value: 'replace',
-                      child: Text('Заменить'),
-                    ),
-                    const PopupMenuItem(value: 'remove', child: Text('Убрать')),
-                  ],
-                ),
-              ],
-            ),
-            if (m.target > 0)
-              label(
-                'По плану · ${m.target} подходов${m.goal > 0 ? " × ${m.goal}" : ""}${m.ex.kind.timed ? " с" : ""}',
-              ),
-            if (m.original != null)
-              label(
-                'Замена · ${allExercises.firstWhere((e) => e.id == m.original).name}',
-                color: orange,
-              ),
-            if (prev != null && m.sets.isEmpty)
-              label('В прошлый раз · ${setText(m.ex, prev)}'),
-            for (final (n, a) in m.sets.indexed)
-              item(
-                '${n + 1}.  ${setText(m.ex, a)}',
-                () => input(m, n),
-                sub: [
-                  if (a.warm) 'Разминка',
-                  if (a.control) 'Контроль',
-                  if (a.assisted) 'С помощью',
-                  if (a.note.isNotEmpty) a.note,
-                ].join(' · ').nullIfEmpty,
-                tail: const Icon(Icons.check_circle_outline, color: green),
-              ),
-            gap(6),
-            action('Подход', () => input(m), primary: false, icon: Icons.add),
-            if (prev != null && !prev.warm && !prev.assisted)
-              TextButton(
-                onPressed: () {
-                  if (repeatDelay.isRunning &&
-                      repeatDelay.elapsedMilliseconds < 500) {
-                    return;
-                  }
-                  repeatDelay
-                    ..reset()
-                    ..start();
-                  submit(
-                    m,
-                    Entry(g: prev.g, reps: prev.reps, seconds: prev.seconds),
-                    null,
-                  );
-                },
-                child: Text('Повторить · ${setText(m.ex, prev)}'),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (editing == null && diary.draft == null) return const SizedBox.shrink();
-    return Scaffold(
+    final liveSession = editing == null && !w.logged;
+    final order = [
+      ...w.moves.where((m) => !m.finished),
+      ...w.moves.where((m) => m.finished),
+    ];
+    final active = order.where((m) => !m.finished).length;
+    final setup = w.setup;
+    final stats = Totals([w]);
+    final when = DateTime.fromMillisecondsSinceEpoch(
+      w.start,
+      isUtc: true,
+    ).add(Duration(minutes: w.offset));
+    final finishLabel = editing == null
+        ? 'Завершить тренировку'
+        : 'Сохранить изменения';
+    return PeakScaffold(
       appBar: AppBar(
-        title: Text(editing == null ? clock(w.seconds(nowMs())) : 'Редактор'),
+        title: Text(
+          editing != null
+              ? 'Редактор'
+              : w.logged
+              ? 'Запись тренировки'
+              : 'Тренировка',
+        ),
         actions: [
-          if (editing == null)
-            IconButton(
-              tooltip: 'Пауза занятия',
-              icon: Icon(
-                w.paused == null ? Icons.pause_circle : Icons.play_circle,
-              ),
-              onPressed: () => modify(() => w.togglePause(nowMs())),
-            ),
+          IconButton(
+            tooltip: finishLabel,
+            icon: const Icon(Icons.flag_outlined, color: orange),
+            onPressed: finish,
+          ),
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            if (editing == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: restTimer(),
-              ),
+            if (liveSession) _WorkoutClock(widget.now),
             Expanded(
-              child: ListView(
-                controller: scroll,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  title(workoutName(w)),
-                  label('${stamp(w.day)} · ${workingSets(w.work.length)}'),
-                  if (w.paused != null)
-                    label('Таймер занятия на паузе', color: orange),
-                  if (w.plan != null)
-                    label(
-                      'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
-                    ),
-                  gap(),
-                  for (final (i, m) in w.moves.indexed) exercise(i, m),
-                  action(
-                    'Добавить упражнение',
-                    () => add(),
-                    icon: Icons.add,
-                    primary: false,
-                  ),
-                  item(
-                    'Заметка',
-                    () {
-                      final text = TextEditingController(text: w.note);
-                      sheet<void>(
-                        context,
-                        'Заметка',
-                        (c, _) => [
-                          field(text, 'О тренировке', lines: 3),
-                          gap(),
-                          action('Сохранить', () async {
-                            if (await modify(() => w.note = text.text) &&
-                                c.mounted) {
-                              close(c);
-                            }
-                          }),
+              child: ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                header: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        if (setup != null && setup.marker != Marker.none) ...[
+                          Icon(
+                            Icons.circle,
+                            size: 12,
+                            color: markerColor(setup.marker),
+                          ),
+                          gap(9),
                         ],
-                      );
-                    },
-                    sub: w.note.nullIfEmpty,
-                    icon: Icons.edit_note,
-                  ),
-                  if (editing == null)
-                    item('Отменить тренировку', () async {
-                      if (await confirm(
-                            context,
-                            'Удалить черновик и введённые подходы?',
-                            yes: 'Удалить',
-                          ) &&
-                          await store.change((j) => j.draft = null) &&
-                          context.mounted) {
-                        close(context);
-                      }
-                    }, color: red),
-                ],
+                        Expanded(child: title(workoutName(w))),
+                      ],
+                    ),
+                    gap(5),
+                    label(
+                      '${stamp(w.day)}  ·  ${two(when.hour)}:${two(when.minute)}  ·  ${workingSets(stats.sets)}',
+                    ),
+                    if (setup != null && setup.goal.isNotEmpty)
+                      label('Цель · ${setup.goal}'),
+                    if (w.plan != null)
+                      label(
+                        'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
+                        color: orange,
+                      ),
+                    section('Упражнения'),
+                    if (w.moves.isEmpty) ...[
+                      label(
+                        'Добавьте упражнение, чтобы записать первый подход.',
+                      ),
+                      gap(),
+                    ],
+                  ],
+                ),
+                itemCount: w.moves.length,
+                itemBuilder: (_, index) => exercise(
+                  w.moves.indexOf(order[index]),
+                  order[index],
+                  index,
+                ),
+                onReorderItem: (from, to) {
+                  if (from >= active || active == 0) return;
+                  final next = to.clamp(0, active - 1);
+                  if (next != from) {
+                    modify(() {
+                      order.insert(next, order.removeAt(from));
+                      w.moves
+                        ..clear()
+                        ..addAll(order);
+                    });
+                  }
+                },
+                footer: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    action(
+                      'Добавить упражнение',
+                      add,
+                      icon: Icons.add,
+                      primary: false,
+                    ),
+                    section('Статистика'),
+                    box(
+                      Column(
+                        children: [
+                          if (stats.weighted > 0)
+                            stat('Тоннаж', diary.weight(stats.volume)),
+                          stat(
+                            'Упражнения',
+                            '${stats.moves} / ${w.moves.length}',
+                          ),
+                          stat('Рабочие подходы', '${stats.sets}'),
+                          stat('Повторения', '${stats.reps}'),
+                          if (_averageEffort(w.work) case final effort?)
+                            stat('Среднее усилие', effort),
+                        ],
+                      ),
+                    ),
+                    item(
+                      'Заметка',
+                      () => _editNote(
+                        context,
+                        w.note,
+                        'О тренировке',
+                        (value) => modify(() => w.note = value),
+                      ),
+                      sub: w.note.nullIfEmpty,
+                      icon: Icons.edit_note,
+                    ),
+                    if (editing == null)
+                      item('Отменить тренировку', () async {
+                        if (await confirm(
+                              context,
+                              'Удалить черновик и введённые подходы?',
+                              yes: 'Удалить',
+                            ) &&
+                            await store.change((j) => j.draft = null) &&
+                            context.mounted) {
+                          close(context);
+                        }
+                      }, color: red),
+                  ],
+                ),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-              child: action(
-                editing == null ? 'Завершить' : 'Сохранить изменения',
-                finish,
-              ),
+              child: action(finishLabel, finish),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+Future<void> _editNote(
+  BuildContext context,
+  String current,
+  String caption,
+  Future<bool> Function(String) save,
+) async {
+  final text = TextEditingController(text: current);
+  await sheet<void>(
+    context,
+    'Комментарий',
+    (c, _) => [
+      field(text, caption, lines: 3),
+      gap(),
+      action('Сохранить', () async {
+        if (await save(text.text.trim()) && c.mounted) close(c);
+      }),
+    ],
+  );
 }
 
 extension on String {

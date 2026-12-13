@@ -8,16 +8,14 @@ import '../widgets/home_rating.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onStats});
+  const HomeScreen({super.key, this.onStats, this.hasDock = false});
+  final bool hasDock;
   final VoidCallback? onStats;
   @override
   State<HomeScreen> createState() => _HomeState();
 }
 
 class _HomeState extends State<HomeScreen> {
-  DateTime month = date(today());
-  void shift(int n) =>
-      setState(() => month = DateTime.utc(month.year, month.month + n));
   Future<void> transfer(BuildContext c, int day) async {
     final to = await pickDay(c, day + 1, min: day + 1, max: day + 365);
     if (to == null) return;
@@ -41,6 +39,7 @@ class _HomeState extends State<HomeScreen> {
     final history = diary.history.where((w) => w.day == d).toList();
     final passed = linked != null && diary.passed(linked);
     final moved = diary.transfers[d];
+    final booking = diary.bookings[d];
     sheet<void>(
       context,
       stamp(d),
@@ -49,6 +48,12 @@ class _HomeState extends State<HomeScreen> {
         if (moved != null) label('Перенесено на ${stamp(moved)}'),
         if (slot != null) ...[
           title(slot.plan.name),
+          if (slot.plan.dayInfo[date(slot.source).weekday]
+              case final info?) ...[
+            label(info.name, color: markerColor(info.marker), bold: true),
+            if (info.description.isNotEmpty) label(info.description),
+            if (info.comment.isNotEmpty) label(info.comment),
+          ],
           if (slot.source != d) label('Перенесено с ${stamp(slot.source)}'),
           if (!pause)
             label(
@@ -59,21 +64,60 @@ class _HomeState extends State<HomeScreen> {
                   : 'Для зачёта · ${workingSets(slot.requiredSets)}',
               color: passed ? green : orange,
             ),
-          for (final m in slot.moves)
-            stat(
-              m.ex.name,
-              '${m.target} × ${m.goal}${m.ex.kind.timed ? " с" : ""}',
-            ),
+          for (final m in slot.moves) stat(m.ex.name, m.prescription),
           if (d > today() && slot.source == d && !pause)
             item(
               'Перенести занятие',
               () => transfer(c, d),
               icon: Icons.event_repeat,
             ),
-        ] else if (moved == null && !pause)
+        ] else if (moved == null && !pause && booking == null)
           label(
             diary.active(d) == null ? 'Плана на этот день нет' : 'День отдыха',
           ),
+        if (booking != null) ...[
+          section('Разовая тренировка'),
+          title(seedName(booking)),
+          if (booking.time.isNotEmpty) label(booking.time),
+          if (booking.goal.isNotEmpty) label(booking.goal),
+          if (diary.draft?.booking != d) ...[
+            if (d <= today() && diary.draft == null)
+              item(
+                'Открыть тренировку',
+                () {
+                  close(c);
+                  start(context, d, initial: booking);
+                },
+                icon: Icons.play_arrow_rounded,
+                color: orange,
+              ),
+            if (d >= today())
+              item('Изменить план на день', () {
+                close(c);
+                start(context, d, initial: booking, schedule: true);
+              }, icon: Icons.edit_calendar_outlined),
+            item(
+              'Убрать из календаря',
+              () async {
+                if (await confirm(
+                      c,
+                      'Удалить только эту разовую тренировку?',
+                      yes: 'Удалить',
+                    ) &&
+                    await store.change((j) => j.bookings.remove(d)) &&
+                    c.mounted) {
+                  close(c);
+                }
+              },
+              color: red,
+              icon: Icons.delete_outline,
+            ),
+          ],
+        ] else if (d >= today())
+          item('Запланировать тренировку', () {
+            close(c);
+            start(context, d, planned: slot != null, schedule: true);
+          }, icon: Icons.event_available_outlined),
         for (final w in history)
           item(
             workoutName(w),
@@ -85,7 +129,10 @@ class _HomeState extends State<HomeScreen> {
           ),
         gap(),
         if (d <= today()) ...[
-          if (diary.draft == null && slot != null && linked == null) ...[
+          if (diary.draft == null &&
+              slot != null &&
+              linked == null &&
+              !pause) ...[
             action('Записать по плану', () {
               close(c);
               start(context, d, planned: true);
@@ -107,265 +154,57 @@ class _HomeState extends State<HomeScreen> {
     );
   }
 
-  Widget calendar(double scale) {
-    final first = DateTime.utc(month.year, month.month);
-    final base = civil(first) - first.weekday + 1;
-    final completed = diary.history.map((s) => s.day).toSet();
-    final passed = diary.history.where(diary.passed).map((w) => w.day).toSet();
-    final currentDay = today();
-    Widget cell(int index) {
-      final d = base + index;
-      final current = d == currentDay;
-      final dim = date(d).month != month.month;
-      final has = completed.contains(d);
-      final slot = diary.slot(d) != null;
-      final paused = diary.stopped(d);
-      final missed = slot && d < currentDay && !passed.contains(d);
-      final moved = diary.transfers.containsKey(d);
-      final status = paused
-          ? 'Пауза'
-          : missed
-          ? 'План пропущен'
-          : has
-          ? 'Тренировка завершена'
-          : slot
-          ? 'Запланировано'
-          : moved
-          ? 'Перенесено'
-          : '';
-      final marker = paused
-          ? Icons.pause
-          : missed
-          ? Icons.keyboard_arrow_down
-          : has
-          ? Icons.keyboard_arrow_up
-          : slot
-          ? Icons.fitness_center
-          : moved
-          ? Icons.redo
-          : null;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: current,
-          label: '${stamp(d)} $status',
-          excludeSemantics: true,
-          child: Material(
-            color: dim ? AppColors.navigationIcon : AppColors.panel,
-            child: InkWell(
-              onTap: () => daySheet(d),
-              child: Container(
-                height: math.max(44, 51 * scale),
-                decoration: BoxDecoration(
-                  border: Border(
-                    right: index % 7 == 6
-                        ? BorderSide.none
-                        : const BorderSide(color: muted),
-                    bottom: index >= 35
-                        ? BorderSide.none
-                        : const BorderSide(color: muted),
-                  ),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '${date(d).day}',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20 * scale,
-                            fontWeight: current
-                                ? FontWeight.w500
-                                : FontWeight.w300,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (marker != null)
-                      Positioned(
-                        bottom: 2,
-                        child: Icon(
-                          marker,
-                          size: 13 * scale,
-                          color: paused
-                              ? Colors.white
-                              : missed
-                              ? red
-                              : has
-                              ? green
-                              : orange,
-                        ),
-                      )
-                    else if (current)
-                      Positioned(
-                        bottom: 5,
-                        child: Container(width: 11, height: 2, color: orange),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+  Widget masthead(
+    double height,
+    double scale, {
+    required bool compact,
+  }) => Column(
+    children: [
+      Container(
+        color: AppColors.navigationBackground,
+        height: height,
+        width: double.infinity,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: compact ? 5 : 9,
           ),
-        ),
-      );
-    }
-
-    Widget arrow(bool next) => IconButton(
-      tooltip: next ? 'Следующий месяц' : 'Предыдущий месяц',
-      onPressed: !next && month.year == 1970 && month.month == 1
-          ? null
-          : () => shift(next ? 1 : -1),
-      padding: EdgeInsets.zero,
-      icon: Transform.flip(
-        flipX: !next,
-        child: SvgPicture.asset(
-          'design/assets/home/arrow.svg',
-          height: 33.5 * scale,
-        ),
-      ),
-    );
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 22.5 * scale),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 40 * scale,
-            child: Row(
-              children: [
-                for (final name in week)
-                  Expanded(
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Opacity(
-                          opacity: .49,
-                          child: gradientText(
-                            name.toLowerCase(),
-                            size: 19 * scale,
-                            weight: FontWeight.w700,
-                            gradient: AppColors.weekday,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Column(
-              children: [
-                for (int row = 0; row < 6; row++)
-                  Row(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              logo(width: 221 * scale),
+              gap(compact ? 4 : 9),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: const Column(
                     children: [
-                      for (int col = 0; col < 7; col++) cell(row * 7 + col),
+                      Text(
+                        'Больше не значит лучше. Нужно ровно столько, сколько требуется',
+                        style: TextStyle(
+                          color: Color(0xFFB2B2B5),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        'Майк Ментцер',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF8F8F94),
+                        ),
+                      ),
                     ],
                   ),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: math.max(50, 63 * scale),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10 * scale),
-              child: Row(
-                children: [
-                  arrow(false),
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => setState(() => month = date(today())),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: gradientText(
-                          '${months[month.month - 1].toUpperCase()} ${month.year} г',
-                          size: 20 * scale,
-                          gradient: AppColors.heading,
-                          weight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-                  arrow(true),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget masthead(double scale) {
-    final topGap = math.max(
-      6.0,
-      30 * scale -
-          View.of(context).padding.top / View.of(context).devicePixelRatio,
-    );
-    return ColoredBox(
-      color: AppColors.navigationBackground,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 108 * scale + topGap,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10 * scale),
-              child: Column(
-                children: [
-                  gap(topGap),
-                  logo(width: 221 * scale),
-                  gap(23 * scale),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: gradientText(
-                      'Больше не значит лучше. Нужно ровно столько, сколько требуется',
-                      size: 12 * scale,
-                      height: 1.16,
-                      weight: FontWeight.w500,
-                    ),
-                  ),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: gradientText(
-                        'Майк Ментцер',
-                        size: 12 * scale,
-                        height: 1.16,
-                        weight: FontWeight.w300,
-                      ),
-                    ),
-                  ),
-                  gap(22 * scale),
-                ],
-              ),
-            ),
-          ),
-          Container(
-            height: 56 * scale,
-            width: double.infinity,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: Colors.black,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: gradientText(
-                'Главная',
-                weight: FontWeight.w500,
-                size: 20 * scale,
-                gradient: AppColors.heading,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-        ],
-      ),
-    );
-  }
+      screenTitle('Главная', height: compact ? 38 : 50),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => live(
@@ -373,68 +212,75 @@ class _HomeState extends State<HomeScreen> {
       builder: (context, constraints) {
         final width = math.min(constraints.maxWidth, 520.0);
         final scale = width / 402;
-        final draft = diary.draft;
-        return Material(
-          color: Colors.black,
-          child: SingleChildScrollView(
+        final reserve = widget.hasDock
+            ? MediaQuery.paddingOf(context).bottom
+            : 0.0;
+        final available = constraints.maxHeight - reserve;
+        final compact = available < 670;
+        final spacing = compact ? 8.0 : 14.0;
+        // Reserve room for the expanded controls, including when minimized.
+        final fixed =
+            (compact ? 38 + 28 + 48 : 50 + 36 + 56) +
+            HomeRating.height * scale +
+            spacing +
+            (widget.hasDock ? 6 : spacing + 62);
+        final free = available - fixed;
+        final header = (free * .275).clamp(72.0, 126.0);
+        final rowHeight = ((free - header) / 6).clamp(38.0, 54.0);
+        // Keep the summary heading under the middle of the accessory at rest.
+        // On tall screens leave extra content visible instead of a large gap.
+        final summaryGap = widget.hasDock
+            ? (free - header - 6 * rowHeight + 16).clamp(10.0, 40.0)
+            : spacing;
+        return SingleChildScrollView(
+          key: const PageStorageKey('home-scroll-view'),
+          padding: EdgeInsets.only(bottom: reserve + 20),
+          child: RepaintBoundary(
             child: Center(
               child: SizedBox(
                 width: width,
                 child: Column(
                   children: [
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: math.max(
-                          0,
-                          constraints.maxHeight - 30 * scale,
-                        ),
+                    masthead(header, scale, compact: compact),
+                    gap(spacing),
+                    RepaintBoundary(
+                      child: HomeRating(
+                        score: store.score,
+                        onOpen: () => push(context, const RatingPage()),
+                        onStats:
+                            widget.onStats ??
+                            () => push(
+                              context,
+                              const StatisticsScreen(standalone: true),
+                            ),
                       ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 23 * scale),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          masthead(scale),
-                          gap(14 * scale),
-                          HomeRating(
-                            score: store.score,
-                            onOpen: () => push(context, const RatingPage()),
-                            onStats:
-                                widget.onStats ??
-                                () => push(
-                                  context,
-                                  const StatisticsScreen(standalone: true),
-                                ),
+                          _Calendar(
+                            rowHeight: rowHeight,
+                            compact: compact,
+                            onDay: daySheet,
                           ),
-                          calendar(scale),
-                          if (store.clockError)
+                          gap(summaryGap),
+                          if (store.clockError) ...[
                             label(
                               'Проверьте время устройства. Сроки рейтинга временно зафиксированы.',
                               color: red,
                             ),
-                          if (draft != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                              ),
-                              child: action(
-                                'Продолжить тренировку',
-                                () => start(context, today()),
-                                icon: Icons.play_arrow,
-                              ),
+                            gap(),
+                          ],
+                          if (!widget.hasDock && diary.draft != null)
+                            action(
+                              'Продолжить тренировку',
+                              () => start(context, today()),
+                              icon: Icons.play_arrow_rounded,
                             ),
+                          ...diaryActions(),
                         ],
-                      ),
-                    ),
-                    Container(
-                      height: 30 * scale,
-                      color: AppColors.navigationBackground,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 20,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: diaryActions(),
                       ),
                     ),
                   ],
@@ -458,12 +304,69 @@ class _HomeState extends State<HomeScreen> {
       diary.history.where((w) => w.day >= monday && w.day <= day),
     );
     return [
-      if (draft == null)
+      if (!widget.hasDock && draft == null)
         action(
           planned ? 'Начать по плану' : 'Начать тренировку',
-          () => start(context, day, planned: planned),
-          icon: Icons.add,
+          () => start(
+            context,
+            day,
+            planned: planned,
+            initial: diary.bookings[day],
+          ),
+          icon: Icons.add_rounded,
         ),
+      if (!widget.hasDock) gap(14),
+      box(
+        Column(
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 17,
+                  color: orange,
+                ),
+                gap(8),
+                title('За неделю'),
+              ],
+            ),
+            gap(13),
+            Row(
+              children: [
+                for (final (labelText, value) in [
+                  ('Тренировки', '${summary.workouts}'),
+                  ('Время', clock(summary.elapsed)),
+                  ('Подходы', '${summary.sets}'),
+                ])
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            value,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        gap(3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: label(labelText, size: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      gap(8),
       if (draft != null)
         label(
           '${stamp(draft.day)} · ${workingSets(draft.work.length)}',
@@ -481,16 +384,6 @@ class _HomeState extends State<HomeScreen> {
         )
       else if (diary.stopped(day))
         label('План на паузе', align: TextAlign.center),
-      gap(18),
-      box(
-        Column(
-          children: [
-            stat('За неделю', '${summary.workouts} трен.'),
-            stat('Рабочие подходы', '${summary.sets}'),
-            stat('Время', clock(summary.elapsed)),
-          ],
-        ),
-      ),
       item(
         'История тренировок',
         () => push(context, const History()),
@@ -513,4 +406,291 @@ class _HomeState extends State<HomeScreen> {
       ],
     ];
   }
+}
+
+class _Calendar extends StatefulWidget {
+  const _Calendar({
+    required this.rowHeight,
+    required this.compact,
+    required this.onDay,
+  });
+  final double rowHeight;
+  final bool compact;
+  final ValueChanged<int> onDay;
+
+  @override
+  State<_Calendar> createState() => _CalendarState();
+}
+
+class _CalendarState extends State<_Calendar> {
+  DateTime month = date(today());
+  void shift(int n) =>
+      setState(() => month = DateTime.utc(month.year, month.month + n));
+  @override
+  Widget build(BuildContext context) {
+    final compact = widget.compact;
+    final rowHeight = widget.rowHeight;
+    final first = DateTime.utc(month.year, month.month);
+    final base = civil(first) - first.weekday + 1;
+    final completed = <int>{}, passed = <int>{};
+    for (final session in diary.history) {
+      final day = session.day;
+      if (day < base || day >= base + 42) continue;
+      completed.add(day);
+      if (session.plan != null && diary.passed(session)) passed.add(day);
+    }
+    final currentDay = today();
+    Widget cell(int index) {
+      final d = base + index;
+      final current = d == currentDay;
+      final dim = date(d).month != month.month;
+      final has = completed.contains(d);
+      final slot = diary.slot(d) != null;
+      final booked = diary.bookings[d];
+      final paused = diary.stopped(d);
+      final missed = slot && d < currentDay && !passed.contains(d);
+      final moved = diary.transfers.containsKey(d);
+      final status = paused
+          ? 'Пауза'
+          : missed
+          ? 'План пропущен'
+          : has
+          ? 'Тренировка завершена'
+          : slot || booked != null
+          ? 'Запланировано'
+          : moved
+          ? 'Перенесено'
+          : '';
+      final marker = paused
+          ? Icons.pause
+          : missed
+          ? Icons.keyboard_arrow_down
+          : has
+          ? Icons.keyboard_arrow_up
+          : slot || booked != null
+          ? Icons.fitness_center
+          : moved
+          ? Icons.redo
+          : null;
+      return Semantics(
+        button: true,
+        selected: current,
+        onTap: () => widget.onDay(d),
+        label: '${stamp(d)} $status',
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onDay(d),
+          child: Container(
+            height: rowHeight,
+            color: dim ? const Color(0x24FFFFFF) : null,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (current)
+                  Center(
+                    child: Container(
+                      width: rowHeight * .81,
+                      height: rowHeight * .81,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0x50FFFFFF),
+                          width: .8,
+                        ),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0x28FFFFFF),
+                            Color(0x0CFFFFFF),
+                            Color(0x20FFFFFF),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned.fill(
+                  top: 2,
+                  bottom: marker == null ? 2 : 7,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${date(d).day}',
+                        style: TextStyle(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          fontSize: compact ? 17 : 20,
+                          fontWeight: current
+                              ? FontWeight.w600
+                              : FontWeight.w300,
+                          color: dim ? const Color(0xFFB6B6B9) : Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (marker != null)
+                  Positioned(
+                    bottom: current ? (compact ? 2 : 4) : 0,
+                    child: Icon(
+                      marker,
+                      size: 14,
+                      color: paused
+                          ? Colors.white
+                          : missed
+                          ? red
+                          : has
+                          ? green
+                          : booked != null && booked.marker != Marker.none
+                          ? markerColor(booked.marker)
+                          : orange,
+                    ),
+                  )
+                else if (current)
+                  Positioned(
+                    bottom: compact ? 6 : 8,
+                    child: Container(width: 12, height: 2.5, color: orange),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget arrow(bool next) => IconButton(
+      tooltip: next ? 'Следующий месяц' : 'Предыдущий месяц',
+      onPressed: !next && month.year == 1970 && month.month == 1
+          ? null
+          : () => shift(next ? 1 : -1),
+      padding: EdgeInsets.zero,
+      icon: Transform.flip(
+        flipX: !next,
+        child: SvgPicture.asset(
+          'design/assets/home/arrow.svg',
+          height: compact ? 21 : 24,
+        ),
+      ),
+    );
+    return Column(
+      children: [
+        SizedBox(
+          height: compact ? 28 : 36,
+          child: Row(
+            children: [
+              for (final name in week)
+                Expanded(
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: label(
+                        name.toUpperCase(),
+                        color: const Color(0xFF96969B),
+                        size: compact ? 12 : 14,
+                        bold: true,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        RepaintBoundary(
+          child: GlassPanel(
+            key: const ValueKey('calendar-glass'),
+            radius: 18,
+            raised: true,
+            interactive: true,
+            tint: const Color(0x98313236),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                foregroundPainter: _GlassGrid(
+                  highContrast: MediaQuery.highContrastOf(context),
+                ),
+                child: Table(
+                  children: [
+                    for (int row = 0; row < 6; row++)
+                      TableRow(
+                        children: [
+                          for (int col = 0; col < 7; col++) cell(row * 7 + col),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: compact ? 48 : 56,
+          child: Row(
+            children: [
+              arrow(false),
+              Expanded(
+                child: TextButton(
+                  onPressed: () => setState(() => month = date(today())),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${months[month.month - 1].toUpperCase()} ${month.year} г',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w500,
+                        fontSize: compact ? 16 : 18,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              arrow(true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Bend only the ends of the separators at the optical lip. The type and tap
+/// targets stay on the original six-week grid. Draw all eleven lines at once.
+class _GlassGrid extends CustomPainter {
+  const _GlassGrid({required this.highContrast});
+  final bool highContrast;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    final w = size.width, h = size.height;
+    final bend = highContrast ? 0.0 : 4.0;
+    for (int col = 1; col < 7; col++) {
+      final u = col / 7;
+      final x = w * u;
+      final lip = x + (u - .5) * bend * 2;
+      path
+        ..moveTo(lip, 0)
+        ..quadraticBezierTo(x, 2, x, 9)
+        ..lineTo(x, h - 9)
+        ..quadraticBezierTo(x, h - 2, lip, h);
+    }
+    for (int row = 1; row < 6; row++) {
+      final v = row / 6;
+      final y = h * v;
+      final lip = y + (v - .5) * bend * 2;
+      path
+        ..moveTo(0, lip)
+        ..quadraticBezierTo(2, y, 9, y)
+        ..lineTo(w - 9, y)
+        ..quadraticBezierTo(w - 2, y, w, lip);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = highContrast ? Colors.white60 : const Color(0x3CF1F1F4)
+        ..strokeWidth = highContrast ? 1 : .55,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlassGrid old) => old.highContrast != highContrast;
 }

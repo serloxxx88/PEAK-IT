@@ -5,7 +5,7 @@ import 'package:peakit/domain/journal.dart';
 import 'package:peakit/domain/catalog.dart';
 import 'package:peakit/domain/progress.dart';
 import 'package:peakit/domain/backup.dart';
-import 'package:peakit/screens/profile_screen.dart';
+import 'package:peakit/domain/calculators.dart';
 
 final group = {
   for (final id in lifts.keys)
@@ -13,7 +13,7 @@ final group = {
 };
 final rules = {'M80': group, 'M90': group};
 final origin = civil(DateTime(2026, 1, 5));
-final period = Period(origin, 1, 80, 'M', [origin]);
+Period get period => Period(origin, 1, 80, 'M', [origin]);
 Journal fresh() => Journal()
   ..body.add(Measure(origin, 0, 80000))
   ..periods.add(period);
@@ -38,6 +38,21 @@ Session session(
 Score score(Journal data, int day) => replay(data, rules, origin + day).last;
 
 void main() {
+  test('ELO deductions use the displayed balance and survive a backup', () {
+    final j = fresh()..history.add(session(0, 60, reps: 5));
+    final entries = j.current!.credits;
+    entries.add(EloCredit('a', origin, 2100, ''));
+    entries.add(EloCredit('b', origin + 1, -200, ''));
+    final reduced = score(restore(backup(j)), 1);
+    expect((reduced.r, reduced.rank, reduced.log.last.delta), (1900, 9, -200));
+    entries.removeAt(0);
+    expect(score(j, 1).r, 0);
+    entries.add(EloCredit('c', origin + 1, 50, ''));
+    expect(score(j, 1).r, 50);
+    entries.add(EloCredit('d', origin + 1, -2101, ''));
+    expect(() => validate(j), throwsFormatException);
+  });
+
   test(
     'Manual ELO survives replay, backup and editing and belongs to one period',
     () {
@@ -186,6 +201,33 @@ void main() {
     j.breaks[origin + 1] = origin + 8;
     expect(score(j, 8).d, 10);
   });
+  test('Profile uses the heaviest completed lift across all workouts', () {
+    final first = session(0, 100, reps: 5);
+    final later = session(1, 95, reps: 10);
+    later.moves.first.sets.addAll([
+      Entry(g: 140000, reps: 1, warm: true),
+      Entry(g: 125000, reps: 1, assisted: true),
+    ]);
+    final draft = session(2, 150)..end = null;
+    final history = [first, later, draft];
+    expect(heaviestLift(history)?.grams, 100000);
+    final other = Move(catalog[1], sets: [Entry(g: 100000, reps: 2)]);
+    later.moves.add(other);
+    expect(heaviestLift(history)?.exercise, catalog[1]);
+    other.sets.clear();
+    expect(heaviestLift(history)?.exercise, catalog.first);
+    history.remove(first);
+    expect(heaviestLift(history)?.grams, 95000);
+    later.moves.first.sets.removeAt(0);
+    later.moves.add(
+      Move(
+        catalog.firstWhere((e) => e.kind == Format.assist),
+        sets: [Entry(g: 120000, reps: 8)],
+      ),
+    );
+    expect(heaviestLift(history), isNull);
+  });
+
   test('Statistics example, mixed loads, records, recalculation', () {
     final w = session(1, 60, reps: 10);
     w.moves.first.sets.addAll([

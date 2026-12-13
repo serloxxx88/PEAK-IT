@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/app_colors.dart';
 import 'navigation_shell.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -19,7 +18,14 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
 
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const NavigationShell()),
+        PageRouteBuilder<void>(
+          transitionDuration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 240,
+          ),
+          pageBuilder: (_, _, _) => const NavigationShell(),
+          transitionsBuilder: (_, a, _, child) =>
+              FadeTransition(opacity: a, child: child),
+        ),
       );
     });
   }
@@ -28,19 +34,30 @@ class _SplashScreenState extends State<SplashScreen> {
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
-        statusBarColor: AppColors.background,
+        statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: AppColors.background,
+        systemNavigationBarColor: Colors.transparent,
         systemNavigationBarIconBrightness: Brightness.light,
       ),
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        body: Center(
-          child: Image.asset(
-            key: const ValueKey('splash-artwork'),
-            'design/assets/tog.png',
-            width: double.infinity,
-            fit: BoxFit.fitWidth,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(
+              begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : .95,
+              end: 1,
+            ),
+            duration: const Duration(milliseconds: 620),
+            curve: Curves.easeOutCubic,
+            builder: (_, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: Image.asset(
+              'design/assets/tog.png',
+              key: const ValueKey('splash-artwork'),
+              semanticLabel: 'PEAK-IT',
+              width: double.infinity,
+              fit: BoxFit.fitWidth,
+            ),
           ),
         ),
       ),

@@ -40,7 +40,7 @@ Future<void> measure(BuildContext context, int type, [Measure? old]) async {
       if (conflict >= 0) {
         if (!await confirm(
           c,
-          'На этом замере основана категория. Отменить переход и все последующие периоды с ${stamp(diary.periods[conflict].day)}? Ручные начисления за эти периоды удалятся. Рейтинг пересчитается. Тренировки сохранятся.',
+          'На этом замере основана категория. Отменить переход и все последующие периоды с ${stamp(diary.periods[conflict].day)}? Ручные изменения ELO за эти периоды удалятся. Рейтинг пересчитается. Тренировки сохранятся.',
           yes: 'Отменить переходы',
         )) {
           return;
@@ -205,13 +205,15 @@ Future<void> configureRating(BuildContext context) async {
   );
 }
 
-Future<void> addElo(BuildContext context) async {
+Future<void> adjustElo(BuildContext context, {bool subtract = false}) async {
   if (store.score == null) await configureRating(context);
   final score = store.score;
   if (!context.mounted || score == null) return;
-  final remaining = maxElo - score.r;
+  final remaining = subtract ? score.r : maxElo - score.r;
   if (remaining == 0) {
-    hint('Достигнут максимум — $maxElo ELO');
+    hint(
+      subtract ? 'Рейтинг уже равен нулю' : 'Достигнут максимум — $maxElo ELO',
+    );
     return;
   }
   final amount = TextEditingController();
@@ -219,17 +221,21 @@ Future<void> addElo(BuildContext context) async {
   final id = uid();
   bool submitted = false;
   String? error;
-  await sheet<void>(context, 'Добавить ELO', (c, update) {
+  await sheet<void>(context, subtract ? 'Убрать ELO' : 'Добавить ELO', (
+    c,
+    update,
+  ) {
     final text = amount.text.trim();
     final points = int.tryParse(text, radix: 10) ?? 0;
     final valid = points > 0 && points <= remaining;
-    final result = score.r + (valid ? points : 0);
+    final delta = subtract ? -points : points;
+    final result = score.r + (valid ? delta : 0);
     return [
       stat('Текущий рейтинг', '${score.r} ELO'),
       gap(),
       field(
         amount,
-        'Сколько добавить · от 1 до $remaining',
+        'Сколько ${subtract ? 'убрать' : 'добавить'} · от 1 до $remaining',
         number: true,
         focus: true,
         onChange: (_) {
@@ -245,7 +251,7 @@ Future<void> addElo(BuildContext context) async {
           for (final n in [10, 50, 100, 200])
             if (n <= remaining)
               ActionChip(
-                label: Text('+$n'),
+                label: Text(signed(subtract ? -n : n)),
                 onPressed: () {
                   amount.value = TextEditingValue(
                     text: '$n',
@@ -263,12 +269,16 @@ Future<void> addElo(BuildContext context) async {
         maxLength: 120,
         decoration: const InputDecoration(labelText: 'Причина (необязательно)'),
       ),
-      stat('После начисления', '$result ELO', color: orange),
+      stat(
+        subtract ? 'После списания' : 'После начисления',
+        '$result ELO',
+        color: orange,
+      ),
       stat('Уровень', '${level(result)}'),
       if (error != null) label(error!, color: red),
       gap(),
       action(
-        'Начислить',
+        subtract ? 'Списать' : 'Начислить',
         !valid || submitted
             ? null
             : () async {
@@ -282,7 +292,7 @@ Future<void> addElo(BuildContext context) async {
                     'Рейтинг изменился. Откройте форму ещё раз.',
                   );
                   j.current!.credits.add(
-                    EloCredit(id, today(), points, note.text.trim()),
+                    EloCredit(id, today(), delta, note.text.trim()),
                   );
                 });
                 if (!c.mounted) return;
@@ -291,7 +301,7 @@ Future<void> addElo(BuildContext context) async {
                 } else {
                   submitted = false;
                   error =
-                      'Не удалось начислить ELO. Проверьте сумму и повторите.';
+                      'Не удалось изменить ELO. Проверьте сумму и повторите.';
                   update();
                 }
               },
@@ -305,10 +315,11 @@ Future<void> undoCredit(
   Period period,
   EloCredit credit,
 ) async {
+  final operation = credit.points < 0 ? 'списание' : 'начисление';
   if (!await confirm(
     context,
-    'Отменить начисление +${credit.points} ELO от ${stamp(credit.day)}? Рейтинг, уровень и достижения пересчитаются.',
-    yes: 'Отменить начисление',
+    'Отменить $operation ${signed(credit.points)} ELO от ${stamp(credit.day)}? Рейтинг, уровень и достижения пересчитаются.',
+    yes: 'Отменить $operation',
   )) {
     return;
   }
@@ -337,7 +348,7 @@ class RatingPage extends StatelessWidget {
         gap(),
         action(
           'Добавить ELO',
-          () => addElo(context),
+          () => adjustElo(context),
           icon: Icons.add,
           primary: false,
         ),
@@ -371,19 +382,26 @@ class RatingPage extends StatelessWidget {
         gap(),
         stat('Сила', '${score.s}'),
         stat('Дисциплина', signed(score.d)),
-        if (score.manual > 0)
-          stat('Добавлено вручную', signed(score.manual), color: orange),
+        if (score.manual != 0)
+          stat('Вручную', signed(score.manual), color: orange),
         stat('Серия', signed(score.streak)),
         gap(),
         action(
           score.r == maxElo ? 'Достигнут максимум ELO' : 'Добавить ELO',
-          score.r == maxElo ? null : () => addElo(context),
+          score.r == maxElo ? null : () => adjustElo(context),
           icon: Icons.add,
         ),
-        if (score.manual > 0) ...[
+        gap(8),
+        action(
+          'Убрать ELO',
+          score.r == 0 ? null : () => adjustElo(context, subtract: true),
+          icon: Icons.remove,
+          primary: false,
+        ),
+        if (period.credits.isNotEmpty) ...[
           gap(8),
           label(
-            'Чтобы отменить начисление, нажмите на него в истории.',
+            'Чтобы отменить начисление или списание, нажмите на запись в истории.',
             size: 13,
           ),
         ],
@@ -423,7 +441,7 @@ class RatingPage extends StatelessWidget {
       ],
       section('Правила PEAK-IT'),
       label(
-        'Ручные очки прибавляются к рассчитанному рейтингу текущей категории. Максимум — $maxElo ELO. Смена категории или группы начинает новый период с нуля.',
+        'Рейтинг можно изменить вручную в пределах от 0 до $maxElo ELO. Смена категории или группы начинает новый период с нуля.',
       ),
       gap(),
       label(
@@ -463,7 +481,7 @@ class RatingPage extends StatelessWidget {
                 : () => undoCredit(context, s.period, event.credit!),
             icon: event.credit == null ? null : Icons.undo,
             sub:
-                '${stamp(event.day)} · сила ${event.s} · дисциплина ${event.d}${event.manual > 0 ? " · вручную ${event.manual}" : ""} · итог ${event.r}${event.nominal != event.delta ? " · до ограничений ${signed(event.nominal)}" : ""}',
+                '${stamp(event.day)} · сила ${event.s} · дисциплина ${event.d}${event.manual != 0 ? " · вручную ${event.manual}" : ""} · итог ${event.r}${event.nominal != event.delta ? " · до ограничений ${signed(event.nominal)}" : ""}',
             tail: label(
               signed(event.delta),
               color: event.delta >= 0 ? green : red,

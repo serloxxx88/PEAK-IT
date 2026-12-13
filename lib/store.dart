@@ -19,6 +19,18 @@ void hint(String text) {
 final store = DiaryStore();
 
 class DiaryStore extends ChangeNotifier {
+  String? appVersion;
+
+  Future<void> loadVersion() async {
+    try {
+      appVersion = await local.invokeMethod<String>('appVersion');
+    } on MissingPluginException {
+      appVersion = null;
+    } on PlatformException {
+      appVersion = null;
+    }
+  }
+
   Journal data = Journal();
   Json groups = {};
   List<Score> scores = [];

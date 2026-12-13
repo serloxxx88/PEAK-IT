@@ -3,6 +3,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'core/app_colors.dart';
 import 'domain/journal.dart';
 import 'store.dart';
+import 'widgets/glass.dart';
+export 'widgets/glass.dart';
 export 'core/app_colors.dart';
 export 'package:flutter/material.dart' hide Threshold;
 export 'store.dart';
@@ -12,10 +14,10 @@ export 'domain/progress.dart';
 
 const orange = AppColors.accent,
     green = AppColors.green,
-    red = AppColors.red,
+    red = Color(0xFFFF7778),
     muted = AppColors.caption,
     panel = AppColors.field,
-    line = AppColors.panel;
+    line = Color(0xFF303034);
 const months = [
   'Январь',
   'Февраль',
@@ -31,6 +33,22 @@ const months = [
   'Декабрь',
 ];
 const week = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const warmUpColor = Color(0xFF888888);
+Color effortColor(Effort effort) => switch (effort) {
+  Effort.low => const Color(0xFF5DCE78),
+  Effort.medium => const Color(0xFFF6C848),
+  Effort.high => const Color(0xFFEC8133),
+  Effort.maximum => const Color(0xFFEA2929),
+};
+
+Color markerColor(Marker marker) => switch (marker) {
+  Marker.none => muted,
+  Marker.silver => AppColors.silver,
+  Marker.green => green,
+  Marker.yellow => AppColors.yellow,
+  Marker.orange => AppColors.orange,
+  Marker.red => AppColors.red,
+};
 Journal get diary => store.data;
 Future<T?> push<T>(BuildContext c, Widget page) =>
     Navigator.push<T>(c, MaterialPageRoute(builder: (_) => page));
@@ -56,23 +74,6 @@ Widget label(
     fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
   ),
 );
-Widget gradientText(
-  String text, {
-  Gradient gradient = AppColors.secondaryText,
-  double size = 14,
-  FontWeight weight = FontWeight.w400,
-  double? height,
-  TextAlign? align,
-}) => ShaderMask(
-  blendMode: BlendMode.srcIn,
-  shaderCallback: gradient.createShader,
-  child: Text(
-    text,
-    textAlign: align,
-    style: TextStyle(fontSize: size, height: height, fontWeight: weight),
-  ),
-);
-
 Widget title(String s) => label(s, size: 18, color: Colors.white, bold: true);
 Widget section(String text) => Padding(
   padding: const EdgeInsets.only(top: 21, bottom: 10),
@@ -128,61 +129,53 @@ Widget levelIcon(int rank, {double size = 60}) {
 Widget box(
   Widget child, {
   VoidCallback? tap,
-  Color color = panel,
+  Color? color,
   double padding = 16,
-  bool outlined = false,
-}) => Material(
-  color: color,
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(outlined ? 4 : 14),
-    side: outlined ? const BorderSide(color: line, width: 2) : BorderSide.none,
-  ),
-  clipBehavior: Clip.antiAlias,
-  child: InkWell(
-    onTap: tap,
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  ),
+}) => GlassPanel(
+  onTap: tap,
+  tint: color,
+  padding: EdgeInsets.all(padding),
+  child: child,
 );
+
 Widget action(
   String s,
   VoidCallback? tap, {
   IconData? icon,
   bool primary = true,
-  bool profileMenu = false,
-}) {
-  final content = Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      if (icon != null) ...[Icon(icon, size: 20), gap(8)],
-      Flexible(
-        child: profileMenu
-            ? gradientText(s, size: 19, align: TextAlign.center)
-            : Text(
-                s,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-      ),
-    ],
-  );
-  return primary
-      ? FilledButton(onPressed: tap, child: content)
-      : OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 50),
-            foregroundColor: Colors.white,
-            side: BorderSide(color: line, width: profileMenu ? 2 : 1),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(profileMenu ? 4 : 12),
-            ),
+}) => GlassPanel(
+  radius: 16,
+  raised: primary && tap != null,
+  interactive: tap != null,
+  tint: primary && tap != null
+      ? const Color(0x882A2A2D)
+      : const Color(0x66242428),
+  child: FilledButton(
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 50),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      backgroundColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      foregroundColor: primary ? const Color(0xFFFF8B4A) : Colors.white,
+      disabledBackgroundColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    onPressed: tap,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icon != null) ...[Icon(icon, size: 20), gap(8)],
+        Flexible(
+          child: Text(
+            s,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
-          onPressed: tap,
-          child: content,
-        );
-}
+        ),
+      ],
+    ),
+  ),
+);
 
 Widget item(
   String s,
@@ -191,25 +184,27 @@ Widget item(
   IconData? icon,
   Widget? tail,
   Color? color,
-  bool filter = false,
+  Color? iconColor,
 }) => ListTile(
   contentPadding: const EdgeInsets.symmetric(horizontal: 10),
   onTap: tap,
-  leading: icon == null ? null : Icon(icon, color: color ?? muted),
-  title: filter
-      ? gradientText(s)
-      : Text(s, style: TextStyle(color: color ?? Colors.white)),
-  subtitle: sub == null
-      ? null
-      : filter
-      ? gradientText(sub, size: 13)
-      : label(sub, size: 13),
+  leading: icon == null ? null : Icon(icon, color: iconColor ?? color ?? muted),
+  title: Text(
+    s,
+    style: TextStyle(
+      color: color ?? Colors.white,
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+    ),
+  ),
+  subtitle: sub == null ? null : label(sub, size: 13),
   trailing:
       tail ??
       (tap == null
           ? null
-          : const Icon(Icons.chevron_right, color: muted, size: 20)),
+          : const Icon(Icons.chevron_right_rounded, color: muted, size: 21)),
 );
+
 Widget stat(String name, String value, {Color? color}) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 4),
   child: Row(
@@ -218,14 +213,12 @@ Widget stat(String name, String value, {Color? color}) => Padding(
       gap(6),
       Expanded(
         flex: 2,
-        child: color == null
-            ? gradientText(
-                value,
-                gradient: AppColors.value,
-                weight: FontWeight.w600,
-                align: TextAlign.end,
-              )
-            : label(value, color: color, bold: true, align: TextAlign.end),
+        child: label(
+          value,
+          color: color ?? Colors.white,
+          bold: true,
+          align: TextAlign.end,
+        ),
       ),
     ],
   ),
@@ -273,14 +266,45 @@ Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
           ),
       ],
     );
+
+/// The black content sheet sits below the graphite header on every route.
+class PeakScaffold extends StatelessWidget {
+  const PeakScaffold({
+    super.key,
+    required this.body,
+    required this.appBar,
+    this.floatingActionButton,
+    this.bottomNavigationBar,
+  });
+  final Widget body;
+  final PreferredSizeWidget appBar;
+  final Widget? floatingActionButton, bottomNavigationBar;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.navigationBackground,
+    appBar: appBar,
+    floatingActionButton: floatingActionButton,
+    bottomNavigationBar: bottomNavigationBar,
+    body: Material(
+      color: AppColors.background,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+      child: SizedBox.expand(child: body),
+    ),
+  );
+}
+
 Widget page(
   String name,
   List<Widget> children, {
   List<Widget>? actions,
   Widget? bottom,
+  Widget? floating,
   Key? key,
-}) => Scaffold(
+}) => PeakScaffold(
   appBar: AppBar(title: Text(name), actions: actions),
+  floatingActionButton: floating,
   bottomNavigationBar: bottom == null
       ? null
       : SafeArea(
@@ -292,63 +316,72 @@ Widget page(
   body: SafeArea(
     child: ListView(
       key: key,
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 32),
+      padding: EdgeInsets.fromLTRB(18, 10, 18, floating == null ? 32 : 96),
       children: children,
     ),
   ),
 );
+Widget screenTitle(String name, {double height = 48}) => ColoredBox(
+  color: AppColors.navigationBackground,
+  child: Container(
+    key: ValueKey('sheet-$name'),
+    height: height,
+    alignment: Alignment.center,
+    decoration: const BoxDecoration(
+      color: AppColors.background,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
+    ),
+    child: Column(
+      children: [
+        Expanded(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(
+          height: 2,
+          width: double.infinity,
+          child: ColoredBox(color: AppColors.navigationBackground),
+        ),
+      ],
+    ),
+  ),
+);
+
 Widget tab(
   String name,
   List<Widget> children, {
   Key? key,
   Widget? footer,
-}) => Padding(
-  padding: const EdgeInsets.only(bottom: 30),
-  child: ColoredBox(
-    color: Colors.black,
-    child: ListView(
-      key: key,
-      padding: EdgeInsets.zero,
-      children: [
-        ColoredBox(
-          color: AppColors.navigationBackground,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(19, 12, 19, 14),
-                child: Align(alignment: Alignment.centerLeft, child: logo()),
-              ),
-              Container(
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: const BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
-                ),
-                child: gradientText(
-                  name,
-                  gradient: AppColors.heading,
-                  size: 20,
-                  weight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 2),
-            ],
-          ),
+}) => Builder(
+  builder: (context) => ListView(
+    key: key,
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 18),
+    children: [
+      Container(
+        color: AppColors.navigationBackground,
+        padding: const EdgeInsets.fromLTRB(19, 12, 19, 15),
+        child: Align(alignment: Alignment.centerLeft, child: logo(width: 101)),
+      ),
+      screenTitle(name),
+      gap(16),
+      for (final child in children)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: child,
         ),
-        gap(16),
-        for (final child in children)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: child,
-          ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 30),
-          child: footer,
-        ),
-      ],
-    ),
+      ?footer,
+    ],
   ),
 );
 Future<bool> confirm(
@@ -358,18 +391,52 @@ Future<bool> confirm(
 }) async =>
     await showDialog<bool>(
       context: c,
-      builder: (ctx) => AlertDialog(
-        content: Text(text),
-        actions: [
-          TextButton(
-            onPressed: () => close(ctx, false),
-            child: const Text('Отмена'),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: GlassPanel(
+          radius: 18,
+          raised: true,
+          frosted: true,
+          tint: const Color(0xA61C1C1F),
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 12),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                gap(12),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: 10,
+                  children: [
+                    TextButton(
+                      onPressed: () => close(ctx, false),
+                      child: const Text(
+                        'Отмена',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => close(ctx, true),
+                      child: Text(yes),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          TextButton(onPressed: () => close(ctx, true), child: Text(yes)),
-        ],
+        ),
       ),
     ) ??
     false;
+
 Future<T?> sheet<T>(
   BuildContext c,
   String name,
@@ -378,21 +445,42 @@ Future<T?> sheet<T>(
   context: c,
   isScrollControlled: true,
   useSafeArea: true,
-  showDragHandle: true,
+  backgroundColor: Colors.transparent,
+  elevation: 0,
+  barrierColor: const Color(0x94000000),
   builder: (ctx) => StatefulBuilder(
     builder: (s, update) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(s).bottom),
       child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              title(name),
-              gap(16),
-              ...builder(s, () => update(() {})),
-            ],
+        top: false,
+        minimum: const EdgeInsets.all(8),
+        child: GlassPanel(
+          raised: true,
+          radius: 20,
+          frosted: true,
+          tint: const Color(0x9E18181B),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: const ShapeDecoration(
+                      shape: StadiumBorder(),
+                      color: Colors.white38,
+                    ),
+                  ),
+                ),
+                gap(16),
+                title(name),
+                gap(16),
+                ...builder(s, () => update(() {})),
+              ],
+            ),
           ),
         ),
       ),

@@ -10,7 +10,7 @@ const lifts = {
 };
 int level(int r) => levels.lastIndexWhere((v) => v <= r) + 1;
 int rating(int s, int d, [int manual = 0]) =>
-    min(maxElo, max(0, s + d) + manual);
+    (max(0, s + d) + manual).clamp(0, maxElo);
 int discipline(int d, int delta) => (d + delta).clamp(-300, 300);
 String signed(int n) => n > 0 ? '+$n' : '$n';
 
@@ -71,11 +71,16 @@ class Score {
   }
 
   void applyCredit(EloCredit credit) {
-    manual += credit.points;
+    // Apply each operation to the visible balance, even after a workout
+    // recalculation moved the raw total beyond the top or bottom of the scale.
+    final base = max(0, s + d);
+    manual = credit.points < 0
+        ? max(0, r + credit.points) - base
+        : max(-base, manual) + credit.points;
     final note = credit.note.isEmpty ? '' : ' · ${credit.note}';
     record(
       credit.day,
-      'Ручное начисление$note',
+      credit.points < 0 ? 'Ручное списание$note' : 'Ручное начисление$note',
       credit.id,
       credit.points,
       credit: credit,
@@ -220,6 +225,39 @@ List<Score> replay(Journal j, Json groups, Day until) {
   return scores;
 }
 
+int? effortPercent(Iterable<Entry> entries) {
+  int count = 0, points = 0;
+  for (final entry in entries) {
+    if (entry.warm || entry.effort == null) continue;
+    points += entry.effort!.index + 1;
+    count++;
+  }
+  return count == 0
+      ? null
+      : (100 * points / (Effort.values.length * count)).round();
+}
+
+/// Exercise detail includes added load, never body mass or counterweight.
+/// The journal-wide training volume and record rules stay independent.
+extension ExerciseStats on Move {
+  ({int sets, int amount, int grams, int? effort}) get exerciseStats {
+    int count = 0, amount = 0, grams = 0;
+    for (final entry in work) {
+      count++;
+      amount += ex.kind.timed ? entry.seconds : entry.reps;
+      if (ex.kind == Format.weight || ex.kind == Format.body) {
+        grams += entry.g * entry.reps;
+      }
+    }
+    return (
+      sets: count,
+      amount: amount,
+      grams: grams,
+      effort: effortPercent(work),
+    );
+  }
+}
+
 class Totals {
   int workouts = 0,
       moves = 0,
@@ -263,6 +301,27 @@ class Totals {
       weightTime == 0 ? null : volume * 60 / weightTime / 1000;
 }
 
+Iterable<Entry> _recordSets(Move move) => move.work.where((a) => !a.assisted);
+
+typedef WeightRecord = ({Exercise exercise, int grams});
+
+/// Journal history is chronological. Prefer the latest lift on a tie.
+WeightRecord? heaviestLift(Iterable<Session> history) {
+  WeightRecord? best;
+  for (final session in history) {
+    if (session.end == null) continue;
+    for (final move in session.moves) {
+      if (move.ex.kind != Format.weight) continue;
+      for (final entry in _recordSets(move)) {
+        if (entry.g > 0 && entry.g >= (best?.grams ?? 0)) {
+          best = (exercise: move.ex, grams: entry.g);
+        }
+      }
+    }
+  }
+  return best;
+}
+
 class Peak {
   final Session session;
   final Exercise ex;
@@ -288,7 +347,7 @@ List<Peak> records(List<Session> history) {
     for (final m in w.moves) {
       final ex = m.ex;
       exercises[ex.id] = ex;
-      for (final a in m.work.where((a) => !a.assisted)) {
+      for (final a in _recordSets(m)) {
         if (ex.kind == Format.weight) {
           submit(ex, 'Вес', a.g, 'g');
           if (a.best != null) submit(ex, 'Расчётный 1ПМ', a.best!, 'g');

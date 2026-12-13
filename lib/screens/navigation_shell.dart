@@ -2,15 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
-import '../widgets/peak_bottom_navigation.dart';
+import '../widgets/liquid_dock.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
+import 'quick_search.dart';
 import 'statistics_screen.dart';
-import '../store.dart';
 
 class NavigationShell extends StatefulWidget {
   const NavigationShell({super.key});
-
   @override
   State<NavigationShell> createState() => _NavigationShellState();
 }
@@ -18,67 +17,189 @@ class NavigationShell extends StatefulWidget {
 class _NavigationShellState extends State<NavigationShell> {
   late final _pages = [
     const StatisticsScreen(),
-    HomeScreen(onStats: () => _selectPage(0)),
+    HomeScreen(hasDock: true, onStats: () => _selectPage(0)),
     const ProfileScreen(),
   ];
-  static const _pageTransitionDuration = Duration(milliseconds: 320);
-
-  late final PageController _pageController = PageController(initialPage: 1);
+  final _pagesController = PageController(initialPage: 1);
+  final _query = TextEditingController();
   int _currentIndex = 1;
+  bool _compact = false, _searching = false;
+  double _travel = 0;
 
   @override
   void dispose() {
-    _pageController.dispose();
+    _pagesController.dispose();
+    _query.dispose();
     super.dispose();
   }
 
   void _selectPage(int index) {
-    if (index == _currentIndex) return;
-
-    setState(() => _currentIndex = index);
-    _pageController.animateToPage(
+    if (_compact) setState(() => _compact = false);
+    _travel = 0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pagesController.jumpToPage(index);
+      return;
+    }
+    _pagesController.animateToPage(
       index,
-      duration: _pageTransitionDuration,
-      curve: Curves.easeInOutCubic,
+      duration: const Duration(milliseconds: 330),
+      curve: Curves.easeOutCubic,
     );
+  }
+
+  bool _scroll(ScrollUpdateNotification n) {
+    if (_searching ||
+        n.depth != 0 ||
+        n.metrics.axis != Axis.vertical ||
+        n.metrics.outOfRange) {
+      return false;
+    }
+    final delta = n.scrollDelta ?? 0;
+    if (delta.sign != _travel.sign) _travel = 0;
+    _travel += delta;
+    final atTop = n.metrics.extentBefore < 3;
+    if (_compact && (atTop || _travel < -14)) {
+      setState(() => _compact = false);
+      _travel = 0;
+    } else if (!_compact &&
+        !atTop &&
+        _travel > 22 &&
+        n.metrics.extentBefore > 24) {
+      setState(() => _compact = true);
+      _travel = 0;
+    }
+    return false;
+  }
+
+  void _search(bool open) {
+    if (open) {
+      _query.clear();
+    } else {
+      FocusScope.of(context).unfocus();
+    }
+    setState(() {
+      _searching = open;
+      _compact = false;
+      _travel = 0;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (_, _) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: AppColors.navigationBackground,
-          statusBarIconBrightness: Brightness.light,
-          systemNavigationBarColor: AppColors.navigationBackground,
-          systemNavigationBarIconBrightness: Brightness.light,
-        ),
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+      child: PopScope(
+        canPop: !_searching,
+        onPopInvokedWithResult: (popped, result) {
+          if (!popped && _searching) _search(false);
+        },
         child: Scaffold(
           backgroundColor: AppColors.navigationBackground,
           body: SafeArea(
-            child: PageView(
-              controller: _pageController,
-              physics: const PageScrollPhysics(),
-              onPageChanged: (index) {
-                if (index != _currentIndex) {
-                  setState(() => _currentIndex = index);
-                }
+            bottom: false,
+            child: Builder(
+              builder: (context) {
+                final media = MediaQuery.of(context);
+                final bottom = media.padding.bottom + 9;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ExcludeSemantics(
+                      excluding: _searching,
+                      child: TickerMode(
+                        enabled: !_searching,
+                        child: MediaQuery(
+                          data: media.copyWith(
+                            padding: media.padding.copyWith(
+                              bottom: bottom + LiquidDock.height + 8,
+                            ),
+                          ),
+                          child: Material(
+                            color: AppColors.background,
+                            child: PageView(
+                              controller: _pagesController,
+                              onPageChanged: (index) => setState(() {
+                                _currentIndex = index;
+                                _compact = false;
+                                _travel = 0;
+                              }),
+                              children: [
+                                for (final page in _pages)
+                                  NotificationListener<
+                                    ScrollUpdateNotification
+                                  >(onNotification: _scroll, child: page),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IgnorePointer(
+                      ignoring: !_searching,
+                      child: AnimatedSwitcher(
+                        duration: Duration(milliseconds: reduced ? 0 : 210),
+                        switchInCurve: Curves.easeOut,
+                        child: _searching
+                            ? QuickSearch(
+                                controller: _query,
+                                onClose: () => _search(false),
+                              )
+                            : null,
+                      ),
+                    ),
+                    // Scroll-edge shading is independent of the clipped live glass.
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: IgnorePointer(
+                        child: AnimatedContainer(
+                          duration: Duration(milliseconds: reduced ? 0 : 280),
+                          height: bottom + (_compact || _searching ? 72 : 135),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color(0x000F1014),
+                                Color(0x160F1014),
+                                Color(0x530F1014),
+                                Color(0xFF0F1014),
+                                Color(0xFF0F1014),
+                              ],
+                              stops: [0, .5, .78, .96, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: bottom,
+                      left: 14,
+                      right: 14,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 465),
+                          child: LiquidDock(
+                            currentIndex: _currentIndex,
+                            controller: _pagesController,
+                            onSelected: _selectPage,
+                            compact: _compact,
+                            onSearch: () => _search(!_searching),
+                            searching: _searching,
+                            query: _query,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
               },
-              children: _pages,
-            ),
-          ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: (98 - MediaQuery.paddingOf(context).bottom).clamp(
-                64.0,
-                98.0,
-              ),
-              child: PeakBottomNavigation(
-                currentIndex: _currentIndex,
-                onSelected: _selectPage,
-              ),
             ),
           ),
         ),
