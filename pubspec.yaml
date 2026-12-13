@@ -1,5 +1,5 @@
 name: peakit
-description: "A new Flutter project."
+description: "PEAK-IT — автономный дневник силовых тренировок"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.0.1+1
+version: 0.1.0-beta+6
 
 environment:
   sdk: ^3.12.2
@@ -28,6 +28,10 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  flutter_localizations:
+    sdk: flutter
+  archive: ^4.0.9
+  crypto: ^3.0.6
   flutter:
     sdk: flutter
 
@@ -38,6 +42,8 @@ dependencies:
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
 
@@ -69,9 +75,11 @@ flutter:
   assets:
     - design/assets/tog.png
     - design/assets/buttons/
-    - design/frames/02_home.png
-    - design/frames/03_statistics.png
-    - design/frames/04_profile.png
+    - design/assets/home/
+    - design/assets/logo.svg
+    - design/assets/levels_v1/
+    - design/assets/profile/
+    - assets/rating_rules_v1.json
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -6,6 +6,7 @@ import '../widgets/peak_bottom_navigation.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'statistics_screen.dart';
+import '../store.dart';
 
 class NavigationShell extends StatefulWidget {
   const NavigationShell({super.key});
@@ -15,7 +16,11 @@ class NavigationShell extends StatefulWidget {
 }
 
 class _NavigationShellState extends State<NavigationShell> {
-  static const _pages = [StatisticsScreen(), HomeScreen(), ProfileScreen()];
+  late final _pages = [
+    const StatisticsScreen(),
+    HomeScreen(onStats: () => _selectPage(0)),
+    const ProfileScreen(),
+  ];
   static const _pageTransitionDuration = Duration(milliseconds: 320);
 
   late final PageController _pageController = PageController(initialPage: 1);
@@ -40,46 +45,42 @@ class _NavigationShellState extends State<NavigationShell> {
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: AppColors.navigationBackground,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.black,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final navigationHeight = constraints.maxWidth * (198 / 804);
-
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: PageView(
-                    controller: _pageController,
-                    physics: const PageScrollPhysics(),
-                    onPageChanged: (index) {
-                      if (index != _currentIndex) {
-                        setState(() => _currentIndex = index);
-                      }
-                    },
-                    children: _pages,
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: navigationHeight,
-                  child: PeakBottomNavigation(
-                    currentIndex: _currentIndex,
-                    onSelected: _selectPage,
-                  ),
-                ),
-              ],
-            );
-          },
+    return ListenableBuilder(
+      listenable: store,
+      builder: (_, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: AppColors.navigationBackground,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarColor: AppColors.navigationBackground,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+        child: Scaffold(
+          backgroundColor: AppColors.navigationBackground,
+          body: SafeArea(
+            child: PageView(
+              controller: _pageController,
+              physics: const PageScrollPhysics(),
+              onPageChanged: (index) {
+                if (index != _currentIndex) {
+                  setState(() => _currentIndex = index);
+                }
+              },
+              children: _pages,
+            ),
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: (98 - MediaQuery.paddingOf(context).bottom).clamp(
+                64.0,
+                98.0,
+              ),
+              child: PeakBottomNavigation(
+                currentIndex: _currentIndex,
+                onSelected: _selectPage,
+              ),
+            ),
+          ),
         ),
       ),
     );

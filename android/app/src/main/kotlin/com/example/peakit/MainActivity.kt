@@ -1,5 +1,177 @@
 package com.example.peakit
 
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity()
+private class Diary(context: Context) : SQLiteOpenHelper(context, "peak.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE state (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE sessions (
+            id TEXT PRIMARY KEY NOT NULL, day INTEGER NOT NULL,
+            slot INTEGER UNIQUE, draft INTEGER UNIQUE, payload TEXT NOT NULL)""")
+        db.execSQL("CREATE INDEX history_day ON sessions(day)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        error("Unsupported schema: $oldVersion → $newVersion")
+    }
+
+    fun read(previous: Boolean = false): Map<String, Any>? {
+        val db = readableDatabase
+        val prefix = if (previous) "previous_" else ""
+        if (previous && !db.rawQuery("SELECT 1 FROM sqlite_master WHERE name='previous_state'", null).use { it.moveToFirst() }) return null
+        val meta = db.rawQuery("SELECT payload FROM ${prefix}state WHERE id=1", null).use {
+            if (it.moveToFirst()) it.getString(0) else return null
+        }
+        val rows = mutableListOf<String>()
+        db.rawQuery("SELECT payload FROM ${prefix}sessions ORDER BY day,id", null).use {
+            while (it.moveToNext()) rows.add(it.getString(0))
+        }
+        return mapOf("meta" to meta, "sessions" to rows)
+    }
+
+    fun save(meta: String, changed: List<Map<String, Any>>, removed: List<String>, replace: Boolean, reset: Boolean) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (replace || reset) {
+                db.execSQL("DROP TABLE IF EXISTS previous_state")
+                db.execSQL("DROP TABLE IF EXISTS previous_sessions")
+            }
+            if (replace) {
+                db.execSQL("CREATE TABLE previous_state AS SELECT * FROM state")
+                db.execSQL("CREATE TABLE previous_sessions AS SELECT * FROM sessions")
+                db.delete("sessions", null, null)
+            }
+            db.execSQL("INSERT OR REPLACE INTO state VALUES(1,?)", arrayOf(meta))
+            for (id in removed) db.delete("sessions", "id=?", arrayOf(id))
+            for (row in changed) {
+                db.delete("sessions", "id=?", arrayOf(row["id"] as String))
+                db.insertOrThrow("sessions", null, ContentValues().apply {
+                    put("id", row["id"] as String)
+                    put("day", row["day"] as Int)
+                    put("payload", row["payload"] as String)
+                    if (row["draft"] == true) put("draft", 1)
+                    if (row["planned"] == true) put("slot", row["day"] as Int)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+}
+
+class MainActivity : FlutterActivity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val diary by lazy { Diary(applicationContext) }
+    private var pending: MethodChannel.Result? = null
+    private var output: ByteArray? = null
+
+    private fun async(result: MethodChannel.Result, task: () -> Any?) {
+        worker.execute {
+            try {
+                val value = task()
+                runOnUiThread { result.success(value) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("storage", e.javaClass.simpleName, null) }
+            }
+        }
+    }
+
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "peakit/local").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> async(result) { diary.read() }
+                "previous" -> async(result) { diary.read(true) }
+                "save" -> async(result) {
+                    diary.save(call.argument<String>("meta")!!, call.argument<List<Map<String, Any>>>("changed")!!,
+                        call.argument<List<String>>("removed")!!, call.argument<Boolean>("replace")!!,
+                        call.argument<Boolean>("reset")!!)
+                    true
+                }
+                "tone" -> {
+                    runCatching {
+                        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 55)
+                        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 220)
+                        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 500)
+                    }
+                    result.success(null)
+                }
+                "file" -> {
+                    if (pending != null) {
+                        result.error("busy", null, null)
+                        return@setMethodCallHandler
+                    }
+                    output = call.argument<ByteArray>("bytes")
+                    pending = result
+                    val intent = Intent(if (output == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                    intent.type = if (output == null) "*/*" else "application/zip"
+                    intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    if (output != null) intent.putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+                    try {
+                        startActivityForResult(intent, 741)
+                    } catch (e: Exception) {
+                        pending = null
+                        output = null
+                        result.error("picker", null, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 741) return
+        val result = pending ?: return
+        val uri = data?.data
+        val bytes = output
+        pending = null
+        output = null
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        async(result) {
+            if (bytes != null) {
+                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                true
+            } else {
+                checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    val buffer = ByteArray(8192)
+                    val content = ByteArrayOutputStream()
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        require(content.size() + count <= 32 * 1024 * 1024)
+                        content.write(buffer, 0, count)
+                    }
+                    content.toByteArray()
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        worker.execute { diary.close() }
+        worker.shutdown()
+        super.onDestroy()
+    }
+}

@@ -1,17 +1,31 @@
-# peakit
+# PEAK-IT · 0.1-beta
 
-A new Flutter project.
+Автономный дневник силовых тренировок для Android. Данные одного профиля хранятся на устройстве в SQLite. Для работы не нужны аккаунт и подключение к интернету.
 
-## Getting Started
+## Что реализовано в 0.1-beta
 
-This project is a starting point for a Flutter application.
+- **Главная** показывает календарь тренировок, текущий ELO и прогресс до следующего уровня. При переходе в новую цветовую группу на штанге появляется блин соответствующего цвета.
+- **Тренировки** можно начать с нуля или по программе. Доступны библиотека упражнений, собственные упражнения, шаблоны, расписание, таймер отдыха, сохранение черновика и редактирование истории.
+- **Рейтинг** включает десять уровней, расчёт силы и дисциплины, ручное начисление ELO и отмену начисления через историю.
+- **Статистика** показывает объём, длительность и плотность нагрузки. Результаты можно отфильтровать по периоду, программе и упражнению.
+- **Профиль** объединяет личные рекорды, достижения, замеры, справочник, калькуляторы и настройки. Номер версии виден под кнопкой «Настройки».
+- **Данные** можно выгрузить в CSV, сохранить в ZIP и восстановить из резервной копии.
 
-A few resources to get you started if this is your first Flutter project:
+Оформление главной, статистики и профиля основано на макетах Pixso. Подробности есть в [описании интерфейса](docs/DESIGN_SYSTEM.md), [правилах рейтинга](docs/LEVEL_SYSTEM.md) и [описании тренировок](docs/WORKOUT_SYSTEM.md).
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Сборка и проверка
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Используются Flutter 3.44.8, Dart 3.12.2, Android SDK и JDK 21.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build apk --release
+```
+
+APK появится в `build/app/outputs/flutter-apk/app-release.apk`. В Android версия обозначена как `0.1-beta` (сборка 6), в формате Dart — `0.1.0-beta+6`.
+
+Это тестовая сборка с отладочной подписью. Перед обновлением сохраните ZIP-копию дневника через настройки. Для установки поверх предыдущей сборки нужна та же подпись.
+
+[Состояние разработки](docs/DEVELOPMENT_STATUS.md) · [План проверок](docs/TEST_PLAN.md) · [Подготовка к выпуску](docs/RELEASE_CHECKLIST.md)

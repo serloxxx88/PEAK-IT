@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/screens/splash_screen.dart';
+import 'package:peakit/widgets/peak_bottom_navigation.dart';
 
 void main() {
   testWidgets('opens home and switches fixed bottom navigation', (
@@ -18,6 +19,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NavigationShell), findsOneWidget);
+    final bar = tester.widget<Material>(
+      find.descendant(
+        of: find.byType(PeakBottomNavigation),
+        matching: find.byType(Material),
+      ),
+    );
+    expect(bar.borderRadius, BorderRadius.circular(25));
+    expect(bar.clipBehavior, Clip.antiAlias);
+    expect(bar.color, Colors.black);
     PageController pageController = tester
         .widget<PageView>(find.byType(PageView))
         .controller!;
@@ -50,6 +60,22 @@ void main() {
 
     pageController = tester.widget<PageView>(find.byType(PageView)).controller!;
     expect(pageController.page, 2);
+
+    await tester.drag(
+      find.byType(ListView).hitTestable().first,
+      const Offset(0, -1200),
+    );
+    await tester.pumpAndSettle();
+    final version = find.text('0.1-beta');
+    expect(version, findsOneWidget);
+    expect(
+      tester.getTopLeft(version).dy,
+      greaterThan(tester.getBottomLeft(find.text('Настройки')).dy),
+    );
+    expect(
+      tester.getBottomLeft(version).dy,
+      lessThan(navigationTopBeforeScroll),
+    );
 
     await tester.drag(find.byType(PageView), const Offset(500, 0));
     await tester.pumpAndSettle();

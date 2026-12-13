@@ -17,11 +17,11 @@ class PeakBottomNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final iconSize = constraints.maxWidth * (66 / 804);
+        final iconSize = (constraints.maxWidth * (66 / 804)).clamp(26.0, 36.0);
 
         return Material(
           color: Colors.black,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          borderRadius: const BorderRadius.all(Radius.circular(25)),
           clipBehavior: Clip.antiAlias,
           child: Row(
             children: [
@@ -70,12 +70,17 @@ class _NavigationButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected
+    final color = selected && !assetPath.endsWith('main.svg')
         ? AppColors.activeNavigationIcon
         : AppColors.navigationIcon;
 
     return Expanded(
       child: Semantics(
+        label: assetPath.endsWith('main.svg')
+            ? 'Главная'
+            : assetPath.endsWith('prof.svg')
+            ? 'Профиль'
+            : 'Статистика',
         selected: selected,
         button: true,
         child: GestureDetector(
