@@ -30,11 +30,20 @@ android {
         versionName = flutter.versionName.replace(Regex("""^(\d+\.\d+)\.0-beta$"""), "$1-beta")
     }
 
+    val betaKeystore = providers.environmentVariable("PEAKIT_ANDROID_KEYSTORE").orNull
+    val betaSigning = betaKeystore?.let { path ->
+        signingConfigs.create("beta") {
+            storeFile = file(path)
+            storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Локальная сборка для разработки по-прежнему запускается без релизного ключа.
+            signingConfig = betaSigning ?: signingConfigs.getByName("debug")
         }
     }
 }

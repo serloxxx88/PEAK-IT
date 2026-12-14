@@ -1,0 +1,205 @@
+"""Проверки доставки с локальным Git и тестовыми ответами Telegram."""
+
+import argparse
+from contextlib import contextmanager, redirect_stdout
+import hashlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import beta_telegram as beta
+
+
+class BetaPublicationTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        original_dir = Path.cwd()
+        self.addCleanup(os.chdir, original_dir)
+        os.chdir(root)
+        self.git("init", "-q", "--bare", "remote.git")
+        self.git("init", "-q", "-b", "beta", "repo")
+        os.chdir(root / "repo")
+        self.git("config", "user.name", "CI test")
+        self.git("config", "user.email", "test@example.org")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("remote", "add", "origin", str(root / "remote.git"))
+
+        Path("lib").mkdir()
+        Path("lib/ui.dart").write_text("app 26\n", encoding="utf-8")
+        Path("pubspec.yaml").write_text("version: 0.1.0-beta+26\n", encoding="utf-8")
+        Path("CHANGELOG.md").write_text("# История\n\n## Сборка 26\n\nПрежняя запись.\n", encoding="utf-8")
+        self.baseline = self.commit()
+        self.git("tag", "manual-beta-26")
+        self.current = self.change_app("Добавлена настройка фона.")
+        self.output_file = root / "github-output"
+        self.apk = root / "PEAK IT.apk"
+        self.apk.write_bytes(b"mock APK")
+        self.calls = []
+
+        release_env = {
+            "GITHUB_OUTPUT": str(self.output_file), "GITHUB_RUN_NUMBER": "1",
+            "TELEGRAM_BETA_PREVIOUS_REF": "manual-beta-26", "TELEGRAM_BETA_BUILD_OFFSET": "26",
+            "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1",
+        }
+        self.enterContext(patch.object(os, "environ", dict(os.environ, **release_env)))
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def git(self, *args):
+        return subprocess.check_output(("git", *args), encoding="utf-8").strip()
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-qm", "Beta fixture")
+        self.git("push", "-q", "origin", "beta")
+        return self.git("rev-parse", "HEAD")
+
+    def change_app(self, note):
+        with Path("lib/ui.dart").open("a", encoding="utf-8") as file:
+            file.write(note + "\n")
+        changelog = Path("CHANGELOG.md")
+        changelog.write_text("## Новая сборка\n\n" + note + "\n\n" + changelog.read_text(encoding="utf-8"), encoding="utf-8")
+        return self.commit()
+
+    def tags(self):
+        rows = self.git("ls-remote", "--refs", "--tags", "origin").splitlines()
+        return {row.split()[1] for row in rows}
+
+    def publish(self, *, number=27, reason=None, topic="42"):
+        @contextmanager
+        def fake_server(*_args):
+            def call(method, fields, **_kwargs):
+                if method == "getChat":
+                    return {"id": -100123, "type": "supergroup", "is_forum": True}
+                self.assertEqual(method, "sendDocument")
+                self.calls.append(fields)
+                if reason == "rejected":
+                    raise beta.TelegramRejected("HTTP 400")
+                if reason == "timeout":
+                    raise beta.ReleaseError("Нет ответа")
+                return {
+                    "chat": {"id": -100123}, "message_id": 84, "message_thread_id": 42,
+                    "caption": fields["caption"], "document": {
+                        "file_id": "telegram-test", "file_name": self.apk.name,
+                        "file_size": self.apk.stat().st_size + (reason == "wrong size"),
+                    },
+                }
+
+            yield call
+
+        secrets = {
+            "GITHUB_SHA": self.git("rev-parse", "HEAD"), "TELEGRAM_BOT_TOKEN": "1:fake",
+            "TELEGRAM_CHAT_ID": "-100123", "TELEGRAM_MESSAGE_THREAD_ID": topic,
+            "TELEGRAM_API_ID": "1", "TELEGRAM_API_HASH": "a" * 32,
+        }
+        args = argparse.Namespace(number=number, public_name="0.1-beta", apk=self.apk, server=self.apk,
+                                  sha256=hashlib.sha256(self.apk.read_bytes()).hexdigest())
+        with patch.dict(os.environ, secrets), patch.object(beta, "local_server", fake_server), \
+                patch.object(beta, "telegram_call", return_value=True) as cloud:
+            beta.publish(args)
+        return cloud.call_count
+
+    def test_real_git_records_delivery_once_and_uses_last_published_commit(self):
+        beta.prepare()
+        self.assertIn("number=27", self.output_file.read_text())
+        self.assertEqual(self.publish(), 1)
+        self.assertEqual(self.tags(), {"refs/tags/telegram-beta/published/27"})
+        self.assertIn("message_id=84", self.git("cat-file", "-p", "refs/tags/telegram-beta/published/27"))
+        self.assertEqual(self.calls[0]["document"], self.apk.as_uri())
+        self.assertEqual(self.calls[0]["message_thread_id"], "42")
+        self.assertIn(self.baseline[:8], self.calls[0]["caption"])
+
+        beta.prepare()
+        self.assertTrue(self.output_file.read_text().endswith("skip=true\n"))
+        self.assertEqual(self.publish(), 0)
+        self.assertEqual(len(self.calls), 1)
+
+        self.change_app("Исправлено отображение таймера.")
+        beta.prepare()
+        self.assertIn("number=28", self.output_file.read_text())
+        self.assertEqual(self.publish(number=28, topic=""), 0)
+        self.assertNotIn("message_thread_id", self.calls[-1])
+        self.assertIn(self.current[:8], self.calls[-1]["caption"])
+        self.assertIn("Исправлено отображение таймера.", self.calls[-1]["caption"])
+        self.assertNotIn("Добавлена настройка фона.", self.calls[-1]["caption"])
+
+    def test_an_explicit_rejection_releases_pending_for_retry(self):
+        with self.assertRaises(beta.TelegramRejected):
+            self.publish(reason="rejected")
+        self.assertEqual(self.tags(), set())
+        self.publish()
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_timeout_blocks_automatic_retry(self):
+        with self.assertRaisesRegex(beta.ReleaseError, "Нет ответа"):
+            self.publish(reason="timeout")
+        self.assertEqual(self.tags(), {"refs/tags/telegram-beta/pending"})
+        with self.assertRaisesRegex(beta.ReleaseError, "pending"):
+            self.publish()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_unverified_document_keeps_pending(self):
+        with self.assertRaisesRegex(beta.ReleaseError, "не подтверждает"):
+            self.publish(reason="wrong size")
+        self.assertEqual(self.tags(), {"refs/tags/telegram-beta/pending"})
+
+    def test_stale_artifact_cannot_publish_after_newer_build(self):
+        self.publish(number=32)
+        self.change_app("Уточнено оформление.")
+        with self.assertRaisesRegex(beta.ReleaseError, "Re-run all jobs"):
+            self.publish(number=31)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_caption_has_factual_fallback_and_utf16_limit(self):
+        self.assertEqual(beta.shorten("Т🚴Т", 3), "Т…")
+        Path("README.md").write_text("Документация\n", encoding="utf-8")
+        docs_commit = self.commit()
+        caption = beta.make_caption(docs_commit, self.current, "0.1-beta", 29)
+        self.assertIn("документация", caption)
+        self.assertNotIn("настройка фона", caption)
+        long_note = self.change_app("Длинное описание 🚴" * 150)
+        caption = beta.make_caption(long_note, docs_commit, "0.1-beta", 30)
+        self.assertLessEqual(len(caption.encode("utf-16-le")) // 2, 1024)
+        self.assertIn("…", caption)
+
+
+class TelegramResponseTest(unittest.TestCase):
+    def test_local_server_terminates_after_delivery_error(self):
+        with patch.object(beta.subprocess, "Popen") as launch, \
+                patch.object(beta.socket, "create_connection"), \
+                patch.object(beta, "telegram_call", side_effect=[{"is_bot": True}, True]) as api:
+            process = launch.return_value
+            process.poll.return_value = None
+            with self.assertRaisesRegex(beta.ReleaseError, "Ошибка доставки"):
+                with beta.local_server(Path("telegram-bot-api"), "1", "a" * 32, "1:fake"):
+                    raise beta.ReleaseError("Ошибка доставки")
+            self.assertIn("--local", launch.call_args.args[0])
+            self.assertIn("--http-ip-address=127.0.0.1", launch.call_args.args[0])
+            self.assertEqual(api.call_args.args[2], "logOut")
+            process.terminate.assert_called_once()
+            process.wait.assert_called_once_with(timeout=10)
+
+    def test_network_and_server_errors_are_ambiguous(self):
+        with patch.object(beta.http.client, "HTTPConnection") as connection_type:
+            connection = connection_type.return_value
+            response = connection.getresponse.return_value
+            response.status = 502
+            response.read.return_value = b'{"ok":false,"error_code":502}'
+            with self.assertRaises(beta.ReleaseError) as error:
+                beta.telegram_call(connection, "hidden-token", "sendDocument")
+            self.assertNotIsInstance(error.exception, beta.TelegramRejected)
+            self.assertNotIn("hidden-token", str(error.exception))
+
+            response.status = 429
+            response.read.return_value = b'{"ok":false,"error_code":429}'
+            with self.assertRaises(beta.TelegramRejected):
+                beta.telegram_call(connection, "hidden-token", "sendDocument")
+
+
+if __name__ == "__main__":
+    unittest.main()
