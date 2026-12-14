@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager, redirect_stdout
+from email import message_from_bytes, policy
 import hashlib
 import io
 import os
@@ -38,7 +39,8 @@ class BetaPublicationTest(unittest.TestCase):
         self.git("tag", "manual-beta-26")
         self.current = self.change_app("Добавлена настройка фона.")
         self.output_file = root / "github-output"
-        self.apk = root / "PEAK IT.apk"
+        self.apk = root / "artifact staging" / "PEAK-IT.apk"
+        self.apk.parent.mkdir()
         self.apk.write_bytes(b"mock APK")
         self.calls = []
 
@@ -70,39 +72,51 @@ class BetaPublicationTest(unittest.TestCase):
         rows = self.git("ls-remote", "--refs", "--tags", "origin").splitlines()
         return {row.split()[1] for row in rows}
 
-    def publish(self, *, number=27, reason=None, topic="42"):
+    def publish(self, *, number=27, reason=None, topic="42", transport="local"):
+        def fake_send(method, fields, **_kwargs):
+            if method == "getChat":
+                return {"id": -100123, "type": "supergroup", "is_forum": True}
+            self.assertEqual(method, "sendDocument")
+            self.calls.append(fields)
+            if reason == "rejected":
+                raise beta.TelegramRejected("HTTP 400")
+            if reason == "timeout":
+                raise beta.ReleaseError("Нет ответа")
+            return {
+                "chat": {"id": -100123}, "message_id": 84, "message_thread_id": 42,
+                "caption": fields["caption"], "document": {
+                    "file_id": "telegram-test", "file_name": self.apk.name,
+                    "file_size": self.apk.stat().st_size + (reason == "wrong size"),
+                },
+            }
+
         @contextmanager
         def fake_server(*_args):
-            def call(method, fields, **_kwargs):
-                if method == "getChat":
-                    return {"id": -100123, "type": "supergroup", "is_forum": True}
-                self.assertEqual(method, "sendDocument")
-                self.calls.append(fields)
-                if reason == "rejected":
-                    raise beta.TelegramRejected("HTTP 400")
-                if reason == "timeout":
-                    raise beta.ReleaseError("Нет ответа")
-                return {
-                    "chat": {"id": -100123}, "message_id": 84, "message_thread_id": 42,
-                    "caption": fields["caption"], "document": {
-                        "file_id": "telegram-test", "file_name": self.apk.name,
-                        "file_size": self.apk.stat().st_size + (reason == "wrong size"),
-                    },
-                }
+            self.assertEqual(transport, "local")
+            yield fake_send
 
-            yield call
+        def fake_cloud(_connection, _token, method, fields=None, *, apk=None):
+            if method == "logOut":
+                self.assertEqual(transport, "local")
+                return True
+            self.assertEqual(transport, "cloud")
+            if method == "sendDocument":
+                self.assertEqual(apk, self.apk)
+            return fake_send(method, fields)
 
         secrets = {
             "GITHUB_SHA": self.git("rev-parse", "HEAD"), "TELEGRAM_BOT_TOKEN": "1:fake",
             "TELEGRAM_CHAT_ID": "-100123", "TELEGRAM_MESSAGE_THREAD_ID": topic,
-            "TELEGRAM_API_ID": "1", "TELEGRAM_API_HASH": "a" * 32,
+            "TELEGRAM_BETA_TRANSPORT": transport,
+            "TELEGRAM_API_ID": "1" if transport == "local" else "",
+            "TELEGRAM_API_HASH": "a" * 32 if transport == "local" else "",
         }
         args = argparse.Namespace(number=number, public_name="0.1-beta", apk=self.apk, server=self.apk,
                                   sha256=hashlib.sha256(self.apk.read_bytes()).hexdigest())
         with patch.dict(os.environ, secrets), patch.object(beta, "local_server", fake_server), \
-                patch.object(beta, "telegram_call", return_value=True) as cloud:
+                patch.object(beta, "telegram_call", side_effect=fake_cloud) as cloud:
             beta.publish(args)
-        return cloud.call_count
+        return sum(call.args[2] == "logOut" for call in cloud.call_args_list)
 
     def test_real_git_records_delivery_once_and_uses_last_published_commit(self):
         beta.prepare()
@@ -134,6 +148,25 @@ class BetaPublicationTest(unittest.TestCase):
         self.assertEqual(self.tags(), set())
         self.publish()
         self.assertEqual(len(self.calls), 2)
+
+    def test_cloud_upload_then_move_back_to_local(self):
+        self.assertEqual(self.publish(transport="cloud", topic=""), 0)
+        self.assertNotIn("document", self.calls[0])
+        self.assertNotIn("message_thread_id", self.calls[0])
+        self.assertIn("transport=cloud", self.git("cat-file", "-p", "refs/tags/telegram-beta/published/27"))
+        self.publish(transport="cloud")
+        self.assertEqual(len(self.calls), 1)
+
+        self.change_app("Обновлён экран тренировки.")
+        self.assertEqual(self.publish(number=28), 1)
+        self.assertIn("transport=local", self.git("cat-file", "-p", "refs/tags/telegram-beta/published/28"))
+
+    def test_oversize_cloud_upload_has_no_side_effects(self):
+        with patch.object(beta, "MAX_CLOUD_APK_BYTES", 3):
+            with self.assertRaisesRegex(beta.ReleaseError, "лимит Telegram"):
+                self.publish(transport="cloud")
+        self.assertEqual(self.tags(), set())
+        self.assertEqual(self.calls, [])
 
     def test_a_timeout_blocks_automatic_retry(self):
         with self.assertRaisesRegex(beta.ReleaseError, "Нет ответа"):
@@ -169,6 +202,25 @@ class BetaPublicationTest(unittest.TestCase):
 
 
 class TelegramResponseTest(unittest.TestCase):
+    def test_cloud_form_contains_the_original_apk_bytes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(beta.http.client, "HTTPSConnection") as https:
+            apk = Path(directory) / "PEAK-IT.apk"
+            apk.write_bytes(b"PK\x00\xff\r\n")
+            response = https.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"ok":true,"result":{"message_id":84}}'
+            result = beta.cloud_call("test-token", "sendDocument", {"chat_id": "-100123", "caption": "Изменения"}, apk=apk)
+            self.assertEqual(result, {"message_id": 84})
+            method, uri, body, headers = https.return_value.request.call_args.args
+            self.assertEqual((method, uri), ("POST", "/bottest-token/sendDocument"))
+            encoded = f'Content-Type: {headers["Content-Type"]}\r\nMIME-Version: 1.0\r\n\r\n'.encode() + body
+            parts = {part.get_param("name", header="Content-Disposition"): part
+                     for part in message_from_bytes(encoded, policy=policy.default).iter_parts()}
+            self.assertEqual(parts["chat_id"].get_payload(decode=True), b"-100123")
+            self.assertEqual(parts["caption"].get_payload(decode=True).decode(), "Изменения")
+            self.assertEqual(parts["document"].get_filename(), apk.name)
+            self.assertEqual(parts["document"].get_payload(decode=True), apk.read_bytes())
+
     def test_local_server_terminates_after_delivery_error(self):
         with patch.object(beta.subprocess, "Popen") as launch, \
                 patch.object(beta.socket, "create_connection"), \

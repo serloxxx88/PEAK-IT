@@ -4,7 +4,7 @@
 
 ## Настройка
 
-1. Создайте отдельного бота публикаций через `@BotFather`. Добавьте его в группу и разрешите ему отправлять документы. Если нужна отдельная тема, включите темы в супергруппе и выберите открытую тему. До первого запуска можно отправить в этой теме команду `/start@имя_бота` и посмотреть `message.chat.id` и `message.message_thread_id` в ответе метода `getUpdates`. Для общей ленты или темы «Общее» оставьте ID темы пустым. Получите `api_id` и `api_hash` приложения в [my.telegram.org](https://my.telegram.org/). [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+1. Создайте отдельного бота публикаций через `@BotFather`. Добавьте его в группу и разрешите ему отправлять документы. Если нужна отдельная тема, включите темы в супергруппе и выберите открытую тему. До первого запуска можно отправить в этой теме команду `/start@имя_бота` и посмотреть `message.chat.id` и `message.message_thread_id` в ответе метода `getUpdates`. Для общей ленты или темы «Общее» оставьте ID темы пустым. Для режима `local` получите `api_id` и `api_hash` приложения в [my.telegram.org](https://my.telegram.org/). [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
 2. Откройте **Settings → Environments** и создайте `beta-signing` и `beta-telegram`. Добавьте секреты ниже в **Environment secrets**. Для автоматической работы разрешите развёртывание из `beta` без обязательного подтверждения каждого запуска. Защитите `beta` от непроверенных изменений. [Настройка окружений GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 3. Проверьте, что `GITHUB_TOKEN` задания `publish` может создавать и удалять теги `telegram-beta/*`. Workflow запрашивает `contents: write` только для этого задания. Если действуют правила для тегов, разрешите эти операции для служебных тегов.
 
@@ -15,8 +15,8 @@
 | `beta-signing` | `ANDROID_KEY_ALIAS` | Псевдоним ключа подписи |
 | `beta-signing` | `ANDROID_KEY_PASSWORD` | Пароль ключа. Для PKCS12 обычно совпадает с паролем хранилища |
 | `beta-telegram` | `TELEGRAM_BOT_TOKEN` | Токен бота от `@BotFather` |
-| `beta-telegram` | `TELEGRAM_API_ID` | Числовой ID приложения Telegram |
-| `beta-telegram` | `TELEGRAM_API_HASH` | Хеш приложения Telegram |
+| `beta-telegram` | `TELEGRAM_API_ID` | Числовой ID приложения Telegram для режима `local` |
+| `beta-telegram` | `TELEGRAM_API_HASH` | Хеш приложения Telegram для режима `local` |
 | `beta-telegram` | `TELEGRAM_CHAT_ID` | Числовой ID группы со знаком минус |
 | `beta-telegram` | `TELEGRAM_MESSAGE_THREAD_ID` | Числовой ID отдельной темы. Секрет необязателен |
 
@@ -31,8 +31,9 @@
 
 ### Необязательные переменные Actions
 
-В **Settings → Secrets and variables → Actions → Variables** доступны две настройки.
+Переменные задаются в **Settings → Secrets and variables → Actions → Variables**.
 
+- `TELEGRAM_BETA_TRANSPORT` выбирает способ доставки. По умолчанию `local` запускает официальный Local Telegram Bot API Server. Значение `cloud` включает сжатие нативных библиотек в универсальном APK и прямую отправку через облачный Bot API с лимитом 50 МБ. После изменения режима запустите workflow заново, чтобы собрать соответствующий APK. [Telegram Bot API](https://core.telegram.org/bots/api#senddocument)
 - `TELEGRAM_BETA_PREVIOUS_REF` — тег или полный SHA последней реально опубликованной ручной сборки. Он нужен для сравнения при первой автоматической публикации. Без него подпись первой сборки содержит сводку её состава. Дальше сравнение идёт с коммитом последнего подтверждённого выпуска.
 - `TELEGRAM_BETA_BUILD_OFFSET` — прибавка к номеру запуска, по умолчанию `26`. Если тестеры уже получили сборку с более высоким номером, укажите её номер до первого запуска. `versionCode` выбирается как максимум из номера в `pubspec.yaml`, номера запуска с прибавкой и номера предыдущей подтверждённой версии плюс один. `versionName` берётся из `pubspec.yaml`, а Gradle отображает `0.1.0-beta` как `0.1-beta`.
 
@@ -40,9 +41,11 @@
 
 Actions проверяет формат Dart, запускает анализатор, тесты Flutter и тесты публикации. Затем собирает универсальный release APK, сверяет версию манифеста и сертификат подписи и сохраняет файл в **Artifacts**. Артефакт доступен и в случае сбоя этапа Telegram. Уже опубликованный SHA пропускается даже после истечения срока хранения артефакта. Активный выпуск держит очередь беты, в которой могут ждать до 100 запусков. [Лимит очереди GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#example-queueing-multiple-pending-runs)
 
-На этапе доставки runner собирает [официальный сервер `tdlib/telegram-bot-api`](https://github.com/tdlib/telegram-bot-api) из закреплённого коммита с его версией TDLib. Перед первой автоматической публикацией облачный Bot API выполняет `logOut`. После этого используйте бота только для этого workflow. Если у облачного `logOut` при повторном первом запуске код `429`, дождитесь окончания десятиминутного интервала и перезапустите задание. [Переход на локальный Bot API](https://core.telegram.org/bots/api#logout)
+В режиме `local` runner собирает [официальный сервер `tdlib/telegram-bot-api`](https://github.com/tdlib/telegram-bot-api) из закреплённого коммита с его версией TDLib. Перед первым локальным выпуском или возвратом с `cloud` скрипт вызывает `logOut` на облачном Bot API. При коде `429` повторите задание после десятиминутного интервала. Используйте бота только для этого workflow. [Переход на локальный Bot API](https://core.telegram.org/bots/api#logout)
 
-Сервер слушает `127.0.0.1` с флагом `--local` и поддерживает загрузку файлов до 2000 МБ. Скрипт передаёт `sendDocument` путь к APK на runner, подпись и при необходимости ID темы. Подпись формируется из разницы между деревьями Git, использует добавленные русскоязычные записи `CHANGELOG.md` и перечисляет затронутые разделы. Длина учитывает лимит Telegram в 1024 символа. Для подтверждения скрипт сверяет сообщение, группу, тему, имя и размер APK и текст подписи. После отправки скрипт завершает сессию бота и останавливает процесс сервера. [Локальный Bot API и лимиты файлов](https://core.telegram.org/bots/api#using-a-local-bot-api-server) · [sendDocument](https://core.telegram.org/bots/api#senddocument)
+Локальный сервер слушает `127.0.0.1` с флагом `--local` и принимает путь к APK размером до 2000 МБ. Скрипт завершает сессию бота и останавливает процесс сервера после отправки. В режиме `cloud` скрипт передаёт байты APK как документ по HTTPS. [Локальный Bot API и лимиты файлов](https://core.telegram.org/bots/api#using-a-local-bot-api-server) · [sendDocument](https://core.telegram.org/bots/api#senddocument)
+
+Подпись формируется из разницы между деревьями Git, использует добавленные русскоязычные записи `CHANGELOG.md` и перечисляет затронутые разделы. Длина учитывает лимит Telegram в 1024 символа. Для подтверждения скрипт сверяет сообщение, группу, тему, имя и размер APK и текст подписи.
 
 ### Сбой доставки и повторный запуск
 
@@ -88,6 +91,7 @@ git push --atomic "--force-with-lease=$ref:$oid" origin "refs/tags/$published" "
 | DEX | 0,24 |
 | Остальное, включая подпись и ZIP-метаданные | 0,12 |
 
+- **Сжатие нативных библиотек.** Универсальный APK в режиме `cloud` при локальной проверке занял **30,65 МБ**. Сборка содержит все три ABI, распакованные файлы библиотек имеют те же SHA-256. Android распаковывает их при установке, поэтому приложению нужно больше места на устройстве. [Упаковка нативных библиотек](https://developer.android.com/guide/topics/manifest/application-element#extractNativeLibs)
 - **APK по архитектурам.** Локальная сборка `flutter build apk --release --split-per-abi` дала **24,47 МБ** для Galaxy S23 (`arm64-v8a`), **22,28 МБ** для `armeabi-v7a` и **25,95 МБ** для `x86_64`. Если раздавать все три файла и выбирать подходящий устройству, совместимость сохраняется. При переходе проверьте обновление с универсального APK. Команда с `--build-number 27` записала в манифесты коды `2027`, `1027` и `4027` соответственно. Текущий workflow отправляет один файл для всех трёх архитектур. [Сборка APK во Flutter](https://docs.flutter.dev/deployment/android#build-an-apk)
 - **Сжатие графики без потерь.** Фон `alpenglow.png` и заставка `tog.png` занимают около **3,4 МБ**. Можно попробовать оптимизацию PNG или кодирование в WebP lossless. Сравните итоговый APK и RGBA-пиксели, включая прозрачность. Оставляйте замену только при выигрыше в размере.
 - **Символы Dart.** Сравните отдельную сборку с `--analyze-size --target-platform=android-arm64` и сборку с `--split-debug-info=<каталог>`. При уменьшении `libapp.so` храните символьные файлы по номеру сборки, чтобы разбирать стеки ошибок. [Инструмент анализа размера Flutter](https://docs.flutter.dev/tools/devtools/app-size)

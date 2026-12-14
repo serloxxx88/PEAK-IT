@@ -15,6 +15,7 @@ concurrency:
 env:
   TELEGRAM_BETA_PREVIOUS_REF: ${{ vars.TELEGRAM_BETA_PREVIOUS_REF }}
   TELEGRAM_BETA_BUILD_OFFSET: ${{ vars.TELEGRAM_BETA_BUILD_OFFSET }}
+  TELEGRAM_BETA_TRANSPORT: ${{ vars.TELEGRAM_BETA_TRANSPORT || 'local' }}
 
 jobs:
   build:
@@ -29,6 +30,7 @@ jobs:
       number: ${{ steps.version.outputs.number }}
       public_name: ${{ steps.version.outputs.public_name }}
       sha256: ${{ steps.apk.outputs.sha256 }}
+      transport: ${{ steps.version.outputs.transport }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -74,6 +76,7 @@ jobs:
           PUBLIC_NAME: ${{ steps.version.outputs.public_name }}
           BUILD_NUMBER: ${{ steps.version.outputs.number }}
           APK_NAME: ${{ steps.version.outputs.apk }}
+          PEAKIT_COMPRESS_NATIVE_LIBRARIES: ${{ steps.version.outputs.transport == 'cloud' }}
         run: |
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [[ -z "${!name}" ]]; then
@@ -130,6 +133,8 @@ jobs:
     environment: beta-telegram
     permissions:
       contents: write
+    env:
+      TELEGRAM_BETA_TRANSPORT: ${{ needs.build.outputs.transport }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -154,7 +159,7 @@ jobs:
           merge-multiple: true
 
       - name: Собрать официальный Local Telegram Bot API Server
-        if: steps.check.outputs.skip == 'false'
+        if: steps.check.outputs.skip == 'false' && needs.build.outputs.transport == 'local'
         shell: bash
         env:
           BOT_API_COMMIT: 5df614c91dab8662cfbb24a501ec89949fdcfebb # Bot API 10.5

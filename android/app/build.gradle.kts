@@ -40,6 +40,12 @@ android {
         }
     }
 
+    if (providers.environmentVariable("PEAKIT_COMPRESS_NATIVE_LIBRARIES").orNull == "true") {
+        packaging {
+            jniLibs.useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // Локальная сборка для разработки по-прежнему запускается без релизного ключа.

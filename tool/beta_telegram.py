@@ -2,7 +2,8 @@
 
 import argparse
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from functools import partial
 import hashlib
 import http.client
 import json
@@ -16,12 +17,14 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlencode
+from uuid import uuid4
 
 
 PENDING = "telegram-beta/pending"
 PUBLISHED = "telegram-beta/published/"
 MAX_VERSION_CODE = 2_100_000_000
 MAX_APK_BYTES = 2_000 * 1024 * 1024
+MAX_CLOUD_APK_BYTES = 50_000_000
 CAPTION_LIMIT = 1024
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\+[1-9][0-9]*")
 APP_PATHS = ("lib/", "assets/", "design/assets/", "shaders/", "android/", "pubspec.")
@@ -86,6 +89,13 @@ def output(**values):
             print(f"{key}={value}", file=file)
 
 
+def delivery_transport():
+    transport = os.environ.get("TELEGRAM_BETA_TRANSPORT", "local")
+    if transport not in ("local", "cloud"):
+        raise ReleaseError("Укажите local или cloud в переменной TELEGRAM_BETA_TRANSPORT.")
+    return transport
+
+
 def prepare():
     sha = git("rev-parse", "HEAD")
     builds = published_builds()
@@ -101,7 +111,7 @@ def prepare():
     if offset < 0 or not 1 <= number <= MAX_VERSION_CODE:
         raise ReleaseError("Проверьте TELEGRAM_BETA_BUILD_OFFSET и номер версии в pubspec.yaml.")
     public_name = re.sub(r"^([0-9]+\.[0-9]+)\.0-beta$", r"\1-beta", name)
-    output(skip="false", version=name, public_name=public_name, number=number,
+    output(skip="false", version=name, public_name=public_name, number=number, transport=delivery_transport(),
            apk=f"PEAK-IT-{public_name}-{number}-{sha[:8]}.apk")
 
 
@@ -115,7 +125,7 @@ def check_publication(sha, number):
     previous_number, previous_sha = previous_build(builds)
     if not previous_number < number <= MAX_VERSION_CODE:
         raise ReleaseError("Номер APK уже устарел. Запустите Re-run all jobs для пересборки.")
-    return previous_sha, not builds
+    return previous_sha, previous_number if builds else None
 
 
 def make_caption(sha, previous, public_name, number):
@@ -167,10 +177,28 @@ def shorten(text, limit):
     return prefix.rstrip() + "…"
 
 
-def telegram_call(connection, token, method, fields=None):
+def multipart_document(fields, apk):
+    boundary = f"peakit-{uuid4().hex}"
+    parts = []
+    for name, value in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.extend((
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{apk.name}"\r\n'
+         "Content-Type: application/vnd.android.package-archive\r\n\r\n").encode(),
+        apk.read_bytes(),
+        f"\r\n--{boundary}--\r\n".encode(),
+    ))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def telegram_call(connection, token, method, fields=None, *, apk=None):
     try:
-        connection.request("POST", f"/bot{token}/{method}", urlencode(fields or {}).encode("ascii"),
-                           {"Content-Type": "application/x-www-form-urlencoded"})
+        if apk is None:
+            body = urlencode(fields or {}).encode("ascii")
+            content_type = "application/x-www-form-urlencoded"
+        else:
+            body, content_type = multipart_document(fields, apk)
+        connection.request("POST", f"/bot{token}/{method}", body, {"Content-Type": content_type})
         response = connection.getresponse()
         payload = json.loads(response.read(1024 * 1024))
         if isinstance(payload, dict):
@@ -185,6 +213,11 @@ def telegram_call(connection, token, method, fields=None):
         connection.close()
     # Исключения сетевой библиотеки и ответы Telegram могут содержать токен или адрес группы.
     raise ReleaseError(f"Telegram не вернул подтверждённый результат {method}.")
+
+
+def cloud_call(token, method, fields=None, timeout=60, *, apk=None):
+    connection = http.client.HTTPSConnection("api.telegram.org", timeout=timeout)
+    return telegram_call(connection, token, method, fields, apk=apk)
 
 
 @contextmanager
@@ -253,7 +286,7 @@ def tag(name, sha, details):
     return f"refs/tags/{name}"
 
 
-def telegram_credentials():
+def telegram_credentials(transport):
     patterns = {
         "TELEGRAM_BOT_TOKEN": r"[1-9][0-9]*:[A-Za-z0-9_-]+",
         "TELEGRAM_API_ID": r"[1-9][0-9]*",
@@ -262,6 +295,8 @@ def telegram_credentials():
         "TELEGRAM_MESSAGE_THREAD_ID": r"(?:[1-9][0-9]*)?",
     }
     secrets = {name: os.environ.pop(name, "") for name in patterns}
+    if transport == "cloud":
+        del patterns["TELEGRAM_API_ID"], patterns["TELEGRAM_API_HASH"]
     for name, pattern in patterns.items():
         if not re.fullmatch(pattern, secrets[name]):
             raise ReleaseError(f"Проверьте GitHub Secret {name}.")
@@ -269,7 +304,8 @@ def telegram_credentials():
 
 
 def publish(args):
-    secrets = telegram_credentials()
+    transport = delivery_transport()
+    secrets = telegram_credentials(transport)
     sha = git("rev-parse", "HEAD")
     if sha != os.environ["GITHUB_SHA"]:
         raise ReleaseError("Для публикации нужен коммит, на котором собран APK.")
@@ -277,11 +313,14 @@ def publish(args):
     state = check_publication(sha, args.number)
     if state is None:
         return
-    previous, first_publication = state
+    previous, last_published_number = state
     apk = args.apk.resolve(strict=True)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.apk", apk.name):
+        raise ReleaseError("Проверьте имя APK из GitHub Actions Artifacts.")
     size = apk.stat().st_size
-    if not 0 < size <= MAX_APK_BYTES:
-        raise ReleaseError("Размер APK выходит за лимит Local Telegram Bot API.")
+    limit = MAX_APK_BYTES if transport == "local" else MAX_CLOUD_APK_BYTES
+    if not 0 < size <= limit:
+        raise ReleaseError(f"Размер APK выходит за лимит Telegram Bot API для режима {transport}.")
     with apk.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
     if digest != args.sha256:
@@ -291,12 +330,25 @@ def publish(args):
     token = secrets["TELEGRAM_BOT_TOKEN"]
     chat_id = secrets["TELEGRAM_CHAT_ID"]
     thread = secrets["TELEGRAM_MESSAGE_THREAD_ID"]
-    if first_publication:
-        cloud = http.client.HTTPSConnection("api.telegram.org", timeout=30)
-        if telegram_call(cloud, token, "logOut") is not True:
-            raise ReleaseError("Облачный Bot API не подтвердил переход бота на локальный сервер.")
+    fields = {"chat_id": chat_id, "caption": caption}
+    if thread:
+        fields["message_thread_id"] = thread
+    if transport == "local":
+        last_receipt = (
+            git("tag", "--list", "--format=%(contents)", f"{PUBLISHED}{last_published_number}")
+            if last_published_number is not None else ""
+        )
+        if not last_receipt or "transport=cloud" in last_receipt.splitlines():
+            if cloud_call(token, "logOut", timeout=30) is not True:
+                raise ReleaseError("Облачный Bot API не подтвердил переход бота на локальный сервер.")
+        session = local_server(args.server.resolve(strict=True), secrets["TELEGRAM_API_ID"], secrets["TELEGRAM_API_HASH"], token)
+        fields["document"] = apk.as_uri()
+        attachment = {}
+    else:
+        session = nullcontext(partial(cloud_call, token))
+        attachment = {"apk": apk}
 
-    with local_server(args.server.resolve(strict=True), secrets["TELEGRAM_API_ID"], secrets["TELEGRAM_API_HASH"], token) as call:
+    with session as call:
         chat = call("getChat", {"chat_id": chat_id})
         if (not isinstance(chat, dict) or chat.get("id") != int(chat_id)
                 or chat.get("type") not in ("group", "supergroup")):
@@ -305,15 +357,12 @@ def publish(args):
             raise ReleaseError("В целевой группе должны быть включены темы.")
 
         run = f"{os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
-        details = f"build={args.number}\napk={apk.name}\nsha256={digest}\nrun={run}"
+        details = f"build={args.number}\napk={apk.name}\nsha256={digest}\nrun={run}\ntransport={transport}"
         pending = tag(PENDING, sha, details)
         git("push", f"--force-with-lease={pending}:", "origin", f"{pending}:{pending}")
         lease = f"--force-with-lease={pending}:{git('rev-parse', pending)}"
-        fields = {"chat_id": chat_id, "document": apk.as_uri(), "caption": caption}
-        if thread:
-            fields["message_thread_id"] = thread
         try:
-            result = call("sendDocument", fields, timeout=1800)
+            result = call("sendDocument", fields, timeout=1800, **attachment)
             message_id = verify_delivery(result, chat_id, thread, apk.name, size, caption)
         except TelegramRejected:
             git("push", lease, "origin", f":{pending}")
@@ -344,7 +393,7 @@ def main():
     elif args.command == "check":
         state = check_publication(git("rev-parse", "HEAD"), args.number)
         if state is not None:
-            telegram_credentials()
+            telegram_credentials(delivery_transport())
         output(skip="true" if state is None else "false")
     else:
         signal.signal(signal.SIGTERM, signal.default_int_handler)
