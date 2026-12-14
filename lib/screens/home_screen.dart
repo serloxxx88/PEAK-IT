@@ -226,7 +226,14 @@ class _HomeState extends State<HomeScreen> {
             (widget.hasDock ? 6 : spacing + 62);
         final free = available - fixed;
         final header = (free * .275).clamp(72.0, 126.0);
-        final rowHeight = ((free - header) / 6).clamp(38.0, 54.0);
+        // The mountain backdrop keeps the area under the dock clear.
+        // Fit the month controls above that edge on shorter phones.
+        final clearDock =
+            widget.hasDock && diary.background == AppBackground.mountain;
+        final rowHeight = ((free - header) / 6).clamp(
+          clearDock ? 32.0 : 38.0,
+          54.0,
+        );
         // Keep the summary heading under the middle of the accessory at rest.
         // On tall screens leave extra content visible instead of a large gap.
         final summaryGap = widget.hasDock

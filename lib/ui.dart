@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'core/app_colors.dart';
 import 'domain/journal.dart';
 import 'store.dart';
+import 'widgets/app_surface.dart';
 import 'widgets/glass.dart';
 export 'widgets/glass.dart';
 export 'core/app_colors.dart';
@@ -267,7 +268,7 @@ Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
       ],
     );
 
-/// The black content sheet sits below the graphite header on every route.
+/// The content sheet sits below the graphite header on every route.
 class PeakScaffold extends StatelessWidget {
   const PeakScaffold({
     super.key,
@@ -275,10 +276,12 @@ class PeakScaffold extends StatelessWidget {
     required this.appBar,
     this.floatingActionButton,
     this.bottomNavigationBar,
+    this.previewBackground,
   });
   final Widget body;
   final PreferredSizeWidget appBar;
   final Widget? floatingActionButton, bottomNavigationBar;
+  final AppBackground? previewBackground;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -286,12 +289,7 @@ class PeakScaffold extends StatelessWidget {
     appBar: appBar,
     floatingActionButton: floatingActionButton,
     bottomNavigationBar: bottomNavigationBar,
-    body: Material(
-      color: AppColors.background,
-      clipBehavior: Clip.antiAlias,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-      child: SizedBox.expand(child: body),
-    ),
+    body: AppSurface(rounded: true, preview: previewBackground, child: body),
   );
 }
 

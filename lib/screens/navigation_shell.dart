@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../widgets/app_surface.dart';
 import '../widgets/liquid_dock.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
@@ -121,8 +122,11 @@ class _NavigationShellState extends State<NavigationShell> {
                               bottom: bottom + LiquidDock.height + 8,
                             ),
                           ),
-                          child: Material(
-                            color: AppColors.background,
+                          child: AppSurface(
+                            dockInset:
+                                bottom +
+                                (_compact ? 50 : LiquidDock.height) +
+                                4,
                             child: PageView(
                               controller: _pagesController,
                               onPageChanged: (index) => setState(() {

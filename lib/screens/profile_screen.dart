@@ -368,6 +368,12 @@ class Settings extends StatelessWidget {
       section('Оформление'),
       _rowGroup([
         item(
+          'Фон',
+          () => push(context, const BackgroundSettings()),
+          sub: diary.background.title,
+          icon: Icons.wallpaper_rounded,
+        ),
+        item(
           'Liquid Glass',
           () => push(context, const GlassSettings()),
           sub: 'Яркость, прозрачность и размытие',

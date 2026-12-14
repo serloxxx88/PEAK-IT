@@ -1,5 +1,120 @@
 import '../ui.dart';
+import '../widgets/app_surface.dart';
 import '../widgets/liquid_dock.dart';
+
+class BackgroundSettings extends StatefulWidget {
+  const BackgroundSettings({super.key});
+
+  @override
+  State<BackgroundSettings> createState() => _BackgroundSettingsState();
+}
+
+class _BackgroundSettingsState extends State<BackgroundSettings> {
+  AppBackground draft = diary.background;
+
+  Widget option(AppBackground value) {
+    final selected = draft == value;
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        button: true,
+        child: GlassPanel(
+          key: ValueKey('background-${value.name}'),
+          radius: 18,
+          raised: selected,
+          onTap: () => setState(() => draft = value),
+          child: Container(
+            foregroundDecoration: BoxDecoration(
+              border: selected ? Border.all(color: orange, width: 2) : null,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AspectRatio(
+                  aspectRatio: .8,
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (value == AppBackground.mountain)
+                          const Align(
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              heightFactor: .68,
+                              widthFactor: 1,
+                              child: MountainScene(),
+                            ),
+                          ),
+                        Align(
+                          alignment: const Alignment(0, -.62),
+                          child: ExcludeSemantics(child: logo(width: 84)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: label(
+                          value.title,
+                          size: 16,
+                          bold: true,
+                          color: Colors.white,
+                        ),
+                      ),
+                      gap(6),
+                      Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: selected ? orange : muted,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => _AppearanceEditor(
+    title: 'Фон',
+    background: draft,
+    glass: diary.glass,
+    onSave: draft == diary.background
+        ? null
+        : (journal) => journal.background = draft,
+    controls: [
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              option(AppBackground.black),
+              gap(),
+              option(AppBackground.mountain),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+}
 
 class GlassSettings extends StatefulWidget {
   const GlassSettings({super.key});
@@ -10,27 +125,6 @@ class GlassSettings extends StatefulWidget {
 
 class _GlassSettingsState extends State<GlassSettings> {
   GlassPreferences draft = diary.glass;
-  bool saving = false;
-
-  Future<void> save() async {
-    if (saving) return;
-    if (draft == diary.glass) {
-      close(context);
-      return;
-    }
-    if (store.saving) {
-      hint('Дождитесь окончания записи и повторите сохранение.');
-      return;
-    }
-    setState(() => saving = true);
-    final ok = await store.change((journal) => journal.glass = draft);
-    if (!mounted) return;
-    if (ok) {
-      close(context);
-    } else {
-      setState(() => saving = false);
-    }
-  }
 
   Widget control(String name, int value, ValueChanged<int> update) => Column(
     children: [
@@ -59,11 +153,9 @@ class _GlassSettingsState extends State<GlassSettings> {
           max: 100,
           value: value.toDouble(),
           semanticFormatterCallback: (v) => '${v.round()} %',
-          onChanged: saving
-              ? null
-              : (v) {
-                  if (v.round() != value) setState(() => update(v.round()));
-                },
+          onChanged: (v) {
+            if (v.round() != value) setState(() => update(v.round()));
+          },
         ),
       ),
     ],
@@ -73,119 +165,168 @@ class _GlassSettingsState extends State<GlassSettings> {
   Widget build(BuildContext context) {
     final contrast = MediaQuery.highContrastOf(context);
     final (:brightness, :transparency, :blur) = draft;
-    return PopScope(
-      canPop: !saving,
-      child: PeakScaffold(
-        appBar: AppBar(
-          title: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text('Liquid Glass'),
+    return _AppearanceEditor(
+      title: 'Liquid Glass',
+      background: AppBackground.mountain,
+      glass: draft,
+      onSave: draft == diary.glass ? null : (journal) => journal.glass = draft,
+      controls: [
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 5,
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
+            inactiveTrackColor: const Color(0xFF3B3B40),
+            thumbColor: Colors.white,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+            overlayColor: const Color(0x22FFFFFF),
           ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : save,
-              child: const Text('Готово'),
+          child: GlassPanel(
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+            child: Column(
+              children: [
+                control(
+                  'Яркость',
+                  brightness,
+                  (v) => draft = (
+                    brightness: v,
+                    transparency: transparency,
+                    blur: blur,
+                  ),
+                ),
+                gap(10),
+                control(
+                  'Прозрачность',
+                  transparency,
+                  (v) => draft = (
+                    brightness: brightness,
+                    transparency: v,
+                    blur: blur,
+                  ),
+                ),
+                gap(10),
+                control(
+                  'Размытие',
+                  blur,
+                  (v) => draft = (
+                    brightness: brightness,
+                    transparency: transparency,
+                    blur: v,
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        body: SafeArea(
-          bottom: false,
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              final bottom = MediaQuery.paddingOf(context).bottom;
-              final previewHeight =
-                  (bounds.maxHeight * .42).clamp(170.0, 390.0) + bottom;
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(18, 24, 18, 8),
-                      children: [
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 5,
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 24,
-                            ),
-                            inactiveTrackColor: const Color(0xFF3B3B40),
-                            thumbColor: Colors.white,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 10,
-                            ),
-                            overlayColor: const Color(0x22FFFFFF),
-                          ),
-                          child: GlassPanel(
-                            radius: 20,
-                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
-                            child: Column(
-                              children: [
-                                control(
-                                  'Яркость',
-                                  brightness,
-                                  (v) => draft = (
-                                    brightness: v,
-                                    transparency: transparency,
-                                    blur: blur,
-                                  ),
-                                ),
-                                gap(10),
-                                control(
-                                  'Прозрачность',
-                                  transparency,
-                                  (v) => draft = (
-                                    brightness: brightness,
-                                    transparency: v,
-                                    blur: blur,
-                                  ),
-                                ),
-                                gap(10),
-                                control(
-                                  'Размытие',
-                                  blur,
-                                  (v) => draft = (
-                                    brightness: brightness,
-                                    transparency: transparency,
-                                    blur: v,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        gap(8),
-                        TextButton.icon(
-                          onPressed: saving || draft == defaultGlass
-                              ? null
-                              : () => setState(() => draft = defaultGlass),
-                          icon: const Icon(Icons.refresh_rounded, size: 19),
-                          label: const Text('По умолчанию'),
-                        ),
-                        gap(8),
-                        label(
-                          contrast
-                              ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
-                              : 'Размытие действует на нижнюю панель и всплывающие окна. Установите 0 %, чтобы отключить фильтр.',
-                          size: 14,
-                          align: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(
-                    height: previewHeight,
-                    child: GlassStyle(
-                      values: draft,
-                      child: const _GlassPreview(),
-                    ),
-                  ),
-                ],
-              );
-            },
           ),
         ),
-      ),
+        gap(8),
+        TextButton.icon(
+          onPressed: draft == defaultGlass
+              ? null
+              : () => setState(() => draft = defaultGlass),
+          icon: const Icon(Icons.refresh_rounded, size: 19),
+          label: const Text('По умолчанию'),
+        ),
+        gap(8),
+        label(
+          contrast
+              ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
+              : 'Размытие действует на нижнюю панель и всплывающие окна. Установите 0 %, чтобы отключить фильтр.',
+          size: 14,
+          align: TextAlign.center,
+        ),
+      ],
     );
   }
+}
+
+/// Both editors keep a local draft and use the same live dock preview.
+class _AppearanceEditor extends StatefulWidget {
+  const _AppearanceEditor({
+    required this.title,
+    required this.background,
+    required this.glass,
+    required this.onSave,
+    required this.controls,
+  });
+
+  final String title;
+  final AppBackground background;
+  final GlassPreferences glass;
+  final void Function(Journal)? onSave;
+  final List<Widget> controls;
+
+  @override
+  State<_AppearanceEditor> createState() => _AppearanceEditorState();
+}
+
+class _AppearanceEditorState extends State<_AppearanceEditor> {
+  bool saving = false;
+
+  Future<void> save() async {
+    if (saving) return;
+    final apply = widget.onSave;
+    if (apply == null) {
+      close(context);
+      return;
+    }
+    if (store.saving) {
+      hint('Дождитесь окончания записи и повторите сохранение.');
+      return;
+    }
+    setState(() => saving = true);
+    final ok = await store.change(apply);
+    if (!mounted) return;
+    if (ok) {
+      close(context);
+    } else {
+      setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving,
+    child: PeakScaffold(
+      previewBackground: widget.background,
+      appBar: AppBar(
+        title: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.title)),
+        actions: [
+          TextButton(
+            onPressed: saving ? null : save,
+            child: const Text('Готово'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final bottom = MediaQuery.paddingOf(context).bottom;
+            return Column(
+              children: [
+                Expanded(
+                  child: AbsorbPointer(
+                    absorbing: saving,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 24, 18, 8),
+                      children: widget.controls,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: MountainScene.height(bounds.maxHeight, bottom),
+                  child: GlassStyle(
+                    values: widget.glass,
+                    child: const _GlassPreview(),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 /// Keep the same bottom inset, width and rendering path as the real dock.
@@ -212,27 +353,6 @@ class _GlassPreviewState extends State<_GlassPreview> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            child: Image.asset(
-              'design/assets/alpenglow.png',
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -.77),
-              cacheWidth:
-                  (MediaQuery.sizeOf(context).width *
-                          MediaQuery.devicePixelRatioOf(context))
-                      .round(),
-            ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Colors.black, Colors.transparent, Color(0x30000000)],
-                stops: [0, .45, 1],
-              ),
-            ),
-          ),
           Positioned(
             left: 14,
             right: 14,

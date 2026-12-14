@@ -1,4 +1,5 @@
 import '../ui.dart';
+import '../widgets/app_surface.dart';
 import 'athlete.dart';
 import 'calculators.dart';
 import 'glass_settings.dart';
@@ -66,6 +67,11 @@ final _sections = [
   ),
   _Result('Замеры', const Measurements(), keywords: 'масса тела обхваты вес'),
   _Result('Справочник', const Guide(), keywords: 'помощь как начать'),
+  _Result(
+    'Фон',
+    const BackgroundSettings(),
+    keywords: 'настройки оформление обои чёрный скала гора',
+  ),
   _Result(
     'Liquid Glass',
     const GlassSettings(),
@@ -137,8 +143,8 @@ class QuickSearch extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: AppColors.background,
+  Widget build(BuildContext context) => AppSurface(
+    dockInset: MediaQuery.paddingOf(context).bottom + 69,
     child: live(() {
       // Build the local index only on the first query and reuse it while typing.
       late final index = [..._sections, ..._journalResults()];

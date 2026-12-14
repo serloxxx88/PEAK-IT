@@ -699,6 +699,14 @@ class Slot {
   }
 }
 
+enum AppBackground {
+  black('Чёрный'),
+  mountain('Скала');
+
+  const AppBackground(this.title);
+  final String title;
+}
+
 typedef GlassPreferences = ({int brightness, int transparency, int blur});
 
 const defaultGlass = (brightness: 50, transparency: 75, blur: 50);
@@ -712,6 +720,7 @@ GlassPreferences _readGlass(Json? settings) => settings == null
       );
 
 class Journal {
+  AppBackground background = AppBackground.black;
   GlassPreferences glass = defaultGlass;
   String name = '';
   int avatar = 0, rest = 90, lastClock = 0;
@@ -910,6 +919,7 @@ class Journal {
     'name': name,
     'avatar': avatar,
     'lb': lb,
+    'background': background.name,
     'glass': {
       'brightness': glass.brightness,
       'transparency': glass.transparency,
@@ -939,6 +949,11 @@ class Journal {
       ..name = j['name']
       ..avatar = j['avatar']
       ..lb = j['lb']
+      ..background =
+          AppBackground.values
+              .where((v) => v.name == j['background'])
+              .firstOrNull ??
+          AppBackground.black
       ..glass = _readGlass(j['glass'])
       ..sound = j['sound']
       ..vibrate = j['vibrate']
