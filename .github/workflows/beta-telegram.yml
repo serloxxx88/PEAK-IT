@@ -130,7 +130,7 @@ jobs:
     if: github.ref == 'refs/heads/beta' && needs.build.outputs.artifact != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    environment: beta-telegram
+    environment: ${{ vars.TELEGRAM_BETA_PUBLISH_ENV || 'beta-telegram' }}
     permissions:
       contents: write
     env:
