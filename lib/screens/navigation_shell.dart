@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/app_colors.dart';
 import '../widgets/app_surface.dart';
 import '../widgets/liquid_dock.dart';
 import 'home_screen.dart';
@@ -101,8 +100,7 @@ class _NavigationShellState extends State<NavigationShell> {
         onPopInvokedWithResult: (popped, result) {
           if (!popped && _searching) _search(false);
         },
-        child: Scaffold(
-          backgroundColor: AppColors.navigationBackground,
+        child: WallpaperScaffold(
           body: SafeArea(
             bottom: false,
             child: Builder(
@@ -112,8 +110,11 @@ class _NavigationShellState extends State<NavigationShell> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    ExcludeSemantics(
-                      excluding: _searching,
+                    Visibility(
+                      visible: !_searching,
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: true,
                       child: TickerMode(
                         enabled: !_searching,
                         child: MediaQuery(

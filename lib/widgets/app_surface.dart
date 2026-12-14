@@ -3,8 +3,65 @@ import '../core/app_colors.dart';
 import '../domain/journal.dart';
 import '../store.dart';
 
-/// Keep the artwork behind the entire viewport, outside scrolling content.
-/// Only this layer listens for a new selection, so scroll positions survive.
+/// The wallpaper fills the window behind the Scaffold. Only the foreground
+/// follows the Scaffold's keyboard insets.
+class WallpaperScaffold extends StatelessWidget {
+  const WallpaperScaffold({
+    super.key,
+    required this.body,
+    this.appBar,
+    this.bottomNavigationBar,
+    this.floatingActionButton,
+    this.preview,
+  });
+
+  final Widget body;
+  final PreferredSizeWidget? appBar;
+  final Widget? bottomNavigationBar, floatingActionButton;
+  final AppBackground? preview;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: store,
+    child: body,
+    builder: (context, content) {
+      final mountain =
+          (preview ?? store.data.background) == AppBackground.mountain;
+      final viewPadding = MediaQuery.viewPaddingOf(context);
+      final toolbarHeight = appBar == null
+          ? 0.0
+          : AppBar.preferredHeightFor(context, appBar!.preferredSize);
+      return ColoredBox(
+        color: AppColors.navigationBackground,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (mountain)
+              Positioned.fill(
+                top: viewPadding.top + toolbarHeight,
+                child: _MountainLayer(
+                  bottom: viewPadding.bottom,
+                  hasDock: appBar == null,
+                  preview: preview != null,
+                ),
+              ),
+            Scaffold(
+              backgroundColor: mountain
+                  ? Colors.transparent
+                  : AppColors.navigationBackground,
+              appBar: appBar,
+              bottomNavigationBar: bottomNavigationBar,
+              floatingActionButton: floatingActionButton,
+              body: content,
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Clips foreground content and lets the wallpaper show through when selected.
 class AppSurface extends StatelessWidget {
   const AppSurface({
     super.key,
@@ -27,7 +84,7 @@ class AppSurface extends StatelessWidget {
       final mountain =
           (preview ?? store.data.background) == AppBackground.mountain;
       return Material(
-        color: AppColors.background,
+        color: mountain ? Colors.transparent : AppColors.background,
         clipBehavior: rounded ? Clip.antiAlias : Clip.none,
         borderRadius: rounded
             ? const BorderRadius.vertical(top: Radius.circular(15))
@@ -35,11 +92,6 @@ class AppSurface extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (mountain)
-              _MountainLayer(
-                hasDock: dockInset != null,
-                preview: preview != null,
-              ),
             if (dockInset != null)
               // Keep text out of the glass even when blur is set to zero.
               // Clipping instead of resizing keeps the calendar still.
@@ -81,34 +133,43 @@ class _AboveDock extends CustomClipper<Rect> {
 }
 
 class _MountainLayer extends StatelessWidget {
-  const _MountainLayer({required this.hasDock, required this.preview});
+  const _MountainLayer({
+    required this.bottom,
+    required this.hasDock,
+    required this.preview,
+  });
+
+  final double bottom;
   final bool hasDock, preview;
 
   @override
-  Widget build(BuildContext context) {
-    // The main PageView adds extra padding for the floating navigation.
-    // Use the physical safe inset, as in the Liquid Glass preview.
-    final bottom = MediaQuery.viewPaddingOf(context).bottom;
-    return IgnorePointer(
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final height = bounds.maxHeight - (hasDock ? kToolbarHeight : 0);
-          return Align(
-            alignment: Alignment.bottomCenter,
-            child: SizedBox(
-              key: const ValueKey('mountain-wallpaper'),
-              width: double.infinity,
-              height: MountainScene.height(height, bottom),
-              child: MountainScene(
-                dimmed: !preview || MediaQuery.highContrastOf(context),
-                hasDock: hasDock,
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ClipRRect(
+      borderRadius: hasDock
+          ? BorderRadius.zero
+          : const BorderRadius.vertical(top: Radius.circular(15)),
+      child: ColoredBox(
+        color: AppColors.background,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final height = bounds.maxHeight - (hasDock ? kToolbarHeight : 0);
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(
+                key: const ValueKey('mountain-wallpaper'),
+                width: double.infinity,
+                height: MountainScene.height(height, bottom),
+                child: MountainScene(
+                  dimmed: !preview || MediaQuery.highContrastOf(context),
+                  hasDock: hasDock,
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// The same crop is used on the live screen, in both editors and in the tile.

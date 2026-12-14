@@ -43,6 +43,55 @@ void main() {
 
   for (final size in [const Size(320, 640), const Size(402, 874)]) {
     testWidgets(
+      'Wallpaper stays in place above the keyboard at ${size.width}',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = size;
+        t.view.padding = const FakeViewPadding(top: 24, bottom: 15);
+        t.view.viewPadding = t.view.padding;
+        addTearDown(t.view.reset);
+        store.data = Journal()..background = AppBackground.mountain;
+        store.refresh();
+        await t.pumpWidget(const PeakItApp());
+        await t.pump(const Duration(seconds: 2));
+        await t.pumpAndSettle();
+
+        Future<void> checkKeyboard(Finder field) async {
+          expect(wallpaper, findsOneWidget);
+          final backdrop = t.getRect(wallpaper);
+          await t.tap(field);
+          t.view.viewInsets = const FakeViewPadding(bottom: 220);
+          t.view.padding = const FakeViewPadding(top: 24);
+          await t.pumpAndSettle();
+          expect(t.getRect(wallpaper), backdrop);
+          expect(t.getBottomLeft(field).dy, lessThan(size.height - 220));
+          expect(field.hitTestable(), findsOneWidget);
+          await t.enterText(field, 'тест');
+          await t.pumpAndSettle();
+          expect(t.getRect(wallpaper), backdrop);
+          FocusManager.instance.primaryFocus?.unfocus();
+          t.view.resetViewInsets();
+          t.view.padding = t.view.viewPadding;
+          await t.pumpAndSettle();
+          expect(t.getRect(wallpaper), backdrop);
+          expect(field.hitTestable(), findsOneWidget);
+        }
+
+        final backdrop = t.getRect(wallpaper);
+        await tap(t, find.byTooltip('Поиск'));
+        expect(t.getRect(wallpaper), backdrop);
+        await checkKeyboard(find.byKey(const ValueKey('quick-search-input')));
+        await back(t);
+        await tap(t, find.text('Начать тренировку'));
+        final name = find.widgetWithText(TextField, 'Название');
+        await t.ensureVisible(name);
+        await t.pumpAndSettle();
+        await checkKeyboard(name);
+        expect(t.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'Wallpaper preview, cancel, save, scroll and reset at ${size.width}',
       (t) async {
         t.view.devicePixelRatio = 1;

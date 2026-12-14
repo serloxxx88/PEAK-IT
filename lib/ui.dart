@@ -284,8 +284,8 @@ class PeakScaffold extends StatelessWidget {
   final AppBackground? previewBackground;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.navigationBackground,
+  Widget build(BuildContext context) => WallpaperScaffold(
+    preview: previewBackground,
     appBar: appBar,
     floatingActionButton: floatingActionButton,
     bottomNavigationBar: bottomNavigationBar,
