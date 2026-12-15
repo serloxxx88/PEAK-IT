@@ -119,6 +119,43 @@ Future<void> _fill(WidgetTester t, {bool create = true}) async {
 }
 
 void main() {
+  for (final create in [true, false]) {
+    final submit = create ? 'Создать аккаунт' : 'Войти';
+    testWidgets('$submit opens sunrise without requesting autofill or saving', (
+      t,
+    ) async {
+      final auth = await _start(t);
+      t.testTextInput.log.clear();
+      await _fill(t, create: create);
+      await t.tap(find.text(submit));
+      await t.pump();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(auth.commits, 1);
+      expect(auth.haptics, [true]);
+      expect(_progress(t), closeTo(500 / 2600, .001));
+      store.pulse?.cancel();
+
+      final log = t.testTextInput.log;
+      final finishes = log
+          .where((call) => call.method == 'TextInput.finishAutofillContext')
+          .map((call) => call.arguments);
+      expect(finishes, isNotEmpty);
+      expect(finishes, everyElement(isFalse));
+      expect(
+        log.any((call) => call.method == 'TextInput.requestAutofill'),
+        isFalse,
+      );
+      final clients = log.where((call) => call.method == 'TextInput.setClient');
+      expect(clients.length, greaterThanOrEqualTo(create ? 3 : 2));
+      for (final client in clients) {
+        final config = client.arguments[1] as Map;
+        expect(config['autofill'], isNull);
+        expect(config['fields'], isNull);
+      }
+    });
+  }
+
   test('Sunrise impacts get wider, stronger and farther apart', () {
     final pulses = sunrisePulses(0);
     expect(pulses.map((p) => p['peak']), [572, 832, 1144, 1508, 1898, 2444]);

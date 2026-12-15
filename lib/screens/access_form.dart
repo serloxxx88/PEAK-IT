@@ -120,7 +120,8 @@ class _AccessFormState extends State<_AccessForm> {
       );
       if (!mounted || !_current) return;
       if (!entered) throw const AccessFailure(AccessProblem.storage);
-      TextInput.finishAutofillContext();
+      // Never offer to save local credentials over the sunrise.
+      TextInput.finishAutofillContext(shouldSave: false);
       _root(
         context,
         AccessScreen(login: result.profile.login!, created: _create),
@@ -176,12 +177,8 @@ class _AccessFormState extends State<_AccessForm> {
       keyboardType: password
           ? TextInputType.visiblePassword
           : TextInputType.text,
-      autofillHints: [
-        if (!password)
-          _create ? AutofillHints.newUsername : AutofillHints.username
-        else
-          _create ? AutofillHints.newPassword : AutofillHints.password,
-      ],
+      // An empty hint list would still allow Android to infer the field type.
+      autofillHints: null,
       style: const TextStyle(
         fontSize: 16,
         color: Colors.white,
