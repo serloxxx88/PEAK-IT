@@ -140,7 +140,8 @@ class MainActivity : FlutterActivity() {
                 "sunriseHaptics" -> {
                     // Hardware errors must never interrupt a successful sign-in.
                     runCatching {
-                        if (call.arguments == true && hasWindowFocus()) sunrise.play()
+                        val pulses = call.arguments<List<Map<String, Int>>>()
+                        if (!pulses.isNullOrEmpty() && hasWindowFocus()) sunrise.play(pulses)
                         else sunrise.stop()
                     }.onFailure { android.util.Log.w("SunriseHaptics", "Effect unavailable", it) }
                     result.success(null)

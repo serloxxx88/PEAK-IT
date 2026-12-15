@@ -1,6 +1,7 @@
 package com.example.peakit
 
 import android.annotation.TargetApi
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.os.Build
@@ -13,7 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import kotlin.math.roundToInt
 
-/** A single non-repeating effect, cued by Flutter 900 ms into the sunrise. */
+/** One non-repeating effect. Flutter supplies times relative to the current frame. */
 internal class SunriseHaptics(private val context: Context) {
     private val motor by lazy {
         if (Build.VERSION.SDK_INT >= 31) {
@@ -24,39 +25,69 @@ internal class SunriseHaptics(private val context: Context) {
     }
     private var playingUntil = 0L
 
+    private data class Pulse(val start: Long, val peak: Long, val end: Long, val strength: Float)
+
     @Suppress("DEPRECATION")
-    fun play() {
+    fun play(schedule: List<Map<String, Int>>) {
         val vibrator = motor ?: return
         if (!vibrator.hasVibrator()) return
-        // On older versions keep the existing system opt-out.
+        val pulses = schedule.map {
+            Pulse(
+                it.getValue("start").toLong(), it.getValue("peak").toLong(),
+                it.getValue("end").toLong(), it.getValue("strength") / 100f
+            )
+        }
+        // No audio playback, ringer-mode changes or DND overrides.
+        val feedback = mediaRestricted()
         if (Build.VERSION.SDK_INT < 33 && Settings.System.getInt(
                 context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1
             ) == 0) return
 
         if (Build.VERSION.SDK_INT >= 26) {
             try {
-                vibrate(vibrator, effectFor(vibrator))
+                vibrate(vibrator, effectFor(vibrator, pulses), feedback)
             } catch (e: RuntimeException) {
                 if (e is SecurityException) throw e
-                // Some drivers report effects they cannot actually construct or play.
                 Log.w("SunriseHaptics", "Falling back to timed pulses", e)
-                vibrate(vibrator, VibrationEffect.createWaveform(pulses, -1))
+                vibrate(vibrator, VibrationEffect.createWaveform(timings(pulses), -1), feedback)
             }
         } else {
-            vibrator.vibrate(pulses, -1, mediaAudio)
+            vibrator.vibrate(timings(pulses), -1, audioAttributes(feedback))
         }
-        playingUntil = SystemClock.uptimeMillis() + curve.last().at
+        playingUntil = SystemClock.uptimeMillis() + pulses.last().end
     }
+
+    // When DND filters media, use foreground confirmation feedback for the
+    // user's sign-in or preview action. Android still enforces haptic settings.
+    private fun mediaRestricted(): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        return try {
+            when (manager.currentInterruptionFilter) {
+                NotificationManager.INTERRUPTION_FILTER_NONE -> true
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+                    Build.VERSION.SDK_INT < 30 ||
+                        (manager.consolidatedNotificationPolicy.priorityCategories and
+                            NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA) == 0
+                else -> false
+            }
+        } catch (_: SecurityException) {
+            // Some devices restrict reading the policy. No DND access is required.
+            true
+        }
+    }
+
+    private fun audioAttributes(feedback: Boolean) = AudioAttributes.Builder()
+        .setUsage(if (feedback) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION else AudioAttributes.USAGE_MEDIA)
+        .build()
 
     @TargetApi(26)
     @Suppress("DEPRECATION")
-    private fun vibrate(vibrator: Vibrator, effect: VibrationEffect) {
-        // The effect follows an animation. One UI has separate sliders for
-        // media and system touch feedback, which can be completely muted.
+    private fun vibrate(vibrator: Vibrator, effect: VibrationEffect, feedback: Boolean) {
         if (Build.VERSION.SDK_INT >= 33) {
-            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+            val usage = if (feedback) VibrationAttributes.USAGE_TOUCH else VibrationAttributes.USAGE_MEDIA
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(usage))
         } else {
-            vibrator.vibrate(effect, mediaAudio)
+            vibrator.vibrate(effect, audioAttributes(feedback))
         }
     }
 
@@ -66,80 +97,82 @@ internal class SunriseHaptics(private val context: Context) {
     }
 
     @TargetApi(26)
-    private fun effectFor(vibrator: Vibrator): VibrationEffect {
+    private fun effectFor(vibrator: Vibrator, pulses: List<Pulse>): VibrationEffect {
         if (Build.VERSION.SDK_INT >= 36 && vibrator.areEnvelopeEffectsSupported()) {
             val info = vibrator.envelopeEffectInfo
             val allowed = info.minControlPointDurationMillis..info.maxControlPointDurationMillis
-            if (curve.size - 1 <= info.maxSize && curve.zipWithNext().all { (a, b) -> b.at - a.at in allowed }) {
-                val envelope = VibrationEffect.BasicEnvelopeBuilder().setInitialSharpness(curve.first().sharpness)
-                curve.zipWithNext { a, b ->
-                    envelope.addControlPoint(b.intensity, b.sharpness, b.at - a.at)
+            val envelope = VibrationEffect.BasicEnvelopeBuilder().setInitialSharpness(.18f)
+            var cursor = 0L
+            for (p in pulses) {
+                val gap = p.start - cursor
+                if ((gap > 0 && gap !in allowed) || p.peak - p.start !in allowed || p.end - p.peak !in allowed) {
+                    break
                 }
-                return envelope.build()
+                // A lower sharpness makes the strong final strokes feel deeper.
+                val sharpness = .20f - .12f * p.strength
+                if (gap > 0) envelope.addControlPoint(0f, sharpness, gap)
+                envelope.addControlPoint(p.strength, sharpness, p.peak - p.start)
+                envelope.addControlPoint(0f, sharpness, p.end - p.peak)
+                cursor = p.end
             }
+            // Android splits long envelopes at the device's segment limit.
+            if (cursor == pulses.last().end) return envelope.build()
         }
-        if (vibrator.hasAmplitudeControl()) return waveform()
+        if (vibrator.hasAmplitudeControl()) return waveform(pulses)
 
-        // On binary motors a continuous amplitude ramp would run at full power.
+        // If a motor supports THUD, scale individual impacts and account for
+        // their actual duration so that the gaps cannot accumulate drift.
         if (Build.VERSION.SDK_INT >= 31) {
-            val rise = VibrationEffect.Composition.PRIMITIVE_SLOW_RISE
             val thud = VibrationEffect.Composition.PRIMITIVE_THUD
-            val (riseMs, thudMs) = vibrator.getPrimitiveDurations(rise, thud)
-            if (riseMs in 1..230 && thudMs in 1..300) {
-                return VibrationEffect.startComposition()
-                    .addPrimitive(rise, .65f, 230 - riseMs)
-                    .addPrimitive(rise, 1f, 378 - riseMs)
-                    .addPrimitive(thud, 1f)
-                    .addPrimitive(thud, .35f, 402 - thudMs)
-                    .compose()
+            val duration = vibrator.getPrimitiveDurations(thud).first()
+            if (duration in 1..pulses.last().end - pulses.last().peak &&
+                pulses.zipWithNext().all { (a, b) -> b.peak - a.peak >= duration }) {
+                val composition = VibrationEffect.startComposition()
+                var cursor = 0L
+                for (p in pulses) {
+                    composition.addPrimitive(thud, p.strength, (p.peak - cursor).toInt())
+                    cursor = p.peak + duration
+                }
+                return composition.compose()
             }
         }
-        return VibrationEffect.createWaveform(pulses, -1)
+        return VibrationEffect.createWaveform(timings(pulses), -1)
+    }
+
+    // Motors with only on/off control convey strength through pulse width.
+    private fun timings(pulses: List<Pulse>): LongArray {
+        var cursor = 0L
+        return LongArray(2 * pulses.size) { i ->
+            val p = pulses[i / 2]
+            val next = if (i % 2 == 0) p.start else p.end
+            val delta = next - cursor
+            cursor = next
+            delta
+        }
     }
 
     @TargetApi(26)
-    private fun waveform(): VibrationEffect {
+    private fun waveform(pulses: List<Pulse>): VibrationEffect {
         val delays = mutableListOf<Long>()
         val amplitudes = mutableListOf<Int>()
-        curve.zipWithNext { a, b ->
-            val duration = b.at - a.at
-            val count = (duration / 16).toInt().coerceAtLeast(1)
+        fun ramp(duration: Long, from: Float, to: Float) {
+            val count = (duration / 12).toInt().coerceAtLeast(1)
             for (i in 0 until count) {
-                val t = (i + .5f) / count
-                val gain = a.intensity + (b.intensity - a.intensity) * t
+                val t = if (from == 0f) (i + .5f) / count else i.toFloat() / count
                 delays.add(duration * (i + 1) / count - duration * i / count)
-                amplitudes.add((255 * gain).roundToInt())
+                amplitudes.add((255 * (from + (to - from) * t)).roundToInt())
             }
         }
-        return VibrationEffect.createWaveform(delays.toLongArray(), amplitudes.toIntArray(), -1)
-    }
-
-    private data class Point(val at: Long, val intensity: Float, val sharpness: Float)
-
-    private companion object {
-        val mediaAudio by lazy {
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        var cursor = 0L
+        for (p in pulses) {
+            if (p.start > cursor) {
+                delays.add(p.start - cursor)
+                amplitudes.add(0)
+            }
+            ramp(p.peak - p.start, 0f, p.strength)
+            ramp(p.end - p.peak, p.strength, 0f)
+            cursor = p.end
         }
-
-        // Relative time, intensity and sharpness. Broad, low-frequency swells
-        // at the summit (1130 ms), solar disk (1508 ms) and reflection (1910 ms).
-        val curve = listOf(
-            Point(0, 0f, .07f),
-            Point(95, .18f, .08f),
-            Point(230, .60f, .14f),
-            Point(275, .47f, .10f),
-            Point(350, 0f, .05f),
-            Point(390, 0f, .05f),
-            Point(480, .27f, .08f),
-            Point(565, .79f, .13f),
-            Point(608, 1f, .17f),
-            Point(670, .86f, .13f),
-            Point(765, .31f, .07f),
-            Point(855, 0f, .04f),
-            Point(920, 0f, .04f),
-            Point(1010, .35f, .06f),
-            Point(1140, 0f, .02f),
-        )
-        val pulses = longArrayOf(165, 105, 255, 170)
+        return VibrationEffect.createWaveform(delays.toLongArray(), amplitudes.toIntArray(), -1)
     }
 }

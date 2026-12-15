@@ -58,9 +58,11 @@ Future<void> switchProfile(BuildContext context) async {
 }
 
 /// The settings switch previews the same effect as the successful sign-in.
-Future<void> sunriseHaptics(bool play) async {
+Future<void> sunriseHaptics(bool play, {int elapsedMs = sunriseCueMs}) async {
+  final pulses = play ? sunrisePulses(elapsedMs) : null;
+  if (pulses != null && pulses.isEmpty) return;
   try {
-    await local.invokeMethod<void>('sunriseHaptics', play);
+    await local.invokeMethod<void>('sunriseHaptics', pulses);
   } on MissingPluginException {
     // Platforms without the Android effect still play the visual sequence.
   } on PlatformException {
@@ -126,19 +128,19 @@ class _AccessScreenState extends State<AccessScreen>
   // Follow the animation clock, including the first frame after navigation.
   // Android runs the entire intensity curve without per-frame platform calls.
   void _cueHaptics() {
-    final elapsed = _dawn.lastElapsedDuration?.inMilliseconds ?? 0;
-    if (elapsed < 900) return;
+    final elapsed = (_dawn.value * sunriseDuration.inMilliseconds).round();
+    if (elapsed < sunriseCueMs) return;
     final state = WidgetsBinding.instance.lifecycleState;
-    if (state == AppLifecycleState.inactive && elapsed <= 1150) return;
+    if (state == AppLifecycleState.inactive && !_dawn.isCompleted) return;
     _dawn.removeListener(_cueHaptics);
-    if (elapsed > 1150 ||
+    if (_dawn.isCompleted ||
         !diary.vibrate ||
         state != AppLifecycleState.resumed ||
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
     _hapticsStarted = true;
-    unawaited(sunriseHaptics(true));
+    unawaited(sunriseHaptics(true, elapsedMs: elapsed));
   }
 
   void _silence() {

@@ -15,6 +15,7 @@ class _Accounts implements AccountRepository {
   Completer<void>? wait;
   int attempts = 0, commits = 0;
   final haptics = <bool>[];
+  List<dynamic>? pulses;
   bool vibrate = true;
 
   PendingProfile _pending(Profile profile) => PendingProfile(profile, () async {
@@ -65,7 +66,8 @@ Future<_Accounts> _start(
   final messenger = t.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(local, (call) async {
     if (call.method == 'sunriseHaptics') {
-      accounts.haptics.add(call.arguments as bool);
+      accounts.pulses = call.arguments as List<dynamic>?;
+      accounts.haptics.add(accounts.pulses != null);
       return null;
     }
     expect(call.method, 'open');
@@ -117,6 +119,29 @@ Future<void> _fill(WidgetTester t, {bool create = true}) async {
 }
 
 void main() {
+  test('Sunrise impacts get wider, stronger and farther apart', () {
+    final pulses = sunrisePulses(0);
+    expect(pulses.map((p) => p['peak']), [572, 832, 1144, 1508, 1898, 2444]);
+    var gap = 0, width = 0, strength = 0, end = 0;
+    for (final (i, p) in pulses.indexed) {
+      expect(p['start'], greaterThan(end));
+      expect(p['peak'], inInclusiveRange(p['start']! + 1, p['end']! - 1));
+      expect(p['strength'], greaterThan(strength));
+      expect(p['end']! - p['start']!, greaterThan(width));
+      if (i > 0) {
+        final interval = p['peak']! - pulses[i - 1]['peak']!;
+        expect(interval, greaterThan(gap));
+        gap = interval;
+      }
+      width = p['end']! - p['start']!;
+      end = p['end']!;
+      strength = p['strength']!;
+    }
+    expect(end, sunriseDuration.inMilliseconds);
+    expect(strength, 100);
+    expect(sunrisePulses(2450), isEmpty);
+  });
+
   test('Login is ASCII and new passwords count graphemes without trimming', () {
     for (final login in ['ab', 'a' * 25, 'кириллица', 'test.me', 'A B']) {
       expect(loginError(login), isNotNull);
@@ -197,11 +222,12 @@ void main() {
     expect(find.text('Аккаунт создан'), findsOneWidget);
     expect(find.text('Climber'), findsWidgets);
     expect(diary.name, isEmpty);
-    await t.pump(const Duration(milliseconds: 899));
+    await t.pump(const Duration(milliseconds: 499));
     expect(auth.haptics, isEmpty);
     await t.pump(const Duration(milliseconds: 1));
     expect(auth.haptics, [true]);
-    await t.pump(const Duration(milliseconds: 231));
+    expect(auth.pulses, sunrisePulses(500));
+    await t.pump(const Duration(milliseconds: 631));
     expect(_progress(t), closeTo(.435, .002));
     expect(find.text('Открыть дневник').hitTestable(), findsNothing);
     t.view.physicalSize = const Size(400, 870);
@@ -240,6 +266,9 @@ void main() {
     expect(find.text('С возвращением!'), findsOneWidget);
     await t.pump(const Duration(milliseconds: 900));
     expect(auth.haptics, [true]);
+    expect(auth.pulses, sunrisePulses(900));
+    expect(auth.pulses!.first['peak'], 1144 - 900);
+    expect(auth.pulses!.last['end'], 2600 - 900);
     await t.pump(sunriseDuration - const Duration(milliseconds: 900));
     expect(_progress(t), 1);
     await t.pump(const Duration(milliseconds: 539));
@@ -272,11 +301,14 @@ void main() {
     await t.tap(find.text('Создать аккаунт'));
     await t.pump();
     await t.pump();
-    await t.pump(const Duration(milliseconds: 800));
+    await t.pump(const Duration(milliseconds: 400));
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await t.pump(const Duration(milliseconds: 120));
+    await t.pump(const Duration(milliseconds: 900));
     expect(auth.haptics, isEmpty);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump(const Duration(milliseconds: 25));
+    expect(auth.pulses, sunrisePulses(1325));
+    expect(auth.pulses!.length, 3);
     await t.pumpAndSettle();
     expect(auth.haptics, [true]);
     store.pulse?.cancel();
@@ -290,7 +322,7 @@ void main() {
     await t.tap(find.text('Создать аккаунт'));
     await t.pump();
     await t.pump();
-    await t.pump(const Duration(milliseconds: 650));
+    await t.pump(const Duration(milliseconds: 450));
     for (final state in [
       AppLifecycleState.inactive,
       AppLifecycleState.hidden,

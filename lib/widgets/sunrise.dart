@@ -5,6 +5,37 @@ import 'package:flutter/material.dart';
 const nightColor = Color(0xFF08090C);
 const sunriseDuration = Duration(milliseconds: 2600);
 
+// Shared positions on the painter's linear clock, including the reflection's
+// midpoint. Only the motor's attack and decay are measured in milliseconds.
+const _haloStart = .22, _glintPeak = .44, _sunHigh = .58, _liftEnd = .94;
+const _waterStart = .47, _waterEnd = .99;
+const _beats = [
+  (at: _haloStart, attack: 20, decay: 40, strength: 20),
+  (at: .32, attack: 24, decay: 52, strength: 29),
+  (at: _glintPeak, attack: 30, decay: 66, strength: 44),
+  (at: _sunHigh, attack: 36, decay: 85, strength: 63),
+  (at: (_waterStart + _waterEnd) / 2, attack: 44, decay: 112, strength: 84),
+  (at: _liftEnd, attack: 56, decay: 156, strength: 100),
+];
+
+// Schedule the first attack a few frames ahead. A late frame or a temporary
+// focus loss must never shift the remaining beats past their visual cues.
+const sunriseCueMs = 500;
+List<Map<String, int>> sunrisePulses(int elapsedMs) {
+  final pulses = <Map<String, int>>[];
+  for (final beat in _beats) {
+    final peak = (beat.at * sunriseDuration.inMilliseconds).round() - elapsedMs;
+    if (peak < beat.attack) continue;
+    pulses.add({
+      'start': peak - beat.attack,
+      'peak': peak,
+      'end': peak + beat.decay,
+      'strength': beat.strength,
+    });
+  }
+  return pulses;
+}
+
 double _round(double x) => (x * 100).round() / 100;
 double _ramp(double a, double b, double x) {
   final u = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -141,9 +172,11 @@ class SunrisePainter extends CustomPainter {
     canvas.clipRect(_frame);
     final t = time.value.clamp(0.0, 1.0);
     double ramp(double a, double b) => _ramp(a, b, t);
-    final lift = ramp(.015, .94), warm = ramp(0, .84), high = ramp(.12, .58);
+    final lift = ramp(.015, _liftEnd),
+        warm = ramp(0, .84),
+        high = ramp(.12, _sunHigh);
     final sky = ramp(0, .66), lit = ramp(.21, .89), day = ramp(.02, .98);
-    final glint = ramp(.16, .44) * (1 - ramp(.46, .79));
+    final glint = ramp(.16, _glintPeak) * (1 - ramp(.46, .79));
     final sun = Offset(208, _round(274 - 114 * lift));
     final light = _round(102 + 186 * ramp(.115, .96));
     final ink = Paint();
@@ -187,7 +220,7 @@ class SunrisePainter extends CustomPainter {
       ..strokeWidth = .65
       ..color = const Color(
         0xFFFFA869,
-      ).withValues(alpha: _round(.25 * ramp(.22, .72)));
+      ).withValues(alpha: _round(.25 * ramp(_haloStart, .72)));
     for (final radius in const [109.0, 141.0, 174.0]) {
       canvas.drawCircle(sun, radius, halo);
     }
@@ -269,11 +302,9 @@ class SunrisePainter extends CustomPainter {
       canvas.drawPath(
         waves,
         ink
-          ..color = _mix(
-            0x374766,
-            0xFF8638,
-            lit,
-          ).withValues(alpha: _round(.13 + (.48 - i * .16) * ramp(.47, .99))),
+          ..color = _mix(0x374766, 0xFF8638, lit).withValues(
+            alpha: _round(.13 + (.48 - i * .16) * ramp(_waterStart, _waterEnd)),
+          ),
       );
     }
     canvas.drawRect(

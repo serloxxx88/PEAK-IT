@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/accounts.dart';
 import 'package:peakit/screens/profile_screen.dart';
 import 'package:peakit/ui.dart';
+import 'package:peakit/widgets/sunrise.dart';
 
 void main() {
   setUp(() {
@@ -77,11 +78,11 @@ void main() {
     t,
   ) async {
     store.profile = const Profile('session', 'Peak');
-    final calls = <bool>[];
+    final calls = <Object?>[];
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(local, (call) async {
       expect(call.method, 'sunriseHaptics');
-      calls.add(call.arguments as bool);
+      calls.add(call.arguments);
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(local, null));
@@ -93,10 +94,10 @@ void main() {
     await t.tap(toggle);
     await t.pumpAndSettle();
     expect(diary.vibrate, isFalse);
-    expect(calls, [false]);
+    expect(calls, [null]);
     await t.tap(toggle);
     await t.pumpAndSettle();
     expect(diary.vibrate, isTrue);
-    expect(calls, [false, true]);
+    expect(calls, [null, sunrisePulses(sunriseCueMs)]);
   });
 }
