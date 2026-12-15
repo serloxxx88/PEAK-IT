@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.util.Log
 import kotlin.math.roundToInt
 
 /** A single non-repeating effect, cued by Flutter 900 ms into the sunrise. */
@@ -27,26 +28,36 @@ internal class SunriseHaptics(private val context: Context) {
     fun play() {
         val vibrator = motor ?: return
         if (!vibrator.hasVibrator()) return
-        // Android 13+ applies the user's touch intensity via USAGE_TOUCH.
+        // On older versions keep the existing system opt-out.
         if (Build.VERSION.SDK_INT < 33 && Settings.System.getInt(
                 context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1
             ) == 0) return
 
-        val feedback = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
         if (Build.VERSION.SDK_INT >= 26) {
-            val effect = effectFor(vibrator)
-            if (Build.VERSION.SDK_INT >= 33) {
-                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-            } else {
-                vibrator.vibrate(effect, feedback)
+            try {
+                vibrate(vibrator, effectFor(vibrator))
+            } catch (e: RuntimeException) {
+                if (e is SecurityException) throw e
+                // Some drivers report effects they cannot actually construct or play.
+                Log.w("SunriseHaptics", "Falling back to timed pulses", e)
+                vibrate(vibrator, VibrationEffect.createWaveform(pulses, -1))
             }
         } else {
-            vibrator.vibrate(pulses, -1, feedback)
+            vibrator.vibrate(pulses, -1, mediaAudio)
         }
         playingUntil = SystemClock.uptimeMillis() + curve.last().at
+    }
+
+    @TargetApi(26)
+    @Suppress("DEPRECATION")
+    private fun vibrate(vibrator: Vibrator, effect: VibrationEffect) {
+        // The effect follows an animation. One UI has separate sliders for
+        // media and system touch feedback, which can be completely muted.
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+        } else {
+            vibrator.vibrate(effect, mediaAudio)
+        }
     }
 
     fun stop() {
@@ -106,6 +117,10 @@ internal class SunriseHaptics(private val context: Context) {
     private data class Point(val at: Long, val intensity: Float, val sharpness: Float)
 
     private companion object {
+        val mediaAudio by lazy {
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        }
+
         // Relative time, intensity and sharpness. Broad, low-frequency swells
         // at the summit (1130 ms), solar disk (1508 ms) and reflection (1910 ms).
         val curve = listOf(

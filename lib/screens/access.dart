@@ -57,6 +57,17 @@ Future<void> switchProfile(BuildContext context) async {
   }
 }
 
+/// The settings switch previews the same effect as the successful sign-in.
+Future<void> sunriseHaptics(bool play) async {
+  try {
+    await local.invokeMethod<void>('sunriseHaptics', play);
+  } on MissingPluginException {
+    // Platforms without the Android effect still play the visual sequence.
+  } on PlatformException {
+    // A hardware failure must not interrupt sign-in.
+  }
+}
+
 /// R01 / R07 / R23 share the same landscape, logo and baseline.
 class AccessScreen extends StatefulWidget {
   const AccessScreen({super.key, this.login, this.created = false});
@@ -92,7 +103,13 @@ class _AccessScreenState extends State<AccessScreen>
       }
     } else {
       if (diary.vibrate) {
-        _lifecycle = AppLifecycleListener(onInactive: _silence);
+        _lifecycle = AppLifecycleListener(
+          // A password manager can briefly take focus without hiding the app.
+          onInactive: () {
+            if (_hapticsStarted) _silence();
+          },
+          onHide: _silence,
+        );
         _dawn.addListener(_cueHaptics);
       }
       if (!widget.created) {
@@ -111,30 +128,22 @@ class _AccessScreenState extends State<AccessScreen>
   void _cueHaptics() {
     final elapsed = _dawn.lastElapsedDuration?.inMilliseconds ?? 0;
     if (elapsed < 900) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == AppLifecycleState.inactive && elapsed <= 1150) return;
     _dawn.removeListener(_cueHaptics);
     if (elapsed > 1150 ||
         !diary.vibrate ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        state != AppLifecycleState.resumed ||
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
     _hapticsStarted = true;
-    unawaited(_haptics(true));
-  }
-
-  Future<void> _haptics(bool play) async {
-    try {
-      await local.invokeMethod<void>('sunriseHaptics', play);
-    } on MissingPluginException {
-      // Platforms without the Android effect still play the visual sequence.
-    } on PlatformException {
-      // Haptics are optional, even if the device reports a hardware failure.
-    }
+    unawaited(sunriseHaptics(true));
   }
 
   void _silence() {
     _dawn.removeListener(_cueHaptics);
-    if (_hapticsStarted && !_dawn.isCompleted) unawaited(_haptics(false));
+    if (_hapticsStarted && !_dawn.isCompleted) unawaited(sunriseHaptics(false));
     _hapticsStarted = false;
   }
 

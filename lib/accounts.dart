@@ -32,8 +32,11 @@ String? loginError(String login) {
   return null;
 }
 
-String? passwordError(String password) => password.characters.length < 15
-    ? 'Слишком короткий пароль. Нужно от 15 символов.'
+const minimumPasswordLength = 8;
+
+String? passwordError(String password) =>
+    password.characters.length < minimumPasswordLength
+    ? 'Слишком короткий пароль. Нужно от $minimumPasswordLength символов.'
     : null;
 
 /// Authentication can finish after Back. Do not persist a session until

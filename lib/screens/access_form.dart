@@ -249,7 +249,7 @@ class _AccessFormState extends State<_AccessForm> {
         error ??
         switch (i) {
           0 => '3–24 символа, латиница, цифры и _',
-          1 => 'Не менее 15 символов',
+          1 => 'Не менее $minimumPasswordLength символов',
           _ => matches ? 'Пароли совпадают' : '',
         };
     final suggested = i == 0 ? _failure?.suggestion : null;

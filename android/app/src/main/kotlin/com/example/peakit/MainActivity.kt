@@ -142,7 +142,7 @@ class MainActivity : FlutterActivity() {
                     runCatching {
                         if (call.arguments == true && hasWindowFocus()) sunrise.play()
                         else sunrise.stop()
-                    }
+                    }.onFailure { android.util.Log.w("SunriseHaptics", "Effect unavailable", it) }
                     result.success(null)
                 }
                 "tone" -> {

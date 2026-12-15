@@ -86,7 +86,12 @@ void main() {
         throwsA(isA<PlatformException>()),
       );
 
-      final bob = await accounts.authenticate(b, password, create: true);
+      const shortPassword = 'Summit42';
+      await expectLater(
+        accounts.authenticate(b, 'Summit4', create: true),
+        throwsFormatException,
+      );
+      final bob = await accounts.authenticate(b, shortPassword, create: true);
       await enter(bob);
       expect(db.data.draft, isNull);
       expect(db.data.background, AppBackground.black);
@@ -121,7 +126,7 @@ void main() {
         workout.id,
       );
       await leave();
-      await enter(await accounts.authenticate(b, password, create: false));
+      await enter(await accounts.authenticate(b, shortPassword, create: false));
       expect(db.data.name, 'Борис');
       await leave();
       await enter(accounts.guest());

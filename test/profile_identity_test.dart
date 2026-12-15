@@ -72,4 +72,31 @@ void main() {
     expect(find.text('Ирина'), findsOneWidget);
     expect(store.profile!.login, isNull);
   });
+
+  testWidgets('Turning vibration back on previews the sunrise for an account', (
+    t,
+  ) async {
+    store.profile = const Profile('session', 'Peak');
+    final calls = <bool>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(local, (call) async {
+      expect(call.method, 'sunriseHaptics');
+      calls.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(local, null));
+    await t.pumpWidget(const MaterialApp(home: Settings()));
+    final toggle = find.text('Вибрация');
+    await t.ensureVisible(toggle);
+    await t.pumpAndSettle();
+    expect(calls, isEmpty);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(diary.vibrate, isFalse);
+    expect(calls, [false]);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(diary.vibrate, isTrue);
+    expect(calls, [false, true]);
+  });
 }

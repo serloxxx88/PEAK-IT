@@ -123,8 +123,30 @@ void main() {
     }
     expect(loginError('Ab_0'), isNull);
     expect(loginError('a' * 24), isNull);
-    expect(passwordError('👨‍👧' * 14), isNotNull);
-    expect(passwordError(' 👨‍👧${'b' * 13}'), isNull);
+    expect(passwordError('👨‍👧' * 7), isNotNull);
+    expect(passwordError(' 👨‍👧${'b' * 6}'), isNull);
+    expect(passwordError(_pass), isNull);
+  });
+
+  testWidgets('Signup rejects seven characters and accepts eight', (t) async {
+    final auth = await _start(t, width: 360, height: 780);
+    await _tap(t, 'Создать аккаунт');
+    expect(find.text('Не менее 8 символов'), findsOneWidget);
+    await t.enterText(_field(0), 'Climber');
+    await t.enterText(_field(1), 'North42');
+    await t.enterText(_field(2), 'North42');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(find.textContaining('от 8 символов'), findsOneWidget);
+    expect(auth.attempts, 0);
+    await t.enterText(_field(1), 'North421');
+    await t.enterText(_field(2), 'North421');
+    await t.pump();
+    expect(find.text('Пароли совпадают'), findsOneWidget);
+    await _tap(t, 'Создать аккаунт');
+    expect(auth.commits, 1);
+    expect(find.text('Аккаунт создан'), findsOneWidget);
+    store.pulse?.cancel();
   });
 
   testWidgets(
@@ -238,6 +260,48 @@ void main() {
     await _fill(t);
     await _tap(t, 'Создать аккаунт');
     expect(_progress(t), 1);
+    expect(auth.haptics, isEmpty);
+    store.pulse?.cancel();
+  });
+
+  testWidgets('Brief focus loss across the cue does not mute the sunrise', (
+    t,
+  ) async {
+    final auth = await _start(t);
+    await _fill(t);
+    await t.tap(find.text('Создать аккаунт'));
+    await t.pump();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 800));
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump(const Duration(milliseconds: 120));
+    expect(auth.haptics, isEmpty);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(auth.haptics, [true]);
+    store.pulse?.cancel();
+  });
+
+  testWidgets('Backgrounding before sunrise cancels the pending cue', (
+    t,
+  ) async {
+    final auth = await _start(t);
+    await _fill(t);
+    await t.tap(find.text('Создать аккаунт'));
+    await t.pump();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 650));
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
     expect(auth.haptics, isEmpty);
     store.pulse?.cancel();
   });

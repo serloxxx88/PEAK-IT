@@ -464,7 +464,16 @@ class Settings extends StatelessWidget {
               ? null
               : const Text('При входе и в конце отдыха'),
           value: diary.vibrate,
-          onChanged: (v) => store.change((j) => j.vibrate = v),
+          onChanged: (v) async {
+            final profile = store.profile;
+            if (await store.change((j) => j.vibrate = v) &&
+                profile?.login != null &&
+                profile == store.profile &&
+                context.mounted &&
+                ModalRoute.of(context)?.isCurrent == true) {
+              await sunriseHaptics(v);
+            }
+          },
         ),
       ]),
       gap(10),
