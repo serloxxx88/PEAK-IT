@@ -77,6 +77,11 @@ class Impact {
   final bool click;
   final double button, logo;
   final ui.Offset direction;
+
+  // Keep the original motion and lighting. Only the motor reaches full
+  // strength at confirmation, stays there through the crest and clicks at 100%.
+  int get motorStrength => strength == 0 ? 0 : math.min(100, strength + 20);
+  int get motorEnd => motorStrength == 100 ? math.max(end, peak + 30) : end;
 }
 
 typedef Shake = ({ui.Offset button, ui.Offset logo, double strength});
@@ -135,8 +140,8 @@ class StartMotion {
             {
               'start': math.max(0, e.start - from),
               'peak': e.peak - from,
-              'end': e.end - from,
-              'strength': e.strength,
+              'end': e.motorEnd - from,
+              'strength': e.motorStrength,
               'click': e.click,
             },
       ],

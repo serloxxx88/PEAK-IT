@@ -25,7 +25,11 @@ internal class SunriseHaptics(private val context: Context) {
     }
     private var playingUntil = 0L
 
-    private data class Pulse(val start: Long, val peak: Long, val end: Long, val strength: Float)
+    private data class Pulse(val start: Long, val peak: Long, val end: Long, val strength: Float) {
+        // Give the last impact time to develop without moving any visual cue.
+        val sustain = if (strength == 1f) (end - peak) / 3 else 0L
+        val release = end - peak - sustain
+    }
 
     @Suppress("DEPRECATION")
     fun play(schedule: List<Map<String, Int>>) {
@@ -105,14 +109,16 @@ internal class SunriseHaptics(private val context: Context) {
             var cursor = 0L
             for (p in pulses) {
                 val gap = p.start - cursor
-                if ((gap > 0 && gap !in allowed) || p.peak - p.start !in allowed || p.end - p.peak !in allowed) {
+                if ((gap > 0 && gap !in allowed) || p.peak - p.start !in allowed ||
+                    (p.sustain > 0 && p.sustain !in allowed) || p.release !in allowed) {
                     break
                 }
                 // A lower sharpness makes the strong final strokes feel deeper.
                 val sharpness = .20f - .12f * p.strength
                 if (gap > 0) envelope.addControlPoint(0f, sharpness, gap)
                 envelope.addControlPoint(p.strength, sharpness, p.peak - p.start)
-                envelope.addControlPoint(0f, sharpness, p.end - p.peak)
+                if (p.sustain > 0) envelope.addControlPoint(p.strength, sharpness, p.sustain)
+                envelope.addControlPoint(0f, sharpness, p.release)
                 cursor = p.end
             }
             // Android splits long envelopes at the device's segment limit.
@@ -170,7 +176,11 @@ internal class SunriseHaptics(private val context: Context) {
                 amplitudes.add(0)
             }
             ramp(p.peak - p.start, 0f, p.strength)
-            ramp(p.end - p.peak, p.strength, 0f)
+            if (p.sustain > 0) {
+                delays.add(p.sustain)
+                amplitudes.add(255)
+            }
+            ramp(p.release, p.strength, 0f)
             cursor = p.end
         }
         return VibrationEffect.createWaveform(delays.toLongArray(), amplitudes.toIntArray(), -1)

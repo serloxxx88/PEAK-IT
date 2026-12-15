@@ -280,6 +280,40 @@ void main() {
     },
   );
 
+  test('Hold reaches full motor output without boosting the artwork', () async {
+    final m = (await StartArt.load()).motion;
+    final pulses = [
+      for (final (phase, offset) in [0, m.hold, m.collapse].indexed)
+        for (final e in m.section(1, phase, 0)['events'] as List)
+          (
+            peak: offset + (e['peak'] as int),
+            start: offset + (e['start'] as int),
+            end: offset + (e['end'] as int),
+            strength: e['strength'] as int,
+          ),
+    ];
+    expect(pulses.map((p) => p.peak), m.events.map((e) => e.peak));
+    expect(pulses.first.strength, 52);
+    for (final (i, p) in pulses.indexed) {
+      expect(p.strength, inInclusiveRange(1, 100));
+      if (i > 0) {
+        expect(p.start - pulses[i - 1].end, greaterThanOrEqualTo(50));
+        if (p.peak < m.collapse) {
+          expect(p.strength, greaterThanOrEqualTo(pulses[i - 1].strength));
+        }
+      }
+      if (p.peak >= m.hold && p.peak < m.collapse || p.peak == m.point) {
+        expect(p.strength, 100);
+        expect(p.end - p.peak, greaterThanOrEqualTo(30));
+      }
+    }
+    expect(pulses.where((p) => p.strength == 100).first.peak, m.hold);
+    expect(pulses.last.end, lessThan(m.end));
+    expect(m.shake(3930).strength, closeTo(.92, .001));
+    expect(m.shake(m.point.toDouble()).strength, closeTo(.80, .001));
+    expect(m.section(1, 1, 25)['events'], hasLength(6));
+  });
+
   Future<_Accounts> signup(WidgetTester t, {bool reduced = false}) async {
     final a = await _start(t, reduced: reduced);
     await _fill(t);
@@ -528,6 +562,7 @@ void main() {
 
   test('Sunrise impacts get wider, stronger and farther apart', () {
     final pulses = sunrisePulses(0);
+    expect(pulses.map((p) => p['strength']), [30, 44, 60, 78, 92, 100]);
     expect(pulses.map((p) => p['peak']), [572, 832, 1144, 1508, 1898, 2444]);
     var gap = 0, width = 0, strength = 0, end = 0;
     for (final (i, p) in pulses.indexed) {

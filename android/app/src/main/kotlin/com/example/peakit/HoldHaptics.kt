@@ -40,10 +40,11 @@ internal class HoldHaptics(private val activity: Activity) {
     private fun capabilities(motor: Vibrator): Primitives? {
         val tick = VibrationEffect.Composition.PRIMITIVE_TICK
         val click = VibrationEffect.Composition.PRIMITIVE_CLICK
-        if (!motor.arePrimitivesSupported(tick, click).all { it }) return null
+        val supported = motor.arePrimitivesSupported(tick, click)
+        if (!supported[1]) return null
         val lengths = motor.getPrimitiveDurations(tick, click)
-        if (lengths.size != 2 || lengths.any { it <= 0 }) return null
-        return Primitives(lengths[0], lengths[1])
+        if (lengths.size != 2 || lengths[1] <= 0) return null
+        return Primitives(if (supported[0]) lengths[0] else 0, lengths[1])
     }
 
     private val primitives by lazy {
@@ -77,13 +78,15 @@ internal class HoldHaptics(private val activity: Activity) {
                 it["strength"] as Int, it["click"] == true)
         }.filter { it.strength > 0 && it.peak < duration && (!it.click || part == 2) }
         if (pulses.isEmpty()) return
+        // Even a full-scale TICK can be very light. With amplitude control
+        // ask for the actual 0..255 waveform, preserving the silent gaps.
+        if (Build.VERSION.SDK_INT >= 26 && motor.hasAmplitudeControl()) {
+            val effect = runCatching { waveform(pulses, origin) }.getOrNull()
+            if (effect != null && send(motor, effect, "waveform")) return
+        }
         if (Build.VERSION.SDK_INT >= 31 && primitives != null) {
             val effect = runCatching { composition(pulses, primitives!!, origin, duration) }.getOrNull()
             if (effect != null && send(motor, effect, "composition")) return
-        }
-        if (Build.VERSION.SDK_INT >= 26 && motor.hasAmplitudeControl()) {
-            val effect = waveform(pulses, origin)
-            if (effect != null && send(motor, effect, "waveform")) return
         }
         // Sparse fallback for binary actuators. No synthetic long press.
         val event = when (part) {
@@ -113,7 +116,8 @@ internal class HoldHaptics(private val activity: Activity) {
         var cursor = now
         var count = 0
         for ((i, pulse) in pulses.withIndex()) {
-            val length = if (pulse.click) lengths.click else lengths.tick
+            val useClick = pulse.click || pulse.strength >= 80 || lengths.tick <= 0
+            val length = if (useClick) lengths.click else lengths.tick
             // Until physically calibrated, use the reference attack as the
             // nominal onset-to-peak interval. The first tick has no added wait.
             val start = when {
@@ -123,16 +127,21 @@ internal class HoldHaptics(private val activity: Activity) {
             if (pulse.peak < now && !(pulse.peak == 0 && now < pulse.end)) continue
             // Reserve real silence before the first confirmed tick too.
             if (phase == 0 && start + length + 50 > duration) continue
-            if (start + length > duration) return null
+            // On a slow motor keep the confirmed hits that fit, even if a
+            // late primitive would extend into the next phase.
+            if (start + length > duration) {
+                if (pulse.click) return null
+                continue
+            }
             val delay = start - cursor
             if (count > 0 && delay < 50) {
-                if (pulse.click || (phase == 1 && i == pulses.lastIndex)) return null
+                if (pulse.click) return null
                 continue
             }
             val next = pulses.getOrNull(i + 1)
             if (next != null && (next.click || (phase == 1 && i + 1 == pulses.lastIndex)) &&
                 start + length + 50 > next.start && count > 0) continue
-            val primitive = if (pulse.click) VibrationEffect.Composition.PRIMITIVE_CLICK
+            val primitive = if (useClick) VibrationEffect.Composition.PRIMITIVE_CLICK
                             else VibrationEffect.Composition.PRIMITIVE_TICK
             builder.addPrimitive(primitive, pulse.strength / 100f, delay)
             cursor = start + length
@@ -152,7 +161,7 @@ internal class HoldHaptics(private val activity: Activity) {
             levels.add(amplitude)
             cursor = to
         }
-        for (p in pulses) {
+        for ((i, p) in pulses.withIndex()) {
             if (p.end <= cursor || (p.peak < cursor && p.peak != 0)) continue
             val amplitude = (255 * (p.strength / 100.0).pow(.78)).roundToInt()
             step(p.start, 0)
@@ -161,10 +170,12 @@ internal class HoldHaptics(private val activity: Activity) {
             // playing just the weak tail. Later onsets stay at their offsets.
             val peak = if (p.peak == 0) cursor else p.peak
             step(peak, amplitude * 2 / 3)
-            val tail = p.end - p.peak
-            step(peak + tail / 3, amplitude)
-            step(peak + 2 * tail / 3, amplitude / 2)
-            step(peak + tail, amplitude / 5)
+            val next = pulses.getOrNull(i + 1)
+            val tail = if (next == null) p.end - p.peak
+                       else minOf(p.end - p.peak, next.start - peak - 50)
+            step(peak + 2 * tail / 3, amplitude)
+            step(peak + 5 * tail / 6, amplitude * 2 / 3)
+            step(peak + tail, amplitude / 3)
         }
         if (times.isEmpty()) return null
         return VibrationEffect.createWaveform(times.toLongArray(), levels.toIntArray(), -1)

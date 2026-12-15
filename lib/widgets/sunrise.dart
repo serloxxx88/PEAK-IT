@@ -10,11 +10,11 @@ const sunriseDuration = Duration(milliseconds: 2600);
 const _haloStart = .22, _glintPeak = .44, _sunHigh = .58, _liftEnd = .94;
 const _waterStart = .47, _waterEnd = .99;
 const _beats = [
-  (at: _haloStart, attack: 20, decay: 40, strength: 20),
-  (at: .32, attack: 24, decay: 52, strength: 29),
-  (at: _glintPeak, attack: 30, decay: 66, strength: 44),
-  (at: _sunHigh, attack: 36, decay: 85, strength: 63),
-  (at: (_waterStart + _waterEnd) / 2, attack: 44, decay: 112, strength: 84),
+  (at: _haloStart, attack: 20, decay: 40, strength: 30),
+  (at: .32, attack: 24, decay: 52, strength: 44),
+  (at: _glintPeak, attack: 30, decay: 66, strength: 60),
+  (at: _sunHigh, attack: 36, decay: 85, strength: 78),
+  (at: (_waterStart + _waterEnd) / 2, attack: 44, decay: 112, strength: 92),
   (at: _liftEnd, attack: 56, decay: 156, strength: 100),
 ];
 
