@@ -1,0 +1,318 @@
+{
+  "version": "3.1",
+  "unit": "ms",
+  "fps": 60,
+  "videoWidth": 804,
+  "videoHeight": 1748,
+  "grid": [
+    402,
+    874
+  ],
+  "segments": [
+    {
+      "name": "intro",
+      "video": "intro.mp4",
+      "from": 0,
+      "duration": 3600,
+      "frames": 216,
+      "wait": "ready_1.png",
+      "pulses": []
+    },
+    {
+      "name": "press_1",
+      "video": "press_1.mp4",
+      "from": 3600,
+      "duration": 2400,
+      "frames": 144,
+      "wait": "ready_2.png",
+      "lockout": 650,
+      "returnEnd": 1720,
+      "pulses": [
+        {
+          "kind": "lockout",
+          "at": 650,
+          "peak": 655,
+          "ms": 27,
+          "percent": 26
+        }
+      ]
+    },
+    {
+      "name": "press_2",
+      "video": "press_2.mp4",
+      "from": 6000,
+      "duration": 2500,
+      "frames": 150,
+      "wait": "ready_3.png",
+      "lockout": 700,
+      "returnEnd": 1800,
+      "pulses": [
+        {
+          "kind": "lockout",
+          "at": 700,
+          "peak": 705,
+          "ms": 29,
+          "percent": 31
+        }
+      ]
+    },
+    {
+      "name": "press_3",
+      "video": "press_3.mp4",
+      "from": 8500,
+      "duration": 2650,
+      "frames": 159,
+      "wait": "ready_4.png",
+      "lockout": 780,
+      "returnEnd": 1950,
+      "pulses": [
+        {
+          "kind": "lockout",
+          "at": 780,
+          "peak": 785,
+          "ms": 31,
+          "percent": 36
+        }
+      ]
+    },
+    {
+      "name": "press_4",
+      "video": "press_4.mp4",
+      "from": 11150,
+      "duration": 2850,
+      "frames": 171,
+      "wait": "ready_5.png",
+      "lockout": 850,
+      "returnEnd": 2130,
+      "pulses": [
+        {
+          "kind": "lockout",
+          "at": 850,
+          "peak": 855,
+          "ms": 33,
+          "percent": 41
+        }
+      ]
+    },
+    {
+      "name": "press_5",
+      "video": "press_5.mp4",
+      "from": 14000,
+      "duration": 3400,
+      "frames": 204,
+      "wait": "ready_6.png",
+      "lockout": 1060,
+      "returnEnd": 2520,
+      "pulses": [
+        {
+          "kind": "lockout",
+          "at": 1060,
+          "peak": 1065,
+          "ms": 35,
+          "percent": 46
+        }
+      ]
+    },
+    {
+      "name": "drop",
+      "video": "drop.mp4",
+      "from": 17400,
+      "duration": 9000,
+      "frames": 540,
+      "wait": "bar.png",
+      "pulses": [
+        {
+          "kind": "shake",
+          "at": 95,
+          "peak": 100,
+          "ms": 20,
+          "percent": 12
+        },
+        {
+          "kind": "shake",
+          "at": 214,
+          "peak": 219,
+          "ms": 21,
+          "percent": 13
+        },
+        {
+          "kind": "shake",
+          "at": 336,
+          "peak": 341,
+          "ms": 21,
+          "percent": 15
+        },
+        {
+          "kind": "shake",
+          "at": 459,
+          "peak": 464,
+          "ms": 22,
+          "percent": 17
+        },
+        {
+          "kind": "shake",
+          "at": 581,
+          "peak": 586,
+          "ms": 22,
+          "percent": 19
+        },
+        {
+          "kind": "shake",
+          "at": 700,
+          "peak": 705,
+          "ms": 23,
+          "percent": 21
+        },
+        {
+          "kind": "shake",
+          "at": 813,
+          "peak": 818,
+          "ms": 24,
+          "percent": 23
+        },
+        {
+          "kind": "shake",
+          "at": 921,
+          "peak": 926,
+          "ms": 24,
+          "percent": 25
+        },
+        {
+          "kind": "shake",
+          "at": 1029,
+          "peak": 1034,
+          "ms": 25,
+          "percent": 27
+        },
+        {
+          "kind": "shake",
+          "at": 1142,
+          "peak": 1147,
+          "ms": 26,
+          "percent": 29
+        },
+        {
+          "kind": "shake",
+          "at": 1261,
+          "peak": 1266,
+          "ms": 26,
+          "percent": 31
+        },
+        {
+          "kind": "shake",
+          "at": 1383,
+          "peak": 1388,
+          "ms": 27,
+          "percent": 34
+        },
+        {
+          "kind": "shake",
+          "at": 1506,
+          "peak": 1511,
+          "ms": 27,
+          "percent": 36
+        },
+        {
+          "kind": "shake",
+          "at": 1628,
+          "peak": 1633,
+          "ms": 28,
+          "percent": 38
+        },
+        {
+          "kind": "shake",
+          "at": 1747,
+          "peak": 1752,
+          "ms": 29,
+          "percent": 40
+        },
+        {
+          "kind": "shake",
+          "at": 1861,
+          "peak": 1866,
+          "ms": 29,
+          "percent": 43
+        },
+        {
+          "kind": "shake",
+          "at": 1968,
+          "peak": 1973,
+          "ms": 30,
+          "percent": 45
+        },
+        {
+          "kind": "shake",
+          "at": 2076,
+          "peak": 2081,
+          "ms": 30,
+          "percent": 48
+        },
+        {
+          "kind": "shake",
+          "at": 2178,
+          "peak": 2195,
+          "ms": 27,
+          "percent": 50
+        },
+        {
+          "kind": "impact",
+          "at": 2500,
+          "peak": 2506,
+          "ms": 54,
+          "percent": 95
+        }
+      ]
+    }
+  ],
+  "drop": {
+    "shakeStart": 60,
+    "slip": 2205,
+    "hit": 2500,
+    "turnStart": 2840,
+    "turnEnd": 6100,
+    "irisStart": 6240,
+    "barOnly": 9000
+  },
+  "finale": {
+    "fromEndOfDrop": true,
+    "bar": [
+      0,
+      358.5,
+      402,
+      67
+    ],
+    "glide": [
+      800,
+      3450
+    ],
+    "badge": [
+      3750,
+      4350
+    ],
+    "glow": [
+      4600,
+      5350
+    ],
+    "panel": [
+      5520,
+      6650
+    ],
+    "quote": [
+      6650,
+      7940
+    ],
+    "button": [
+      8000,
+      8640
+    ],
+    "startLabel": "Начать",
+    "fadeOnStart": [
+      0,
+      730
+    ],
+    "homeOnStart": [
+      290,
+      1630
+    ]
+  }
+}

@@ -9,6 +9,10 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    androidResources {
+        noCompress += listOf("mp4", "m4a")
+    }
+
     buildFeatures {
         buildConfig = true
     }

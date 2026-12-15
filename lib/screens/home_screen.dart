@@ -8,7 +8,13 @@ import '../widgets/home_rating.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onStats, this.hasDock = false});
+  const HomeScreen({
+    super.key,
+    this.onStats,
+    this.hasDock = false,
+    this.ratingKey,
+  });
+  final GlobalKey? ratingKey;
   final bool hasDock;
   final VoidCallback? onStats;
   @override
@@ -252,6 +258,7 @@ class _HomeState extends State<HomeScreen> {
                     gap(spacing),
                     RepaintBoundary(
                       child: HomeRating(
+                        key: widget.ratingKey,
                         score: store.score,
                         onOpen: () => push(context, const RatingPage()),
                         onStats:

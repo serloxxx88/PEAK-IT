@@ -55,6 +55,7 @@ class StartPainter extends CustomPainter {
     required this.login,
     required this.category,
     required this.reduced,
+    this.successOnly = false,
   }) : super(repaint: Listenable.merge([time, dawn]));
   final StartArt art;
   final StartLayout layout;
@@ -62,6 +63,7 @@ class StartPainter extends CustomPainter {
   final Animation<double> dawn;
   final String login, category;
   final bool reduced;
+  final bool successOnly;
   final _text = <String, TextPainter>{};
   final _ink = Paint()..isAntiAlias = true;
   static const _tau = 2 * math.pi;
@@ -230,6 +232,10 @@ class StartPainter extends CustomPainter {
         0xffbbbbc0,
         1 - ease(10, 175, t),
       );
+      if (successOnly) {
+        canvas.restore();
+        return;
+      }
       text(
         reduced ? 'Начать' : 'Удерживайте, чтобы начать',
         math.max(76.0, 95 * layout.unit),

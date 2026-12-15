@@ -9,7 +9,8 @@ import 'quick_search.dart';
 import 'statistics_screen.dart';
 
 class NavigationShell extends StatefulWidget {
-  const NavigationShell({super.key});
+  const NavigationShell({super.key, this.ratingKey});
+  final GlobalKey? ratingKey;
   @override
   State<NavigationShell> createState() => _NavigationShellState();
 }
@@ -17,7 +18,11 @@ class NavigationShell extends StatefulWidget {
 class _NavigationShellState extends State<NavigationShell> {
   late final _pages = [
     const StatisticsScreen(),
-    HomeScreen(hasDock: true, onStats: () => _selectPage(0)),
+    HomeScreen(
+      hasDock: true,
+      onStats: () => _selectPage(0),
+      ratingKey: widget.ratingKey,
+    ),
     const ProfileScreen(),
   ];
   final _pagesController = PageController(initialPage: 1);

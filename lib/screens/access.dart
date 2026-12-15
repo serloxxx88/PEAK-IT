@@ -87,6 +87,7 @@ class AccessScreen extends StatefulWidget {
 
 class _AccessScreenState extends State<AccessScreen>
     with SingleTickerProviderStateMixin {
+  final _ratingKey = GlobalKey();
   late final _dawn = AnimationController(
     vsync: this,
     duration: sunriseDuration,
@@ -276,7 +277,8 @@ class _AccessScreenState extends State<AccessScreen>
         art: art,
         login: widget.login!,
         category: widget.category!,
-        home: const NavigationShell(),
+        ratingKey: _ratingKey,
+        home: NavigationShell(ratingKey: _ratingKey),
       );
     }
     final padding = MediaQuery.viewPaddingOf(context);

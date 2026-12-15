@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
     private val profiles by lazy { Profiles(applicationContext) }
     private val sunrise = SunriseHaptics(this)
     private val hold = HoldHaptics(this)
+    private var bench: BenchPlayback? = null
     private var opened: Diary? = null
 
     // Called only on worker. A stale write must never follow a profile change.
@@ -109,6 +110,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        bench?.dispose()
+        bench = BenchPlayback(this, engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "peakit/local").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success("${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}")
@@ -235,15 +238,19 @@ class MainActivity : FlutterActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) hold.stop()
+        if (hasFocus) bench?.resume() else bench?.pause()
     }
 
     override fun onPause() {
+        bench?.pause()
         hold.stop()
         sunrise.stop()
         super.onPause()
     }
 
     override fun onDestroy() {
+        bench?.dispose()
+        bench = null
         hold.stop()
         worker.execute {
             opened?.close()
