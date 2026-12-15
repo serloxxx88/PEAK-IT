@@ -14,6 +14,8 @@ class _Accounts implements AccountRepository {
   AccessFailure? failure;
   Completer<void>? wait;
   int attempts = 0, commits = 0;
+  final haptics = <bool>[];
+  bool vibrate = true;
 
   PendingProfile _pending(Profile profile) => PendingProfile(profile, () async {
     commits++;
@@ -57,10 +59,15 @@ Future<_Accounts> _start(
   bool reduced = false,
 }) async {
   final accounts = _Accounts();
+  t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   store.accounts = accounts;
   store.profile = null;
   final messenger = t.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(local, (call) async {
+    if (call.method == 'sunriseHaptics') {
+      accounts.haptics.add(call.arguments as bool);
+      return null;
+    }
     expect(call.method, 'open');
     if (call.arguments == 'guest') {
       return {
@@ -68,7 +75,10 @@ Future<_Accounts> _start(
         'sessions': <String>[],
       };
     }
-    return null;
+    return {
+      'meta': jsonEncode((Journal()..vibrate = accounts.vibrate).meta()),
+      'sessions': <String>[],
+    };
   });
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = Size(width, height);
@@ -123,6 +133,7 @@ void main() {
       final auth = await _start(t);
       await _tap(t, 'Продолжить без аккаунта');
       expect(auth.active!.id, 'guest');
+      expect(auth.haptics, isEmpty);
       expect(diary.name, 'Ирина');
       expect(find.byType(NavigationShell), findsOneWidget);
       expect(_dawn, findsNothing);
@@ -164,7 +175,11 @@ void main() {
     expect(find.text('Аккаунт создан'), findsOneWidget);
     expect(find.text('Climber'), findsWidgets);
     expect(diary.name, isEmpty);
-    await t.pump(const Duration(milliseconds: 1131));
+    await t.pump(const Duration(milliseconds: 899));
+    expect(auth.haptics, isEmpty);
+    await t.pump(const Duration(milliseconds: 1));
+    expect(auth.haptics, [true]);
+    await t.pump(const Duration(milliseconds: 231));
     expect(_progress(t), closeTo(.435, .002));
     expect(find.text('Открыть дневник').hitTestable(), findsNothing);
     t.view.physicalSize = const Size(400, 870);
@@ -174,6 +189,7 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     expect(_progress(t), 1);
     await _tap(t, 'Открыть дневник');
+    expect(auth.haptics, [true]);
     expect(find.byType(NavigationShell), findsOneWidget);
     expect(find.byType(AccessScreen, skipOffstage: false), findsNothing);
     expect(find.byType(TextField, skipOffstage: false), findsNothing);
@@ -192,6 +208,7 @@ void main() {
       findsOneWidget,
     );
     expect(auth.commits, 0);
+    expect(auth.haptics, isEmpty);
     expect(t.widget<TextField>(_field(1)).controller!.text, 'old');
     auth.failure = null;
     await t.enterText(_field(1), 'fixed');
@@ -199,7 +216,9 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.text('С возвращением!'), findsOneWidget);
-    await t.pump(sunriseDuration);
+    await t.pump(const Duration(milliseconds: 900));
+    expect(auth.haptics, [true]);
+    await t.pump(sunriseDuration - const Duration(milliseconds: 900));
     expect(_progress(t), 1);
     await t.pump(const Duration(milliseconds: 539));
     expect(find.byType(NavigationShell), findsNothing);
@@ -207,8 +226,40 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(NavigationShell), findsOneWidget);
     expect(auth.commits, 1);
+    expect(auth.haptics, [true]);
     store.pulse?.cancel();
   });
+
+  testWidgets('Sunrise follows the incoming profile vibration setting', (
+    t,
+  ) async {
+    final auth = await _start(t);
+    auth.vibrate = false;
+    await _fill(t);
+    await _tap(t, 'Создать аккаунт');
+    expect(_progress(t), 1);
+    expect(auth.haptics, isEmpty);
+    store.pulse?.cancel();
+  });
+
+  testWidgets(
+    'Leaving mid-rise stops the motor and resume does not replay it',
+    (t) async {
+      final auth = await _start(t);
+      await _fill(t);
+      await t.tap(find.text('Создать аккаунт'));
+      await t.pump();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 1000));
+      expect(auth.haptics, [true]);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(auth.haptics, [true, false]);
+      store.pulse?.cancel();
+    },
+  );
 
   testWidgets(
     'R08–R13 independent eyes, validation after blur, occupied login and retry',
@@ -298,10 +349,11 @@ void main() {
   testWidgets('Reduced motion immediately shows the end and skips login wait', (
     t,
   ) async {
-    await _start(t, reduced: true);
+    final auth = await _start(t, reduced: true);
     await _fill(t, create: false);
     await t.tap(find.text('Войти'));
     await t.pumpAndSettle();
+    expect(auth.haptics, isEmpty);
     expect(find.byType(NavigationShell), findsOneWidget);
     store.pulse?.cancel();
   });

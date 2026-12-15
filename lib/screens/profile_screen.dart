@@ -76,9 +76,11 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final score = store.score;
+      final login = store.profile?.login;
       final stacked =
           peak != null &&
           (constraints.maxWidth < 320 ||
+              (login?.length ?? 0) > 11 ||
               MediaQuery.textScalerOf(context).scale(14) > 16);
       final identity = Padding(
         padding: const EdgeInsets.symmetric(vertical: 22),
@@ -98,9 +100,11 @@ class _ProfileCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    diary.name.isEmpty ? 'Мой профиль' : diary.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                    login ?? (diary.name.isEmpty ? 'Мой профиль' : diary.name),
+                    maxLines: login == null ? 2 : null,
+                    overflow: login == null
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.visible,
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 18,
@@ -108,7 +112,11 @@ class _ProfileCard extends StatelessWidget {
                   ),
                   gap(4),
                   label(
-                    score == null ? 'Изменить профиль' : '${score.r} ELO',
+                    score != null
+                        ? '${score.r} ELO'
+                        : login == null
+                        ? 'Изменить профиль'
+                        : 'Изменить аватар',
                     size: 13,
                   ),
                 ],
@@ -209,13 +217,24 @@ Widget _rowGroup(List<Widget> rows, {double indent = 18}) => GlassPanel(
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
   void edit(BuildContext context) {
-    final name = TextEditingController(text: diary.name);
+    final login = store.profile?.login;
+    var name = diary.name;
     var index = diary.avatar;
     sheet<void>(
       context,
       'Мой профиль',
       (c, update) => [
-        field(name, 'Имя'),
+        if (login == null)
+          TextFormField(
+            initialValue: name,
+            decoration: const InputDecoration(labelText: 'Имя'),
+            onChanged: (value) => name = value,
+          )
+        else ...[
+          label('Ник и логин', size: 13),
+          gap(4),
+          title(login),
+        ],
         gap(18),
         Wrap(
           alignment: WrapAlignment.center,
@@ -244,7 +263,7 @@ class ProfileScreen extends StatelessWidget {
         gap(20),
         action('Сохранить', () async {
           if (await store.change((j) {
-                j.name = name.text.trim();
+                if (login == null) j.name = name.trim();
                 j.avatar = index;
               }) &&
               c.mounted) {
@@ -441,6 +460,9 @@ class Settings extends StatelessWidget {
         ),
         SwitchListTile(
           title: const Text('Вибрация'),
+          subtitle: store.profile?.login == null
+              ? null
+              : const Text('При входе и в конце отдыха'),
           value: diary.vibrate,
           onChanged: (v) => store.change((j) => j.vibrate = v),
         ),

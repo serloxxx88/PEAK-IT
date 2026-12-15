@@ -79,6 +79,7 @@ private class Diary(context: Context, val owner: String) :
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val profiles by lazy { Profiles(applicationContext) }
+    private val sunrise = SunriseHaptics(this)
     private var opened: Diary? = null
 
     // Called only on worker. A stale write must never follow a profile change.
@@ -135,6 +136,14 @@ class MainActivity : FlutterActivity() {
                         call.argument<List<String>>("removed")!!, call.argument<Boolean>("replace")!!,
                         call.argument<Boolean>("reset")!!)
                     true
+                }
+                "sunriseHaptics" -> {
+                    // Hardware errors must never interrupt a successful sign-in.
+                    runCatching {
+                        if (call.arguments == true && hasWindowFocus()) sunrise.play()
+                        else sunrise.stop()
+                    }
+                    result.success(null)
                 }
                 "tone" -> {
                     runCatching {
@@ -199,6 +208,11 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        sunrise.stop()
+        super.onPause()
     }
 
     override fun onDestroy() {

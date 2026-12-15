@@ -75,6 +75,8 @@ class _AccessScreenState extends State<AccessScreen>
   );
   late final _reveal = _dawn.drive(CurveTween(curve: const Interval(.8, 1)));
   Timer? _timer;
+  AppLifecycleListener? _lifecycle;
+  bool _hapticsStarted = false;
   bool _started = false, _leaving = false, _busy = false;
   bool get _success => widget.login != null;
 
@@ -89,6 +91,10 @@ class _AccessScreenState extends State<AccessScreen>
         WidgetsBinding.instance.addPostFrameCallback((_) => _open());
       }
     } else {
+      if (diary.vibrate) {
+        _lifecycle = AppLifecycleListener(onInactive: _silence);
+        _dawn.addListener(_cueHaptics);
+      }
       if (!widget.created) {
         _dawn.addListener(() {
           if (_dawn.value == 1) {
@@ -100,9 +106,43 @@ class _AccessScreenState extends State<AccessScreen>
     }
   }
 
+  // Follow the animation clock, including the first frame after navigation.
+  // Android runs the entire intensity curve without per-frame platform calls.
+  void _cueHaptics() {
+    final elapsed = _dawn.lastElapsedDuration?.inMilliseconds ?? 0;
+    if (elapsed < 900) return;
+    _dawn.removeListener(_cueHaptics);
+    if (elapsed > 1150 ||
+        !diary.vibrate ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _hapticsStarted = true;
+    unawaited(_haptics(true));
+  }
+
+  Future<void> _haptics(bool play) async {
+    try {
+      await local.invokeMethod<void>('sunriseHaptics', play);
+    } on MissingPluginException {
+      // Platforms without the Android effect still play the visual sequence.
+    } on PlatformException {
+      // Haptics are optional, even if the device reports a hardware failure.
+    }
+  }
+
+  void _silence() {
+    _dawn.removeListener(_cueHaptics);
+    if (_hapticsStarted && !_dawn.isCompleted) unawaited(_haptics(false));
+    _hapticsStarted = false;
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    _silence();
+    _lifecycle?.dispose();
     _dawn.dispose();
     super.dispose();
   }
@@ -112,6 +152,7 @@ class _AccessScreenState extends State<AccessScreen>
       return;
     }
     _leaving = true;
+    _silence();
     _root(
       context,
       const NavigationShell(),
@@ -220,10 +261,7 @@ class _AccessScreenState extends State<AccessScreen>
               height: 52,
             ),
             gap(26 * factor),
-            label(
-              'Имя и аватар можно изменить в профиле.',
-              align: TextAlign.center,
-            ),
+            label('Аватар можно изменить в профиле.', align: TextAlign.center),
           ],
         ),
       )
