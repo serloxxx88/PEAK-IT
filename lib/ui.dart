@@ -144,20 +144,28 @@ Widget action(
   VoidCallback? tap, {
   IconData? icon,
   bool primary = true,
-}) => GlassPanel(
-  radius: 16,
-  raised: primary && tap != null,
-  interactive: tap != null,
-  tint: primary && tap != null
-      ? const Color(0x882A2A2D)
-      : const Color(0x66242428),
-  child: FilledButton(
+  bool warm = false,
+  bool forward = false,
+  bool busy = false,
+  double height = 50,
+}) {
+  final lit = warm && primary && tap != null;
+  final button = FilledButton(
     style: FilledButton.styleFrom(
-      minimumSize: const Size(0, 50),
+      minimumSize: Size(0, height),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       backgroundColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
-      foregroundColor: primary ? const Color(0xFFFF8B4A) : Colors.white,
+      foregroundColor: !primary
+          ? Colors.white
+          : forward
+          ? const Color(0xFFFF9858)
+          : const Color(0xFFFF8B4A),
+      disabledForegroundColor: busy
+          ? AppColors.navigationIcon
+          : warm
+          ? const Color(0xFF89898F)
+          : null,
       disabledBackgroundColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
@@ -165,18 +173,63 @@ Widget action(
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (icon != null) ...[Icon(icon, size: 20), gap(8)],
+        if (busy) ...[
+          const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2, color: muted),
+          ),
+          gap(8),
+        ] else if (icon != null) ...[
+          Icon(icon, size: 20),
+          gap(8),
+        ],
         Flexible(
           child: Text(
             s,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: warm && height == 52 ? 17 : 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
+        if (forward) ...[
+          gap(8),
+          const Icon(Icons.arrow_forward_rounded, size: 21),
+        ],
       ],
     ),
-  ),
-);
+  );
+  return GlassPanel(
+    radius: 16,
+    raised: primary && tap != null,
+    interactive: tap != null,
+    tint: warm
+        ? const Color(0xFF141418)
+        : primary && tap != null
+        ? const Color(0x882A2A2D)
+        : const Color(0x66242428),
+    child: lit
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0x99D66019), width: .8),
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFF48281D),
+                  Color(0xFF321D16),
+                  Color(0xFF251710),
+                ],
+                stops: [0, .52, 1],
+              ),
+            ),
+            child: button,
+          )
+        : button,
+  );
+}
 
 Widget item(
   String s,

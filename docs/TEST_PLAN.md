@@ -8,6 +8,7 @@ dart format --output=none --set-exit-if-changed lib test integration_test tool
 flutter analyze --no-pub
 flutter test --no-pub
 dart run tool/validate.dart
+flutter test --no-pub integration_test/local_accounts_test.dart -d emulator-5554
 flutter test --no-pub integration_test/diary_test.dart -d emulator-5554
 flutter build apk --debug --no-pub
 ```
@@ -16,6 +17,7 @@ flutter build apk --debug --no-pub
 
 | Область | Проверки |
 |---|---|
+| Локальные аккаунты | [Ввод и переходы](../test/access_test.dart), [пароли и сбои сохранения](../test/accounts_test.dart), [изоляция двух аккаунтов и гостя на Android](../integration_test/local_accounts_test.dart). Начинать без активной сессии. На обновлении со сборки 26 открыть прежний дневник без аккаунта. Проверить возврат после полного перезапуска, отдельно проверить смену аккаунта при незавершённой тренировке. |
 | RT01–08, RT19–22 | [domain_test.dart](../test/domain_test.dart) проверяет старт, начисления, повтор, контрольные дни, срок, возврат, паузу и удаление основания |
 | RT09–16 | Тот же файл проверяет серии, отсечение, высокие уровни, отрицательную дисциплину и переход к понедельнику |
 | RT17–18 | Одно пограничное значение, три замера, ELO нового периода и сохранение награды |

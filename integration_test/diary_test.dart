@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:peakit/main.dart' as app;
+import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/ui.dart';
 import 'package:peakit/domain/backup.dart';
 
@@ -12,8 +13,23 @@ void main() {
     'Offline save, reopen SQLite, finish, restore archive and reject duplicate',
     (t) async {
       await app.main();
-      await t.pump(const Duration(seconds: 2));
-      await t.pumpAndSettle();
+      expect(store.error, isNull);
+      Future<void> waitForScreen(Finder target) async {
+        for (var i = 0; i < 80 && target.evaluate().isEmpty; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        await t.pumpAndSettle();
+        expect(target, findsOneWidget);
+      }
+
+      if (store.profile == null) {
+        final guest = find.text('Продолжить без аккаунта');
+        await waitForScreen(guest);
+        await t.ensureVisible(guest);
+        await t.tap(guest);
+      }
+      await waitForScreen(find.byType(NavigationShell));
+      expect(store.profile!.login, isNull);
       expect(store.persistent, true);
       final original = backup(diary);
       expect(
@@ -38,6 +54,7 @@ void main() {
       // Force a UNIQUE violation after the state row has been changed.
       await expectLater(
         local.invokeMethod('save', {
+          'owner': store.profile!.id,
           'meta': '{}',
           'changed': [
             {
@@ -54,7 +71,10 @@ void main() {
         }),
         throwsA(isA<PlatformException>()),
       );
-      final afterFailure = await local.invokeMapMethod<String, dynamic>('open');
+      final afterFailure = await local.invokeMapMethod<String, dynamic>(
+        'open',
+        store.profile!.id,
+      );
       expect(
         store
             .decode(
@@ -77,7 +97,10 @@ void main() {
       await store.open();
       expect(diary.history, isEmpty);
       expect(diary.draft!.id, w.id);
-      final previous = await local.invokeMapMethod<String, dynamic>('previous');
+      final previous = await local.invokeMapMethod<String, dynamic>(
+        'previous',
+        store.profile!.id,
+      );
       expect(
         store
             .decode(previous!['meta'], List<String>.from(previous['sessions']))
@@ -96,7 +119,7 @@ void main() {
       );
       await store.open();
       expect(jsonEncode(diary), jsonEncode(restore(original)));
-      expect(await local.invokeMethod('previous'), isNull);
+      expect(await local.invokeMethod('previous', store.profile!.id), isNull);
       store.pulse?.cancel();
     },
   );

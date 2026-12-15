@@ -16,7 +16,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
-private class Diary(context: Context) : SQLiteOpenHelper(context, "peak.db", null, 1) {
+private class Diary(context: Context, val owner: String) :
+    SQLiteOpenHelper(context, Profiles.file(owner), null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE state (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
         db.execSQL("""CREATE TABLE sessions (
@@ -77,7 +78,19 @@ private class Diary(context: Context) : SQLiteOpenHelper(context, "peak.db", nul
 
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val diary by lazy { Diary(applicationContext) }
+    private val profiles by lazy { Profiles(applicationContext) }
+    private var opened: Diary? = null
+
+    // Called only on worker. A stale write must never follow a profile change.
+    private fun diary(id: String, opening: Boolean = false): Diary {
+        profiles.checkAccess(id, opening)
+        opened?.let {
+            if (it.owner == id) return it
+            it.close()
+        }
+        return Diary(applicationContext, id).also { opened = it }
+    }
+
     private var pending: MethodChannel.Result? = null
     private var output: ByteArray? = null
 
@@ -97,10 +110,28 @@ class MainActivity : FlutterActivity() {
         MethodChannel(engine.dartExecutor.binaryMessenger, "peakit/local").setMethodCallHandler { call, result ->
             when (call.method) {
                 "appVersion" -> result.success("${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}")
-                "open" -> async(result) { diary.read() }
-                "previous" -> async(result) { diary.read(true) }
+                "currentProfile" -> async(result) { profiles.current() }
+                "profileSalt" -> async(result) { profiles.salt(call.arguments as String) }
+                "verifyProfile" -> async(result) {
+                    profiles.verify(call.argument<String>("login")!!, call.argument<ByteArray>("verifier")!!)
+                }
+                "activateProfile" -> async(result) {
+                    val id = call.argument<String>("id")!!
+                    check(opened?.owner == id)
+                    profiles.activate(id, call.argument("login"), call.argument("salt"), call.argument("verifier"))
+                    true
+                }
+                "signOut" -> async(result) {
+                    profiles.signOut(call.arguments as String)
+                    opened?.close()
+                    opened = null
+                    true
+                }
+                "open" -> async(result) { diary(call.arguments as String, opening = true).read() }
+                "previous" -> async(result) { diary(call.arguments as String).read(true) }
                 "save" -> async(result) {
-                    diary.save(call.argument<String>("meta")!!, call.argument<List<Map<String, Any>>>("changed")!!,
+                    diary(call.argument<String>("owner")!!).save(
+                        call.argument<String>("meta")!!, call.argument<List<Map<String, Any>>>("changed")!!,
                         call.argument<List<String>>("removed")!!, call.argument<Boolean>("replace")!!,
                         call.argument<Boolean>("reset")!!)
                     true
@@ -171,7 +202,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        worker.execute { diary.close() }
+        worker.execute {
+            opened?.close()
+            profiles.close()
+        }
         worker.shutdown()
         super.onDestroy()
     }

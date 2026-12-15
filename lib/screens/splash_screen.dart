@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../store.dart';
+import 'access.dart';
 import 'navigation_shell.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -22,7 +24,9 @@ class _SplashScreenState extends State<SplashScreen> {
           transitionDuration: Duration(
             milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 240,
           ),
-          pageBuilder: (_, _, _) => const NavigationShell(),
+          pageBuilder: (_, _, _) => store.profile == null
+              ? const AccessScreen()
+              : const NavigationShell(),
           transitionsBuilder: (_, a, _, child) =>
               FadeTransition(opacity: a, child: child),
         ),

@@ -6,6 +6,7 @@ import 'workout.dart';
 import 'athlete.dart';
 import 'calculators.dart';
 import 'glass_settings.dart';
+import 'access.dart';
 
 const avatars = [
   Icons.bolt,
@@ -291,6 +292,19 @@ class ProfileScreen extends StatelessWidget {
           ),
           gap(6),
         ],
+        if (store.profile case final profile?) ...[
+          gap(8),
+          GlassPanel(
+            child: item(
+              profile.login == null
+                  ? 'Войти или создать аккаунт'
+                  : 'Выйти из аккаунта',
+              () => switchProfile(context),
+              icon: profile.login == null ? Icons.login : Icons.logout,
+              sub: profile.login ?? 'Дневник без аккаунта',
+            ),
+          ),
+        ],
       ],
       footer: Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
@@ -311,7 +325,10 @@ class Settings extends StatelessWidget {
       if (kind == 'restore' || kind == 'previous') {
         final Journal imported;
         if (kind == 'previous') {
-          final db = await local.invokeMapMethod<String, dynamic>('previous');
+          final db = await local.invokeMapMethod<String, dynamic>(
+            'previous',
+            store.profile!.id,
+          );
           if (db == null) {
             hint('Защитной копии пока нет');
             return;

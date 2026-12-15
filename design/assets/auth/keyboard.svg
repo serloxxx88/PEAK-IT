@@ -1,0 +1,78 @@
+<svg viewBox="0 0 360 90" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360.000000" height="90.000000" fill="none">
+	<defs>
+		<clipPath id="clipPath_4">
+			<rect width="402.000000" height="266.000000" x="-21.000000" y="-69.000000" fill="rgb(255,255,255)" />
+		</clipPath>
+		<radialGradient id="paint_radial_4" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,-187,187,0,180,89)">
+			<stop stop-color="rgb(63,88,124)" offset="0" stop-opacity="1" />
+			<stop stop-color="rgb(17,24,39)" offset="1" stop-opacity="0" />
+		</radialGradient>
+		<linearGradient id="paint_linear_16" x1="123" x2="123" y1="102" y2="216" gradientUnits="userSpaceOnUse">
+			<stop stop-color="rgb(255,205,122)" offset="0" stop-opacity="1" />
+			<stop stop-color="rgb(255,124,44)" offset="0.519999981" stop-opacity="1" />
+			<stop stop-color="rgb(228,69,6)" offset="1" stop-opacity="1" />
+		</linearGradient>
+		<linearGradient id="paint_linear_17" x1="180" x2="180" y1="38" y2="192" gradientUnits="userSpaceOnUse">
+			<stop stop-color="rgb(25,35,56)" offset="0" stop-opacity="1" />
+			<stop stop-color="rgb(11,16,24)" offset="1" stop-opacity="1" />
+		</linearGradient>
+		<linearGradient id="paint_linear_18" x1="180" x2="180" y1="0" y2="83" gradientUnits="userSpaceOnUse">
+			<stop stop-color="rgb(8,9,12)" offset="0" stop-opacity="1" />
+			<stop stop-color="rgb(8,9,12)" offset="0.479999989" stop-opacity="0.610000014" />
+			<stop stop-color="rgb(8,9,12)" offset="1" stop-opacity="0" />
+		</linearGradient>
+		<linearGradient id="paint_linear_19" x1="180" x2="180" y1="47" y2="90" gradientUnits="userSpaceOnUse">
+			<stop stop-color="rgb(8,9,12)" offset="0" stop-opacity="0" />
+			<stop stop-color="rgb(8,9,12)" offset="0.600000024" stop-opacity="0.720000029" />
+			<stop stop-color="rgb(8,9,12)" offset="1" stop-opacity="1" />
+		</linearGradient>
+	</defs>
+	<rect id="До рассвета • панорама" width="360.000000" height="90.000000" x="0.000000" y="0.000000" />
+	<g id="Тёмная вершина" clip-path="url(#clipPath_4)" customFrame="url(#clipPath_4)">
+		<rect id="Тёмная вершина" width="402.000000" height="266.000000" x="-21.000000" y="-69.000000" />
+		<circle id="Ночное небо" cx="180" cy="89" r="187" fill="url(#paint_radial_4)" />
+		<circle id="Эллипс 406" cx="180" cy="89" r="78" opacity="0" stroke="rgb(233,145,88)" stroke-width="0.580000" />
+		<circle id="Эллипс 407" cx="180" cy="89" r="101" opacity="0" stroke="rgb(233,145,88)" stroke-width="0.580000" />
+		<circle id="Эллипс 408" cx="180" cy="89" r="128" opacity="0" stroke="rgb(233,145,88)" stroke-width="0.580000" />
+		<ellipse id="Эллипс 409" rx="0.799999" ry="0.800003" cx="15.9999504" cy="43.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<ellipse id="Эллипс 410" rx="0.799999" ry="0.800003" cx="29.9999504" cy="13.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 411" cx="51" cy="37" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 412" cx="59.9999542" cy="24.9999542" r="0.800003052" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 413" cx="81.9999542" cy="69.9999542" r="0.800003052" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 414" cx="83" cy="2" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 415" cx="135" cy="18" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 416" cx="105" cy="50" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 417" cx="113.999954" cy="32.9999542" r="0.800003052" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 418" cx="221" cy="17" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<ellipse id="Эллипс 419" rx="0.799988" ry="0.800003" cx="279.999939" cy="42.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<ellipse id="Эллипс 420" rx="0.799988" ry="0.800003" cx="321.999939" cy="23.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 421" cx="231" cy="31" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<ellipse id="Эллипс 422" rx="0.799988" ry="0.800003" cx="255.999939" cy="54.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 423" cx="291" cy="67" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 424" cx="299" cy="17" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<ellipse id="Эллипс 425" rx="0.799988" ry="0.800003" cx="345.999939" cy="51.9999542" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Эллипс 426" cx="151" cy="41" r="1" opacity="0.579999983" fill="rgb(202,218,244)" fill-opacity="0.660000026" />
+		<circle id="Солнце за хребтом" cx="180" cy="159" r="57" opacity="0" fill="url(#paint_linear_16)" />
+		<rect id="Прямоугольник 117" width="114.000000" height="0.600006" x="123.000000" y="78.000000" opacity="0" fill="rgb(128,45,9)" />
+		<rect id="Прямоугольник 118" width="114.000000" height="0.850006" x="123.000000" y="83.000000" opacity="0" fill="rgb(128,45,9)" />
+		<rect id="Прямоугольник 119" width="114.000000" height="1.100006" x="123.000000" y="88.000000" opacity="0" fill="rgb(128,45,9)" />
+		<rect id="Прямоугольник 120" width="114.000000" height="1.350006" x="123.000000" y="93.000000" opacity="0" fill="rgb(128,45,9)" />
+		<rect id="Прямоугольник 121" width="114.000000" height="1.600006" x="123.000000" y="98.000000" opacity="0" fill="rgb(128,45,9)" />
+		<path id="Вектор 712" d="M-21 79L6 96L26 88L43 100L58 97L85 73L101 80L105 79L133 102L168 103L209 101L249 74L257 82L268 77L300 98L318 85L334 88L359 72L381 85L381 176L-21 176L-21 79Z" fill="rgb(28,41,64)" fill-rule="nonzero" />
+		<path id="Вектор 713" d="M-21 47L8 80L27 89L50 111L75 93L101 116L157 111L265 103L289 86L312 100L339 73L354 77L381 50L381 161L-21 161L-21 47Z" fill="rgb(22,32,53)" fill-rule="nonzero" />
+		<path id="Вектор 714" d="M-21 109L27 103L50 122L66 112L79 113L107 88L117 91L138 74L144 77L157 61L163 65L180 38L199 63L204 62L219 84L231 76L256 99L265 95L301 123L336 104L360 115L381 104L381 192L-21 192L-21 109Z" fill="url(#paint_linear_17)" fill-rule="nonzero" />
+		<path id="Вектор 715" d="M180 38L163 65L157 61L144 77L138 74L117 91L107 88L79 113L110 96L102 107L137 86L128 102L155 75L147 93L163 82L158 95L173 71L172 79" fill="rgb(53,70,93)" fill-rule="nonzero" />
+		<path id="Вектор 716" d="M180 38L163 65L157 61L144 77L138 74L117 91L107 88L87 107L107 92L118 95L138 78L144 82L157 66L164 71" fill="rgb(75,93,117)" fill-rule="nonzero" />
+		<path id="Вектор 717" d="M180 38L199 63L204 62L219 84L201 69L197 70L191 60L193 69" fill="rgb(40,55,77)" fill-rule="nonzero" />
+		<path id="Вектор 718" d="M180 38L177 65L168 95L181 73L190 88" fill="rgb(32,46,69)" fill-rule="nonzero" />
+		<path id="Вектор 719" d="M145 90L129 105L124 106L101 134L130 110" fill="rgb(37,51,72)" fill-rule="nonzero" />
+		<path id="Вектор 720" d="M159 100L143 110L128 129L153 110" fill="rgb(43,57,79)" fill-rule="nonzero" />
+		<path id="Вектор 721" d="M231 76L208 108L225 92L222 100L232 84L242 90" fill="rgb(43,59,80)" fill-rule="nonzero" />
+		<path id="Вектор 722" d="M231 76L256 99L265 95L283 110L265 100L256 105" fill="rgb(32,47,68)" fill-rule="nonzero" />
+		<path id="Вектор 723" d="M-21 79L14 96L53 134L80 127L126 141L165 164L-21 180L-21 79Z" fill="rgb(18,25,36)" fill-rule="nonzero" />
+		<path id="Вектор 724" d="M381 81L335 119L322 115L298 135L273 123L239 150L189 169L381 177L381 81Z" fill="rgb(16,22,33)" fill-rule="nonzero" />
+		<path id="Вектор 725" d="M-21 106L14 121L23 116L79 144L93 138L169 164L213 155L233 136L262 143L307 120L310 130L347 113L381 98L381 197L-21 197L-21 106Z" fill="rgb(9,12,18)" fill-rule="nonzero" />
+	</g>
+	<rect id="Переход в фон" width="360.000000" height="83.000000" x="0.000000" y="0.000000" fill="url(#paint_linear_18)" />
+	<rect id="Переход в фон" width="360.000000" height="43.000000" x="0.000000" y="47.000000" fill="url(#paint_linear_19)" />
+</svg>

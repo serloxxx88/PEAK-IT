@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'accounts.dart';
 import 'domain/journal.dart';
 import 'domain/progress.dart';
 import 'domain/backup.dart';
 
-const local = MethodChannel('peakit/local');
+export 'accounts.dart' show local;
+
 final messages = GlobalKey<ScaffoldMessengerState>();
 void hint(String text) {
   messages.currentState
@@ -19,6 +21,12 @@ void hint(String text) {
 final store = DiaryStore();
 
 class DiaryStore extends ChangeNotifier {
+  DiaryStore({this.accounts = const LocalAccounts()});
+  AccountRepository accounts;
+  // An in-memory journal starts in guest mode. open() restores the real
+  // session (including an explicit sign-out) before the app is mounted.
+  Profile? profile = Profile.guest;
+  bool _switching = false;
   String? appVersion;
 
   Future<void> loadVersion() async {
@@ -62,26 +70,9 @@ class DiaryStore extends ChangeNotifier {
       groups = jsonDecode(
         await rootBundle.loadString('assets/rating_rules_v1.json'),
       )['groups'];
-      final db = await local.invokeMapMethod<String, dynamic>('open');
-      if (db != null) {
-        _meta = db['meta'];
-        final sessions = List<String>.from(db['sessions']);
-        data = decode(_meta, sessions);
-        _completed = {for (final w in data.history) w.id: w};
-        _saved = {
-          for (final row in sessions) jsonDecode(row)['id'] as String: row,
-        };
-      } else {
-        data = Journal();
-        _meta = jsonEncode(data.meta());
-        _saved = {};
-        _completed = {};
-      }
-      persistent = true;
+      final current = await accounts.restore();
+      await _load(current);
       error = null;
-      refresh();
-      pulse?.cancel();
-      pulse = Timer.periodic(const Duration(seconds: 1), (_) => tick());
     } catch (e) {
       error =
           'Не удалось открыть дневник. Проверьте свободное место и повторите попытку.';
@@ -89,21 +80,86 @@ class DiaryStore extends ChangeNotifier {
     }
   }
 
+  Future<bool> enter(
+    PendingProfile candidate, {
+    required bool Function() stillHere,
+    required VoidCallback committing,
+  }) async {
+    if (_switching || saving || profile != null) return false;
+    _switching = true;
+    try {
+      return await _load(
+        candidate.profile,
+        commit: () async {
+          if (!stillHere()) return false;
+          committing();
+          await candidate.commit();
+          return true;
+        },
+      );
+    } finally {
+      _switching = false;
+    }
+  }
+
+  Future<bool> signOut() async {
+    final current = profile;
+    if (current == null || saving || _switching) return false;
+    _switching = true;
+    try {
+      await accounts.signOut(current);
+      messages.currentState?.clearSnackBars();
+      await _load(null);
+      return true;
+    } finally {
+      _switching = false;
+    }
+  }
+
+  Future<bool> _load(Profile? next, {Future<bool> Function()? commit}) async {
+    final db = next == null
+        ? null
+        : await local.invokeMapMethod<String, dynamic>('open', next.id);
+    final sessions = db == null
+        ? <String>[]
+        : List<String>.from(db['sessions']);
+    final journal = db == null ? Journal() : decode(db['meta'], sessions);
+    final saved = {
+      for (final row in sessions) jsonDecode(row)['id'] as String: row,
+    };
+    final newScores = replay(journal, groups, _scoreDay(journal));
+    final newEarned = badges(journal, newScores);
+    if (commit != null && !await commit()) return false;
+    pulse?.cancel();
+    profile = next;
+    persistent = next != null;
+    data = journal;
+    _meta = db?['meta'] ?? jsonEncode(journal.meta());
+    _completed = {for (final w in data.history) w.id: w};
+    _saved = saved;
+    _day = today();
+    scores = newScores;
+    earned = newEarned;
+    if (persistent) {
+      pulse = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Day _scoreDay(Journal j) => nowMs() + 300000 < j.lastClock
+      ? civil(DateTime.fromMillisecondsSinceEpoch(j.lastClock))
+      : today();
+
   void refresh() {
     _day = today();
-    scores = replay(
-      data,
-      groups,
-      clockError
-          ? civil(DateTime.fromMillisecondsSinceEpoch(data.lastClock))
-          : _day,
-    );
+    scores = replay(data, groups, _scoreDay(data));
     earned = badges(data, scores);
     notifyListeners();
   }
 
   void tick() {
-    if (saving) return;
+    if (saving || _switching || profile == null) return;
     if (_day != today()) refresh();
     final w = data.draft;
     if (w?.restEnd != null && w!.restEnd! <= nowMs()) {
@@ -121,7 +177,7 @@ class DiaryStore extends ChangeNotifier {
     Journal? replace,
     bool reset = false,
   }) async {
-    if (saving) return false;
+    if (saving || _switching || profile == null) return false;
     saving = true;
     final before = earned;
     try {
@@ -160,6 +216,7 @@ class DiaryStore extends ChangeNotifier {
       }
       if (persistent) {
         await local.invokeMethod('save', {
+          'owner': profile!.id,
           'meta': meta,
           'changed': changed,
           'removed': _saved.keys
