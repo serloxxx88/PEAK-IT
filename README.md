@@ -33,7 +33,7 @@ flutter test --no-pub
 flutter build apk --release
 ```
 
-APK появится в `build/app/outputs/flutter-apk/app-release.apk`. В Android версия обозначена как `0.1-beta` (локальная сборка 38), в формате Dart — `0.1.0-beta+38`.
+APK появится в `build/app/outputs/flutter-apk/app-release.apk`. В Android версия обозначена как `0.1-beta` (локальная сборка 39), в формате Dart — `0.1.0-beta+39`.
 
 По умолчанию локальная сборка использует отладочную подпись. [Бета в Telegram](docs/TELEGRAM_BETA.md) получает отдельный номер и релизную подпись в GitHub Actions. Для установки поверх предыдущей сборки нужна та же подпись. Перед переходом на другую подпись сохраните ZIP каждого дневника отдельно.
 

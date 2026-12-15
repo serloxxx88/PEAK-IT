@@ -15,7 +15,6 @@
       "from": 0,
       "duration": 3600,
       "frames": 216,
-      "wait": "ready_1.png",
       "pulses": []
     },
     {
@@ -24,7 +23,6 @@
       "from": 3600,
       "duration": 2400,
       "frames": 144,
-      "wait": "ready_2.png",
       "lockout": 650,
       "returnEnd": 1720,
       "pulses": [
@@ -43,7 +41,6 @@
       "from": 6000,
       "duration": 2500,
       "frames": 150,
-      "wait": "ready_3.png",
       "lockout": 700,
       "returnEnd": 1800,
       "pulses": [
@@ -62,7 +59,6 @@
       "from": 8500,
       "duration": 2650,
       "frames": 159,
-      "wait": "ready_4.png",
       "lockout": 780,
       "returnEnd": 1950,
       "pulses": [
@@ -81,7 +77,6 @@
       "from": 11150,
       "duration": 2850,
       "frames": 171,
-      "wait": "ready_5.png",
       "lockout": 850,
       "returnEnd": 2130,
       "pulses": [
@@ -100,7 +95,6 @@
       "from": 14000,
       "duration": 3400,
       "frames": 204,
-      "wait": "ready_6.png",
       "lockout": 1060,
       "returnEnd": 2520,
       "pulses": [

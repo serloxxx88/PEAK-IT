@@ -63,24 +63,20 @@ internal class BenchPlayback(private val activity: Activity, private val engine:
                         session = owner
                         gesture = call.argument<Boolean>("vibrate") == true
                         audio = call.argument<Boolean>("sound") == true
-                        val producer = engine.renderer.createSurfaceProducer()
+                        val producer = engine.renderer.createSurfaceProducer(
+                            TextureRegistry.SurfaceLifecycle.manual
+                        )
                         surface = producer
                         producer.setSize(spec.getInt("videoWidth"), spec.getInt("videoHeight"))
-                        producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
-                            override fun onSurfaceCleanup() {
-                                if (surface === producer) runCatching { video?.setSurface(null) }
-                            }
-                            override fun onSurfaceAvailable() {
-                                if (surface === producer) runCatching { video?.setSurface(producer.surface) }
-                                    .onFailure { fail() }
-                            }
-                        })
                         result.success(producer.id())
                         return@setMethodCallHandler
                     }
                     "prepare" -> prepare(call.argument<Int>("index")!!)
                     "play" -> {
                         check(prepared && !playing && index == call.argument<Int>("index"))
+                        // Preparing a player with a surface can replace the held frame
+                        // before the user presses the button. Attach only for playback.
+                        checkNotNull(video).setSurface(checkNotNull(surface).surface)
                         playing = true
                         if (!paused) startOrResume()
                     }
@@ -115,7 +111,6 @@ internal class BenchPlayback(private val activity: Activity, private val engine:
         val mp = MediaPlayer()
         video = mp
         configure(mp, clip.getString("video"))
-        mp.setSurface(checkNotNull(surface).surface)
         mp.setOnErrorListener { player, _, _ -> if (video === player) fail(); true }
         mp.setOnPreparedListener {
             if (video === it) {

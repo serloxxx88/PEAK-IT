@@ -42,7 +42,7 @@ class _BenchSequenceState extends State<BenchSequence>
   _Step _step = _Step.dawn;
   int _index = 0;
   int? _texture;
-  bool _ready = false, _first = false, _reduced = false;
+  bool _ready = false, _introStarted = false, _reduced = false;
   bool _interrupted = false, _continueClock = false;
   Rect? _rating;
 
@@ -148,17 +148,18 @@ class _BenchSequenceState extends State<BenchSequence>
   }
 
   Future<void> _prepare() async {
-    final i = _index;
-    var broken = false;
-    await precacheImage(
-      AssetImage(_path + (i == 6 ? 'bar.png' : 'ready_${i + 1}.png')),
-      context,
-      onError: (_, _) => broken = true,
-    );
-    if (!mounted || _owner != _session || _index != i) return;
-    if (broken) {
-      _fallback();
-      return;
+    if (_index == 6) {
+      var broken = false;
+      await precacheImage(
+        const AssetImage('${_path}bar.png'),
+        context,
+        onError: (_, _) => broken = true,
+      );
+      if (!mounted || _owner != _session) return;
+      if (broken) {
+        _fallback();
+        return;
+      }
     }
     await _call('prepare');
   }
@@ -189,9 +190,9 @@ class _BenchSequenceState extends State<BenchSequence>
         setState(() => _ready = true);
         if (_index == 0) _play();
       case 'firstFrame':
-        if (_step != _Step.running || _first) return;
-        setState(() => _first = true);
-        if (_index == 0) _time(3600, data['position'] as int);
+        if (_index != 0 || _step != _Step.running || _introStarted) return;
+        _introStarted = true;
+        _time(3600, data['position'] as int);
       case 'complete':
         if (_step != _Step.running) return;
         if (_index == 6) {
@@ -203,7 +204,7 @@ class _BenchSequenceState extends State<BenchSequence>
           setState(() {
             _step = _Step.waiting;
             _index++;
-            _ready = _first = false;
+            _ready = false;
           });
           unawaited(_prepare());
         }
@@ -466,23 +467,11 @@ class _BenchSequenceState extends State<BenchSequence>
       children: [
         if (!post) ...[
           const ColoredBox(color: Colors.black),
-          if (!first && !_first)
-            Positioned.fromRect(
-              rect: area,
-              child: Image.asset(
-                '${_path}ready_$_index.png',
-                gaplessPlayback: true,
-                fit: BoxFit.fill,
-                excludeFromSemantics: true,
-              ),
-            ),
+          // Keep the last decoded frame in place until the next press.
           if (_texture != null)
             Positioned.fromRect(
               rect: area,
-              child: Opacity(
-                opacity: _first ? 1 : 0,
-                child: Texture(textureId: _texture!),
-              ),
+              child: Texture(textureId: _texture!),
             ),
           if (first)
             Opacity(opacity: 1 - _ease(850, 1600, t), child: widget.success),

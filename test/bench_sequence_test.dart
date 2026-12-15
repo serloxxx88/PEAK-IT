@@ -122,16 +122,11 @@ void main() {
       calls.add(c);
       return c.method == 'open' ? 42 : null;
     });
-    // Decode the same local stand-ins used during the six waits.
+    // Only the bar that moves into the rating panel needs an image.
     await t.pumpWidget(const MaterialApp(home: SizedBox()));
     final context = t.element(find.byType(ScaffoldMessenger));
     await t.runAsync(() async {
-      for (final file in [
-        for (var i = 1; i <= 6; i++) 'ready_$i.png',
-        'bar.png',
-      ]) {
-        await precacheImage(AssetImage('assets/bench/$file'), context);
-      }
+      await precacheImage(const AssetImage('assets/bench/bar.png'), context);
     });
     await mount(t, vibrate: false, sound: false);
     await t.pump();
@@ -147,6 +142,24 @@ void main() {
     }
 
     int plays() => calls.where((m) => m.method == 'play').length;
+    final video = find.byType(Texture);
+    late Element scene;
+    void expectSameScene() {
+      expect(identical(t.element(video), scene), isTrue);
+      expect(t.widget<Texture>(video).textureId, 42);
+      expect(t.getRect(video), const Rect.fromLTWH(0, 0, 402, 874));
+      expect(
+        find.ancestor(
+          of: video,
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity < 1,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(find.byType(Image), findsNothing);
+    }
+
     for (int i = 0; i < 7; i++) {
       expect(
         calls.where((m) => m.method == 'prepare').last.arguments['index'],
@@ -156,6 +169,14 @@ void main() {
       if (i != 0) {
         expect(plays(), i);
         await t.pump(const Duration(seconds: 3));
+        expectSameScene();
+        if (i == 2) {
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          await t.pump();
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pump();
+          expectSameScene();
+        }
         expect(plays(), i);
         if (i == 1) {
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -165,9 +186,12 @@ void main() {
         await t.pump();
         await t.tap(getLift(), warnIfMissed: false);
         await t.pump();
+        expectSameScene();
       }
       expect(plays(), i + 1);
       await event('firstFrame', i);
+      if (i == 0) scene = t.element(video);
+      expectSameScene();
       if (i == 6) {
         await t.pump(const Duration(milliseconds: 1250));
         t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -179,6 +203,7 @@ void main() {
       }
       await t.pump(const Duration(seconds: 4));
       await event('complete', i);
+      if (i < 6) expectSameScene();
       await event('complete', i);
     }
     expect(getStart(), findsNothing);
