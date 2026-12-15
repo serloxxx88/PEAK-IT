@@ -42,9 +42,10 @@ String? passwordError(String password) =>
 /// Authentication can finish after Back. Do not persist a session until
 /// the caller is still current and the selected journal has passed validation.
 class PendingProfile {
-  const PendingProfile(this.profile, this.commit);
+  const PendingProfile(this.profile, this.commit, {this.register});
   final Profile profile;
   final Future<void> Function() commit;
+  final Future<void> Function(String meta)? register;
 }
 
 abstract interface class AccountRepository {
@@ -110,15 +111,15 @@ class LocalAccounts implements AccountRepository {
       final id = _randomBytes()
           .map((n) => n.toRadixString(16).padLeft(2, '0'))
           .join();
-      return PendingProfile(
-        Profile(id, login),
-        () => local.invokeMethod<void>('activateProfile', {
-          'id': id,
-          'login': login,
-          'salt': salt,
-          'verifier': verifier,
-        }),
-      );
+      Future<void> activate([String? meta]) =>
+          local.invokeMethod<void>('activateProfile', {
+            'id': id,
+            'login': login,
+            'salt': salt,
+            'verifier': verifier,
+            'initialMeta': ?meta,
+          });
+      return PendingProfile(Profile(id, login), activate, register: activate);
     }
     final row = await local.invokeMapMethod<String, String>('verifyProfile', {
       'login': login,

@@ -80,6 +80,7 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val profiles by lazy { Profiles(applicationContext) }
     private val sunrise = SunriseHaptics(this)
+    private val hold = HoldHaptics(this)
     private var opened: Diary? = null
 
     // Called only on worker. A stale write must never follow a profile change.
@@ -118,8 +119,16 @@ class MainActivity : FlutterActivity() {
                 }
                 "activateProfile" -> async(result) {
                     val id = call.argument<String>("id")!!
-                    check(opened?.owner == id)
-                    profiles.activate(id, call.argument("login"), call.argument("salt"), call.argument("verifier"))
+                    val journal = checkNotNull(opened)
+                    check(journal.owner == id)
+                    val meta = call.argument<String>("initialMeta")
+                    if (meta != null) {
+                        check(id != Profiles.GUEST && call.argument<String>("login") != null)
+                        check(journal.read() == null)
+                        journal.close()
+                        opened = null
+                    }
+                    profiles.activate(id, call.argument("login"), call.argument("salt"), call.argument("verifier"), meta)
                     true
                 }
                 "signOut" -> async(result) {
@@ -136,6 +145,18 @@ class MainActivity : FlutterActivity() {
                         call.argument<List<String>>("removed")!!, call.argument<Boolean>("replace")!!,
                         call.argument<Boolean>("reset")!!)
                     true
+                }
+                "holdHaptics", "stopHoldHaptics" -> {
+                    runCatching {
+                        if (call.method == "stopHoldHaptics") {
+                            hold.stop((call.arguments as Number).toLong())
+                        } else {
+                            hold.play(call.argument<Number>("session")!!.toLong(),
+                                call.argument("phase")!!, call.argument("elapsed")!!,
+                                call.argument("duration")!!, call.argument("events")!!)
+                        }
+                    }.onFailure { android.util.Log.w("HoldHaptics", "Effect unavailable", it) }
+                    result.success(null)
                 }
                 "sunriseHaptics" -> {
                     // Hardware errors must never interrupt a successful sign-in.
@@ -211,12 +232,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) hold.stop()
+    }
+
     override fun onPause() {
+        hold.stop()
         sunrise.stop()
         super.onPause()
     }
 
     override fun onDestroy() {
+        hold.stop()
         worker.execute {
             opened?.close()
             profiles.close()

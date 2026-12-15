@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:peakit/widgets/start_painter.dart';
+import 'package:peakit/widgets/start_transition.dart';
+import 'package:peakit/domain/registration.dart';
 import 'package:peakit/accounts.dart';
 import 'package:peakit/main.dart';
-import 'package:peakit/screens/access.dart';
 import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/ui.dart';
 import 'package:peakit/widgets/sunrise.dart';
@@ -17,6 +20,11 @@ class _Accounts implements AccountRepository {
   final haptics = <bool>[];
   List<dynamic>? pulses;
   bool vibrate = true;
+  final holds = <Map>[];
+  final stops = <int>[];
+  String? registered;
+  bool failSave = false;
+  bool missingMotor = false;
 
   PendingProfile _pending(Profile profile) => PendingProfile(profile, () async {
     commits++;
@@ -41,7 +49,17 @@ class _Accounts implements AccountRepository {
     attempts++;
     await wait?.future;
     if (failure != null) throw failure!;
-    return _pending(Profile('user', login));
+    final pending = _pending(Profile('user', login));
+    if (!create) return pending;
+    return PendingProfile(
+      pending.profile,
+      pending.commit,
+      register: (meta) async {
+        if (failSave) throw PlatformException(code: 'disk-full');
+        registered = meta;
+        await pending.commit();
+      },
+    );
   }
 }
 
@@ -65,6 +83,15 @@ Future<_Accounts> _start(
   store.profile = null;
   final messenger = t.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(local, (call) async {
+    if (call.method == 'holdHaptics') {
+      if (accounts.missingMotor) throw MissingPluginException();
+      accounts.holds.add(call.arguments as Map);
+      return null;
+    }
+    if (call.method == 'stopHoldHaptics') {
+      accounts.stops.add(call.arguments as int);
+      return null;
+    }
     if (call.method == 'sunriseHaptics') {
       accounts.pulses = call.arguments as List<dynamic>?;
       accounts.haptics.add(accounts.pulses != null);
@@ -77,6 +104,7 @@ Future<_Accounts> _start(
         'sessions': <String>[],
       };
     }
+    if (accounts.vibrate) return null;
     return {
       'meta': jsonEncode((Journal()..vibrate = accounts.vibrate).meta()),
       'sessions': <String>[],
@@ -118,7 +146,348 @@ Future<void> _fill(WidgetTester t, {bool create = true}) async {
   await t.pumpAndSettle();
 }
 
+Finder get _startButton => find.byKey(const ValueKey('start-hold'));
+Finder get _weight => find.byKey(const ValueKey('registration-weight'));
+Future<void> _level(WidgetTester t) async {
+  await _tap(t, 'Далее');
+  await t.enterText(_weight, '78,5');
+  await t.pump();
+  await _tap(t, 'Мужской');
+  await _tap(t, 'Мне есть 18 лет');
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await StartArt.load();
+    store.groups = jsonDecode(
+      await rootBundle.loadString('assets/rating_rules_v1.json'),
+    )['groups'];
+  });
+
+  test('First measurement uses the existing limits, category and evidence', () {
+    for (final s in ['', '0', '-1', 'a', '0,0001', '1000.001', 'NaN']) {
+      expect(RegistrationLevel.parseWeight(s), isNull);
+    }
+    for (final entry in {
+      '78,5': 80,
+      '78.5': 80,
+      '80': 80,
+      '80,1': 90,
+      '1000': 130,
+    }.entries) {
+      final level = RegistrationLevel(
+        RegistrationLevel.parseWeight(entry.key)!,
+        'F',
+        adult: true,
+      );
+      final j = level.initialJournal();
+      expect(j.body.single.value, grams(entry.key, false));
+      expect(j.periods.single.group, 'F');
+      expect(j.periods.single.kg, entry.value);
+      expect(j.periods.single.evidence, [j.body.single.day]);
+    }
+    expect(
+      () => const RegistrationLevel(80000, '', adult: true).initialJournal(),
+      throwsFormatException,
+    );
+    expect(
+      () => const RegistrationLevel(80000, 'M', adult: false).initialJournal(),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'Step two preserves input, gates consent and retries only failed activation',
+    (t) async {
+      final auth = await _start(t);
+      await _fill(t);
+      await _tap(t, 'Далее');
+      expect(auth.attempts, 0);
+      expect(find.text('Шаг 2 из 2'), findsOneWidget);
+      expect(find.text('Ваш уровень'), findsOneWidget);
+      FilledButton button() => t.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Создать аккаунт'),
+      );
+      expect(button().onPressed, isNull);
+      await t.enterText(_weight, '0');
+      await t.pump();
+      expect(find.text('Проверьте массу тела'), findsOneWidget);
+      await _tap(t, 'Женский');
+      await _tap(t, 'Мне есть 18 лет');
+      expect(button().onPressed, isNull);
+      await t.enterText(_weight, '80,1');
+      await t.pump();
+      expect(find.text('до 90 кг'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(_field(1)).controller!.text, _pass);
+      await _tap(t, 'Далее');
+      expect(t.widget<TextField>(_weight).controller!.text, '80,1');
+      auth.failSave = true;
+      await _tap(t, 'Создать аккаунт');
+      expect(store.profile, isNull);
+      expect(auth.commits, 0);
+      expect(find.text('до 90 кг'), findsOneWidget);
+      auth.failSave = false;
+      await _tap(t, 'Создать аккаунт');
+      expect(auth.commits, 1);
+      expect(diary.periods.single.key, 'F90');
+      expect(diary.body.single.value, 80100);
+      expect(jsonDecode(auth.registered!)['periods'], hasLength(1));
+      expect(auth.registered, isNot(contains(_pass)));
+      store.pulse?.cancel();
+    },
+  );
+
+  test(
+    'Curves are bounded and the three sections contain each pulse once',
+    () async {
+      final m = (await StartArt.load()).motion;
+      expect(m.events, hasLength(24));
+      expect(m.events.last.click, isTrue);
+      expect(m.events.last.peak, 4280);
+      expect(m.shake(3520).logo, Offset.zero);
+      expect(m.shake(3630).logo.distance, closeTo(.54, .0001));
+      expect(m.shake(3930).button.distance, closeTo(2.85, .0001));
+      expect(m.shake(4280).button, Offset.zero);
+      for (final curve in [m.radius, m.brandY, m.brandScale, m.buttonScale]) {
+        for (var i = 1; i < curve.x.length; i++) {
+          final start = curve.y[i - 1], end = curve.y[i];
+          expect(curve.at(curve.x[i]), closeTo(end, .001));
+          var prev = start;
+          for (var t = curve.x[i - 1]; t <= curve.x[i]; t += 5) {
+            final value = curve.at(t);
+            expect((value - prev) * (end - start), greaterThanOrEqualTo(-1e-8));
+            prev = value;
+          }
+        }
+      }
+      final peaks = <int>[];
+      for (var i = 0; i < 3; i++) {
+        for (final p in m.section(1, i, 0)['events'] as List) {
+          peaks.add((p['peak'] as int) + [0, 3300, 4000][i]);
+          if (i < 2) expect(p['click'], isFalse);
+        }
+      }
+      expect(peaks, m.events.map((e) => e.peak));
+      for (var i = 1; i < peaks.length; i++) {
+        expect(peaks[i], greaterThan(peaks[i - 1]));
+      }
+      expect(m.section(1, 2, 205)['events'], hasLength(1));
+      expect(m.section(1, 2, 281)['events'], isEmpty);
+      expect(m.section(1, 2, 340)['events'], isEmpty);
+    },
+  );
+
+  Future<_Accounts> signup(WidgetTester t, {bool reduced = false}) async {
+    final a = await _start(t, reduced: reduced);
+    await _fill(t);
+    await _level(t);
+    await _tap(t, 'Создать аккаунт');
+    store.pulse?.cancel();
+    return a;
+  }
+
+  for (final (width, height, top, bottom, scale) in [
+    (360.0, 780.0, 24.0, 24.0, 1.0),
+    (402.0, 874.0, 24.0, 24.0, 1.0),
+    (384.0, 948.0, 54.0, 48.0, 1.5),
+  ]) {
+    testWidgets('Level, IME and full cover at $width x $height, scale $scale', (
+      t,
+    ) async {
+      await _start(t, width: width, height: height);
+      await _fill(t);
+      await _tap(t, 'Далее');
+      t.view.padding = t.view.viewPadding = FakeViewPadding(
+        top: top,
+        bottom: bottom,
+      );
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpAndSettle();
+      expect(
+        t.getTopLeft(find.byType(BackButton)).dy,
+        greaterThanOrEqualTo(top),
+      );
+      if (scale == 1) {
+        expect(
+          t.getTopLeft(find.text('Ваш уровень')).dy,
+          closeTo(width == 360 ? 201 : 234, 1),
+        );
+        // The test font wraps this caption to two lines. Keep spacing
+        // relative to the last line even when the real font fits in one.
+        final caption = find.text('Зарабатывайте ELO за тренировки');
+        expect(
+          t.getTopLeft(_weight).dy - t.getBottomLeft(caption).dy,
+          width == 360 ? 14 : 22,
+        );
+      }
+      await t.enterText(_weight, '80');
+      t.view.viewInsets = const FakeViewPadding(bottom: 345);
+      await t.pumpAndSettle();
+      expect(find.text('до 80 кг'), findsOneWidget);
+      expect(t.getBottomLeft(_weight).dy, lessThan(height - 345));
+      expect(t.getTopLeft(_weight).dy, greaterThan(top + 48));
+      t.view.viewInsets = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+      await _tap(t, 'Женский');
+      await _tap(t, 'Мне есть 18 лет');
+      await t.ensureVisible(find.text('Создать аккаунт'));
+      await _tap(t, 'Создать аккаунт');
+      store.pulse?.cancel();
+      expect(t.getSize(_startButton), const Size.square(120));
+      final center = t.getCenter(_startButton);
+      expect(center.dy + 110, lessThan(height - bottom));
+      final finger = await t.startGesture(center);
+      await t.pump(const Duration(milliseconds: 3300));
+      final scene = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is StartPainter,
+      );
+      final painter = t.widget<CustomPaint>(scene).painter! as StartPainter;
+      final layout = painter.layout;
+      expect(layout.origin, center);
+      expect(layout.radius(794), closeTo(center.distance * 1.123, .001));
+      expect(
+        layout.radius(painter.art.motion.radius.at(3300)),
+        greaterThan(center.distance),
+      );
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(find.byType(NavigationShell), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final ms in [3299, 3300, 3301]) {
+    testWidgets(
+      'Hold boundary $ms ms, release between frames and exactly one home',
+      (t) async {
+        final a = await signup(t);
+        final button = t.getCenter(_startButton);
+        expect(button, const Offset(201, 678));
+        final g = await t.startGesture(button);
+        await t.pump(const Duration(milliseconds: 3298));
+        await g.up(timeStamp: Duration(milliseconds: ms));
+        await t.pump(const Duration(milliseconds: 2));
+        final home = find.byType(NavigationShell);
+        expect(home, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('profile-navigation-button')).hitTestable(),
+          findsNothing,
+        );
+        if (ms < 3300) {
+          expect(a.holds, hasLength(1));
+          expect(a.stops, [a.holds.first['session']]);
+          await t.pump(const Duration(milliseconds: 190));
+          expect(_startButton, findsOneWidget);
+          final retry = await t.startGesture(button);
+          await t.pump(const Duration(milliseconds: 3300));
+          await retry.up();
+        }
+        await t.pump(const Duration(milliseconds: 700));
+        expect(a.holds.last['phase'], 2);
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pumpAndSettle();
+        expect(a.holds.where((p) => p['phase'] == 2), hasLength(1));
+        expect(a.commits, 1);
+        expect(home, findsOneWidget);
+        expect(_dawn, findsNothing);
+        expect(
+          find.byKey(const ValueKey('profile-navigation-button')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(Navigator.of(t.element(home)).canPop(), false);
+      },
+    );
+  }
+
+  testWidgets(
+    'Other pointers, exit radius, Back, cancel and lifecycle stop only the owner',
+    (t) async {
+      final a = await signup(t);
+      final center = t.getCenter(_startButton);
+      final first = await t.startGesture(center, pointer: 1);
+      final extra = await t.startGesture(center, pointer: 2);
+      await extra.up();
+      await t.pump(const Duration(milliseconds: 650));
+      expect(a.holds, hasLength(1));
+      expect(a.stops, isEmpty);
+      await first.moveTo(center + const Offset(85, 0));
+      await first.up();
+      await t.pump(const Duration(milliseconds: 190));
+      final back = await t.startGesture(center);
+      await t.binding.handlePopRoute();
+      await back.up();
+      final cancel = await t.startGesture(center);
+      await cancel.cancel();
+      final lost = await t.startGesture(center);
+      await t.pump(const Duration(milliseconds: 900));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await lost.up();
+      await t.pumpAndSettle();
+      expect(a.holds.map((p) => p['phase']), [0, 0, 0, 0]);
+      expect(a.stops, a.holds.map((p) => p['session']));
+      final finish = await t.startGesture(center);
+      await t.pump(const Duration(milliseconds: 3410));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await finish.up();
+      await t.pumpAndSettle();
+      expect(a.holds.last['phase'], 1);
+      expect(_startButton, findsNothing);
+      expect(find.byType(NavigationShell), findsOneWidget);
+      expect(a.commits, 1);
+    },
+  );
+
+  testWidgets(
+    'A stalled frame cannot replay a burst or leave an active finger on home',
+    (t) async {
+      final a = await signup(t);
+      final finger = await t.startGesture(t.getCenter(_startButton));
+      await t.pump(const Duration(milliseconds: 4600));
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(a.holds.map((p) => p['phase']), [0]);
+      expect(_startButton, findsNothing);
+      expect(diary.draft, isNull);
+      expect(a.commits, 1);
+    },
+  );
+
+  for (final mode in [
+    'muted',
+    'unsupported',
+    'reduced',
+    'keyboard',
+    'semantics',
+  ]) {
+    testWidgets('Start with $mode', (t) async {
+      final a = await signup(t, reduced: mode == 'reduced');
+      if (mode == 'muted') diary.vibrate = false;
+      if (mode == 'unsupported') a.missingMotor = true;
+      if (mode == 'keyboard') {
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      } else if (mode == 'semantics') {
+        t.semantics.tap(find.semantics.byLabel('Начать'));
+      } else if (mode == 'reduced') {
+        await t.tap(_startButton);
+      } else {
+        final g = await t.startGesture(t.getCenter(_startButton));
+        await t.pump(const Duration(milliseconds: 3300));
+        await g.up();
+        await t.pump(const Duration(milliseconds: 700));
+        await t.pump(const Duration(milliseconds: 400));
+      }
+      await t.pumpAndSettle();
+      expect(a.holds, isEmpty);
+      expect(_startButton, findsNothing);
+      expect(a.commits, 1);
+    });
+  }
   for (final create in [true, false]) {
     final submit = create ? 'Создать аккаунт' : 'Войти';
     testWidgets('$submit opens sunrise without requesting autofill or saving', (
@@ -127,6 +496,7 @@ void main() {
       final auth = await _start(t);
       t.testTextInput.log.clear();
       await _fill(t, create: create);
+      if (create) await _level(t);
       await t.tap(find.text(submit));
       await t.pump();
       await t.pump();
@@ -205,9 +575,10 @@ void main() {
     await t.enterText(_field(2), 'North421');
     await t.pump();
     expect(find.text('Пароли совпадают'), findsOneWidget);
+    await _level(t);
     await _tap(t, 'Создать аккаунт');
     expect(auth.commits, 1);
-    expect(find.text('Аккаунт создан'), findsOneWidget);
+    expect(_startButton, findsOneWidget);
     store.pulse?.cancel();
   });
 
@@ -237,7 +608,7 @@ void main() {
     },
   );
 
-  testWidgets('R02–R07 one signup, linear time, no replay, explicit open', (
+  testWidgets('R02–R39 one signup, linear time, no replay, hold to open', (
     t,
   ) async {
     final auth = await _start(t);
@@ -246,37 +617,47 @@ void main() {
     expect(t.getTopLeft(_field(0)).dy, closeTo(311, 2));
     expect(t.getTopLeft(_field(2)).dy, closeTo(519, 3));
     expect(find.text('Пароли совпадают'), findsOneWidget);
+    await _level(t);
     auth.wait = Completer<void>();
     await t.tap(find.text('Создать аккаунт'));
     await t.tap(find.text('Создать аккаунт'));
     await t.pump();
     expect(auth.attempts, 1);
-    expect(find.text('Создаём аккаунт…'), findsOneWidget);
+    expect(find.text('Создаём аккаунт'), findsOneWidget);
     auth.wait!.complete();
     await t.pump();
     await t.pump();
     expect(auth.commits, 1);
-    expect(find.text('Аккаунт создан'), findsOneWidget);
-    expect(find.text('Climber'), findsWidgets);
+    final success = t.widget<StartTransition>(find.byType(StartTransition));
+    expect(success.login, 'Climber');
+    expect(success.category, 'до 80 кг');
     expect(diary.name, isEmpty);
     await t.pump(const Duration(milliseconds: 499));
+    expect(
+      find.bySemanticsLabel(RegExp('Аккаунт создан.*Climber.*до 80 кг')),
+      findsOneWidget,
+    );
     expect(auth.haptics, isEmpty);
     await t.pump(const Duration(milliseconds: 1));
     expect(auth.haptics, [true]);
     expect(auth.pulses, sunrisePulses(500));
     await t.pump(const Duration(milliseconds: 631));
     expect(_progress(t), closeTo(.435, .002));
-    expect(find.text('Открыть дневник').hitTestable(), findsNothing);
+    expect(_startButton, findsNothing);
     t.view.physicalSize = const Size(400, 870);
     await t.pump(const Duration(milliseconds: 377));
     expect(_progress(t), closeTo(.58, .002));
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 3));
     expect(_progress(t), 1);
-    await _tap(t, 'Открыть дневник');
+    final hold = await t.startGesture(t.getCenter(_startButton));
+    await t.pump(const Duration(milliseconds: 3300));
+    await hold.up();
+    await t.pump(const Duration(milliseconds: 1100));
     expect(auth.haptics, [true]);
     expect(find.byType(NavigationShell), findsOneWidget);
-    expect(find.byType(AccessScreen, skipOffstage: false), findsNothing);
+    expect(_startButton, findsNothing);
+    expect(auth.commits, 1);
     expect(find.byType(TextField, skipOffstage: false), findsNothing);
     store.pulse?.cancel();
   });
@@ -323,8 +704,8 @@ void main() {
   ) async {
     final auth = await _start(t);
     auth.vibrate = false;
-    await _fill(t);
-    await _tap(t, 'Создать аккаунт');
+    await _fill(t, create: false);
+    await _tap(t, 'Войти');
     expect(_progress(t), 1);
     expect(auth.haptics, isEmpty);
     store.pulse?.cancel();
@@ -335,6 +716,7 @@ void main() {
   ) async {
     final auth = await _start(t);
     await _fill(t);
+    await _level(t);
     await t.tap(find.text('Создать аккаунт'));
     await t.pump();
     await t.pump();
@@ -356,6 +738,7 @@ void main() {
   ) async {
     final auth = await _start(t);
     await _fill(t);
+    await _level(t);
     await t.tap(find.text('Создать аккаунт'));
     await t.pump();
     await t.pump();
@@ -380,6 +763,7 @@ void main() {
     (t) async {
       final auth = await _start(t);
       await _fill(t);
+      await _level(t);
       await t.tap(find.text('Создать аккаунт'));
       await t.pump();
       await t.pump();
@@ -425,15 +809,17 @@ void main() {
       await t.pump();
       expect(t.widget<TextField>(_field(1)).obscureText, false);
       auth.failure = const AccessFailure(AccessProblem.taken, 'test_2');
+      await _level(t);
       await _tap(t, 'Создать аккаунт');
       await _tap(t, 'Взять test_2');
       expect(t.widget<TextField>(_field(0)).controller!.text, 'test_2');
       auth.failure = const AccessFailure(AccessProblem.offline);
+      await _tap(t, 'Далее');
       await _tap(t, 'Создать аккаунт');
       expect(find.textContaining('Нет подключения'), findsOneWidget);
       expect(auth.commits, 0);
       auth.failure = null;
-      await _tap(t, 'Повторить');
+      await _tap(t, 'Создать аккаунт');
       expect(auth.active!.login, 'test_2');
       store.pulse?.cancel();
     },

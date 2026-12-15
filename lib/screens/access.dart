@@ -5,11 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../accounts.dart';
+import '../domain/registration.dart';
 import '../ui.dart';
+import '../widgets/start_transition.dart';
 import '../widgets/sunrise.dart';
 import 'navigation_shell.dart';
 
 part 'access_form.dart';
+part 'registration_level.dart';
 
 PageRoute<void> _fade(BuildContext context, Widget page, int ms) {
   final duration = Duration(
@@ -70,11 +73,13 @@ Future<void> sunriseHaptics(bool play, {int elapsedMs = sunriseCueMs}) async {
   }
 }
 
-/// R01 / R07 / R23 share the same landscape, logo and baseline.
+/// The existing login and the onboarding scene share the same sunrise clock.
 class AccessScreen extends StatefulWidget {
-  const AccessScreen({super.key, this.login, this.created = false});
+  const AccessScreen({super.key, this.login, this.art, this.category});
   final String? login;
-  final bool created;
+  final String? category;
+  final StartArt? art;
+  bool get created => art != null;
 
   @override
   State<AccessScreen> createState() => _AccessScreenState();
@@ -86,7 +91,6 @@ class _AccessScreenState extends State<AccessScreen>
     vsync: this,
     duration: sunriseDuration,
   );
-  late final _reveal = _dawn.drive(CurveTween(curve: const Interval(.8, 1)));
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
   bool _hapticsStarted = false;
@@ -236,7 +240,7 @@ class _AccessScreenState extends State<AccessScreen>
 
   List<Widget> _result(double factor) => [
     gap(9),
-    _Heading(widget.created ? 'Аккаунт создан' : 'С возвращением!'),
+    const _Heading('С возвращением!'),
     gap(27 * factor),
     const Text(
       'Вы вошли как',
@@ -254,41 +258,27 @@ class _AccessScreenState extends State<AccessScreen>
       ),
     ),
     gap(100 * factor),
-    if (widget.created)
-      AnimatedBuilder(
-        animation: _reveal,
-        builder: (_, child) => IgnorePointer(
-          ignoring: _reveal.value == 0,
-          child: Opacity(opacity: _reveal.value, child: child),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            action(
-              'Открыть дневник',
-              _open,
-              warm: true,
-              forward: true,
-              height: 52,
-            ),
-            gap(26 * factor),
-            label('Аватар можно изменить в профиле.', align: TextAlign.center),
-          ],
-        ),
-      )
-    else
-      const Padding(
-        padding: EdgeInsets.only(top: 16),
-        child: Text(
-          'Открываем дневник…',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: muted, fontSize: 15),
-        ),
+    const Padding(
+      padding: EdgeInsets.only(top: 16),
+      child: Text(
+        'Открываем дневник…',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: muted, fontSize: 15),
       ),
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
+    if (widget.art case final art?) {
+      return StartTransition(
+        dawn: _dawn,
+        art: art,
+        login: widget.login!,
+        category: widget.category!,
+        home: const NavigationShell(),
+      );
+    }
     final padding = MediaQuery.viewPaddingOf(context);
     return PopScope(
       canPop: !_success && !_busy,

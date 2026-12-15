@@ -18,6 +18,10 @@ class _AccessFormState extends State<_AccessForm> {
   final _buttonKey = GlobalKey();
   AccessFailure? _failure;
   bool _busy = false, _committing = false;
+  bool _level = false, _adult = false;
+  String _group = '';
+  final _weight = TextEditingController();
+  int? get _grams => RegistrationLevel.parseWeight(_weight.text);
   double _inset = 0;
   bool get _create => widget.create;
   String get _login => _text[0].text;
@@ -33,6 +37,7 @@ class _AccessFormState extends State<_AccessForm> {
       _failure?.problem != AccessProblem.denied &&
       _login.isNotEmpty &&
       _password.isNotEmpty &&
+      (!_level || (_grams != null && _group.isNotEmpty && _adult)) &&
       (!_create ||
           (loginError(_login) == null &&
               passwordError(_password) == null &&
@@ -62,7 +67,7 @@ class _AccessFormState extends State<_AccessForm> {
 
   void _revealField() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || !_scroll.hasClients || _level) return;
       if (_inset == 0) {
         if (!_busy) _scroll.jumpTo(0);
         return;
@@ -83,6 +88,7 @@ class _AccessFormState extends State<_AccessForm> {
 
   @override
   void dispose() {
+    _weight.dispose();
     for (final node in _focus) {
       node.dispose();
     }
@@ -95,18 +101,36 @@ class _AccessFormState extends State<_AccessForm> {
 
   bool get _current => mounted && ModalRoute.of(context)?.isCurrent == true;
 
+  void _step(bool level) {
+    FocusScope.of(context).unfocus();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() {
+      _level = level;
+      _failure = null;
+    });
+  }
+
   Future<void> _submit() async {
     if (_busy || !_current) return;
     if (!_valid) {
       setState(() => _checked.addAll([0, 1, 2]));
       return;
     }
+    if (_create && !_level) {
+      _step(true);
+      return;
+    }
+    final level = _level
+        ? RegistrationLevel(_grams!, _group, adult: _adult)
+        : null;
     setState(() {
       _busy = true;
       _failure = null;
     });
     FocusScope.of(context).unfocus();
     try {
+      final art = _create ? await StartArt.load() : null;
+      if (!_current) return;
       final result = await store.accounts.authenticate(
         _login,
         _password,
@@ -115,6 +139,7 @@ class _AccessFormState extends State<_AccessForm> {
       if (!_current) return;
       final entered = await store.enter(
         result,
+        level: level,
         stillHere: () => _current,
         committing: () => setState(() => _committing = true),
       );
@@ -124,7 +149,11 @@ class _AccessFormState extends State<_AccessForm> {
       TextInput.finishAutofillContext(shouldSave: false);
       _root(
         context,
-        AccessScreen(login: result.profile.login!, created: _create),
+        AccessScreen(
+          login: result.profile.login!,
+          art: art,
+          category: level == null ? null : categoryText(category(level.weight)),
+        ),
         250,
       );
     } catch (e) {
@@ -134,6 +163,7 @@ class _AccessFormState extends State<_AccessForm> {
         _failure = e is AccessFailure
             ? e
             : const AccessFailure(AccessProblem.storage);
+        if (_taken) _level = false;
       });
     }
   }
@@ -341,11 +371,21 @@ class _AccessFormState extends State<_AccessForm> {
   );
 
   Widget _submitButton() {
-    final (label, icon) = switch ((_busy, _retry, _create)) {
-      (true, _, true) => ('Создаём аккаунт…', null),
-      (true, _, false) => ('Входим…', null),
-      (_, true, _) => ('Повторить', Icons.refresh_rounded),
-      (_, _, true) => ('Создать аккаунт', Icons.person_add_alt_1),
+    if (_create) {
+      return Padding(
+        key: _buttonKey,
+        padding: EdgeInsets.only(bottom: _inset > 0 ? 16 : 0),
+        child: action(
+          'Далее',
+          _valid ? _submit : null,
+          warm: true,
+          forward: true,
+        ),
+      );
+    }
+    final (label, icon) = switch ((_busy, _retry)) {
+      (true, _) => ('Входим…', null),
+      (_, true) => ('Повторить', Icons.refresh_rounded),
       _ => ('Войти', Icons.login),
     };
     return Padding(
@@ -388,6 +428,21 @@ class _AccessFormState extends State<_AccessForm> {
     );
   }
 
+  Widget _levelFields(_Layout layout) => _LevelFields(
+    layout: layout,
+    busy: _busy,
+    weight: _weight,
+    group: _group,
+    adult: _adult,
+    error: _retry ? _feedback(0) : null,
+    onChange: (group, adult) => setState(() {
+      _failure = null;
+      _group = group;
+      _adult = adult;
+    }),
+    submit: _valid ? _submit : null,
+  );
+
   Widget _content(BuildContext context, BoxConstraints box) {
     final padding = MediaQuery.viewPaddingOf(context);
     final top = math.max(31.0, padding.top + 4);
@@ -428,11 +483,16 @@ class _AccessFormState extends State<_AccessForm> {
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(
                   18,
-                  height - header - layout.overlap,
+                  _level
+                      ? (_levelTop(layout, height) - header).clamp(
+                          0,
+                          double.infinity,
+                        )
+                      : height - header - layout.overlap,
                   18,
                   keyboard ? 18 : padding.bottom + 20,
                 ),
-                child: _fields(layout),
+                child: _level ? _levelFields(layout) : _fields(layout),
               ),
             ),
             Positioned(
@@ -443,12 +503,30 @@ class _AccessFormState extends State<_AccessForm> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  logo(width: 101),
+                  logo(width: _create ? math.min(101, width * .31) : 101),
+                  if (_create)
+                    Positioned(
+                      right: 14,
+                      child: SizedBox(
+                        width: math.min(84, width * .25),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: label('Шаг ${_level ? 2 : 1} из 2', size: 13),
+                        ),
+                      ),
+                    ),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: BackButton(
                       color: Colors.white,
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: () {
+                        if (_level) {
+                          if (!_busy) _step(false);
+                        } else {
+                          Navigator.of(context).maybePop();
+                        }
+                      },
                     ),
                   ),
                 ],
@@ -462,7 +540,10 @@ class _AccessFormState extends State<_AccessForm> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_committing,
+    canPop: !_level && !_committing,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && _level && !_busy) _step(false);
+    },
     child: Scaffold(
       backgroundColor: nightColor,
       body: LayoutBuilder(builder: _content),

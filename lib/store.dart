@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'accounts.dart';
 import 'domain/journal.dart';
 import 'domain/progress.dart';
+import 'domain/registration.dart';
 import 'domain/backup.dart';
 
 export 'accounts.dart' show local;
@@ -82,18 +83,30 @@ class DiaryStore extends ChangeNotifier {
 
   Future<bool> enter(
     PendingProfile candidate, {
+    RegistrationLevel? level,
     required bool Function() stillHere,
     required VoidCallback committing,
   }) async {
     if (_switching || saving || profile != null) return false;
     _switching = true;
     try {
+      if (level != null &&
+          (candidate.register == null || candidate.profile.login == null)) {
+        throw StateError('Initial measurements require a new account');
+      }
+      final initial = level?.initialJournal();
+      if (initial != null) validate(initial);
       return await _load(
         candidate.profile,
+        initial: initial,
         commit: () async {
           if (!stillHere()) return false;
           committing();
-          await candidate.commit();
+          if (initial == null) {
+            await candidate.commit();
+          } else {
+            await candidate.register!(jsonEncode(initial.meta()));
+          }
           return true;
         },
       );
@@ -116,14 +129,23 @@ class DiaryStore extends ChangeNotifier {
     }
   }
 
-  Future<bool> _load(Profile? next, {Future<bool> Function()? commit}) async {
+  Future<bool> _load(
+    Profile? next, {
+    Journal? initial,
+    Future<bool> Function()? commit,
+  }) async {
     final db = next == null
         ? null
         : await local.invokeMapMethod<String, dynamic>('open', next.id);
     final sessions = db == null
         ? <String>[]
         : List<String>.from(db['sessions']);
-    final journal = db == null ? Journal() : decode(db['meta'], sessions);
+    if (initial != null && db != null) {
+      throw StateError('Journal already exists');
+    }
+    final journal = db == null
+        ? initial ?? Journal()
+        : decode(db['meta'], sessions);
     final saved = {
       for (final row in sessions) jsonDecode(row)['id'] as String: row,
     };

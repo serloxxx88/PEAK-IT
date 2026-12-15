@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:peakit/accounts.dart';
 import 'package:peakit/domain/backup.dart';
+import 'package:peakit/domain/registration.dart';
 import 'package:peakit/ui.dart';
 
 void main() {
@@ -23,9 +24,17 @@ void main() {
       final accounts = db.accounts;
       final id = DateTime.now().microsecondsSinceEpoch;
       final a = 'A_$id', b = 'B_$id', password = ' test 🏔 $id ';
-      Future<void> enter(PendingProfile user) async {
+      Future<void> enter(
+        PendingProfile user, {
+        RegistrationLevel? level,
+      }) async {
         expect(
-          await db.enter(user, stillHere: () => true, committing: () {}),
+          await db.enter(
+            user,
+            level: level,
+            stillHere: () => true,
+            committing: () {},
+          ),
           isTrue,
         );
         expect(db.profile!.id, user.profile.id);
@@ -41,7 +50,13 @@ void main() {
       final original = jsonEncode(db.data);
       await leave();
       final alice = await accounts.authenticate(a, password, create: true);
-      await enter(alice);
+      final stale = await accounts.authenticate(a, password, create: true);
+      await enter(
+        alice,
+        level: const RegistrationLevel(78500, 'F', adult: true),
+      );
+      expect(db.data.body.single.value, 78500);
+      expect(db.data.periods.single.key, 'F80');
       final workout = Session(today(), [
         Move(catalog.first, sets: [Entry(g: 40000, reps: 5)]),
       ]);
@@ -59,6 +74,21 @@ void main() {
       expect(db.profile!.login, a);
       expect(db.data.draft!.id, workout.id);
       await leave();
+
+      // Both requests cleared the login check before either was activated.
+      // The UNIQUE constraint now fails inside the attached transaction.
+      await expectLater(
+        db.enter(
+          stale,
+          level: const RegistrationLevel(80100, 'M', adult: true),
+          stillHere: () => true,
+          committing: () {},
+        ),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(db.profile, isNull);
+      expect(await accounts.restore(), isNull);
+      expect(await local.invokeMethod('open', stale.profile.id), isNull);
 
       await expectLater(
         accounts.authenticate(a.toLowerCase(), password, create: true),
@@ -92,7 +122,9 @@ void main() {
         throwsFormatException,
       );
       final bob = await accounts.authenticate(b, shortPassword, create: true);
-      await enter(bob);
+      await enter(bob, level: const RegistrationLevel(80100, 'M', adult: true));
+      expect(db.data.body.single.value, 80100);
+      expect(db.data.periods.single.key, 'M90');
       expect(db.data.draft, isNull);
       expect(db.data.background, AppBackground.black);
       expect(await local.invokeMethod('previous', bob.profile.id), isNull);
@@ -112,6 +144,8 @@ void main() {
       );
       expect(db.profile!.login, a);
       expect(db.data.name, 'Алиса');
+      expect(db.data.body.single.value, 78500);
+      expect(db.data.periods.single.key, 'F80');
       expect(db.data.background, AppBackground.mountain);
       expect(db.data.draft!.id, workout.id);
       final previous = await local.invokeMapMethod<String, dynamic>(
@@ -128,6 +162,7 @@ void main() {
       await leave();
       await enter(await accounts.authenticate(b, shortPassword, create: false));
       expect(db.data.name, 'Борис');
+      expect(db.data.periods.single.key, 'M90');
       await leave();
       await enter(accounts.guest());
       expect(jsonEncode(db.data), original);

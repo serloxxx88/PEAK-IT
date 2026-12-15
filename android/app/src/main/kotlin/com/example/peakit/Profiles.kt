@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.security.MessageDigest
 
 // Credentials never enter the journal, including its ZIP and restore snapshots.
-internal class Profiles(context: Context) : SQLiteOpenHelper(context, "profiles.db", null, 1) {
+internal class Profiles(private val context: Context) : SQLiteOpenHelper(context, "profiles.db", null, 1) {
     private var verified: String? = null
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -62,8 +62,39 @@ internal class Profiles(context: Context) : SQLiteOpenHelper(context, "profiles.
 
     // One transaction for a new identity and the persistent login. No writes
     // are made while the user is still free to cancel password verification.
-    fun activate(id: String, login: String?, salt: ByteArray?, verifier: ByteArray?) {
+    fun activate(id: String, login: String?, salt: ByteArray?, verifier: ByteArray?, initialMeta: String?) {
         val db = writableDatabase
+        if (initialMeta == null) {
+            commit(db, id, login, salt, verifier, null)
+            return
+        }
+        // The diary schema was prepared by open(). Both files participate in
+        // one SQLite rollback-journal transaction. Never replace existing state.
+        require(id != GUEST && login != null)
+        val path = context.getDatabasePath(file(id)).absolutePath
+        db.execSQL("ATTACH DATABASE ? AS fresh", arrayOf(path))
+        try {
+            // ATTACH disables Android's WAL pool, but a database file can
+            // retain WAL mode. Require rollback journals on both files so
+            // SQLite can recover the pair together after a power loss.
+            for (name in listOf("main", "fresh")) {
+                db.rawQuery("PRAGMA $name.journal_mode=DELETE", null).use {
+                    check(it.moveToFirst() && it.getString(0).equals("delete", ignoreCase = true))
+                }
+            }
+            commit(db, id, login, salt, verifier, initialMeta)
+        } finally {
+            // A cleanup error after COMMIT must not invite duplicate signup.
+            try {
+                db.execSQL("DETACH DATABASE fresh")
+            } catch (_: android.database.SQLException) {
+                close()
+            }
+        }
+    }
+
+    private fun commit(db: SQLiteDatabase, id: String, login: String?, salt: ByteArray?,
+                       verifier: ByteArray?, initialMeta: String?) {
         db.beginTransaction()
         try {
             check(current() == null)
@@ -71,6 +102,9 @@ internal class Profiles(context: Context) : SQLiteOpenHelper(context, "profiles.
                 require(id != GUEST && login.matches(Regex("[a-zA-Z0-9_]{3,24}")))
                 require(salt?.size == 16 && verifier?.size == 32)
                 db.execSQL("INSERT INTO profiles VALUES(?,?,?,?,1)", arrayOf(id, login, salt, verifier))
+                if (initialMeta != null) {
+                    db.execSQL("INSERT INTO fresh.state(id, payload) VALUES(1, ?)", arrayOf(initialMeta))
+                }
             } else if (id != GUEST) {
                 check(verified == id)
             }
