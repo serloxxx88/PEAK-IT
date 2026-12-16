@@ -382,8 +382,18 @@ void main() {
         final button = t.getRect(_startButton);
         expect(button.height, greaterThanOrEqualTo(48));
         expect(button.bottom, lessThanOrEqualTo(height - bottom));
+        final quote = find.text('Майк Ментцер');
+        final author = t.element(quote);
+        final position = t.getRect(quote);
+        expect(position.top, greaterThan(top));
+        expect(
+          position.bottom,
+          lessThan(t.getTopLeft(find.text('Главная').first).dy),
+        );
         await t.tap(_startButton);
         await t.pumpAndSettle();
+        expect(identical(t.element(quote), author), isTrue);
+        expect(t.getRect(quote), position);
         expect(find.byType(NavigationShell), findsOneWidget);
         expect(t.takeException(), isNull);
       },

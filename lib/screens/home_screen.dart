@@ -5,6 +5,7 @@ import 'workout.dart';
 import 'plans.dart';
 import 'athlete.dart';
 import '../widgets/home_rating.dart';
+import '../widgets/bench/bench_sequence.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -180,27 +181,30 @@ class _HomeState extends State<HomeScreen> {
             children: [
               logo(width: 221 * scale),
               gap(compact ? 4 : 9),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: const Column(
-                    children: [
-                      Text(
-                        'Больше не значит лучше. Нужно ровно столько, сколько требуется',
-                        style: TextStyle(
-                          color: Color(0xFFB2B2B5),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+              const Flexible(
+                child: BenchHomeQuote(
+                  background: AppColors.navigationBackground,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      children: [
+                        Text(
+                          'Больше не значит лучше. Нужно ровно столько, сколько требуется',
+                          style: TextStyle(
+                            color: Color(0xFFB2B2B5),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                      Text(
-                        'Майк Ментцер',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF8F8F94),
+                        Text(
+                          'Майк Ментцер',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF8F8F94),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

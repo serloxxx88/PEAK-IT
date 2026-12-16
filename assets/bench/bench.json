@@ -113,7 +113,6 @@
       "from": 17400,
       "duration": 9000,
       "frames": 540,
-      "wait": "bar.png",
       "pulses": [
         {
           "kind": "shake",

@@ -6,6 +6,70 @@ import 'package:flutter/services.dart';
 
 enum _Step { dawn, waiting, running, finale, leaving, done }
 
+// Only the background behind the real quote changes during the handoff.
+// The text keeps its original layout, font scaling and position on Home.
+class BenchHomeQuote extends StatelessWidget {
+  const BenchHomeQuote({
+    super.key,
+    required this.background,
+    required this.child,
+  });
+  final Color background;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_QuoteScope>();
+    if (scope == null) return child;
+    return Stack(
+      key: scope.anchor,
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        // Cover fractional pixels at the mask edge without moving the text.
+        Positioned.fill(
+          left: -1,
+          top: -1,
+          right: -1,
+          bottom: -1,
+          child: AnimatedBuilder(
+            animation: scope.exit,
+            builder: (_, _) => ColoredBox(
+              color: Color.lerp(
+                Colors.black,
+                background,
+                _homeFade(scope.exit.value),
+              )!,
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _QuoteScope extends InheritedWidget {
+  const _QuoteScope({
+    required this.anchor,
+    required this.exit,
+    required super.child,
+  });
+  final GlobalKey anchor;
+  final Animation<double> exit;
+
+  @override
+  bool updateShouldNotify(_QuoteScope old) =>
+      exit != old.exit || anchor != old.anchor;
+}
+
+const _exitDuration = 1630;
+double _homeFade(double fraction) => _BenchSequenceState._flow(
+  290,
+  _exitDuration.toDouble(),
+  fraction * _exitDuration,
+);
+
 /// Wrap the single, live NavigationShell. Put ratingKey on the actual HomeRating.
 /// success contains the mountain, wordmark, login and weight class, without controls.
 class BenchSequence extends StatefulWidget {
@@ -32,11 +96,11 @@ class BenchSequence extends StatefulWidget {
 class _BenchSequenceState extends State<BenchSequence>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _channel = MethodChannel('peakit/bench31');
-  static const _path = 'assets/bench/';
   static int _serial = 0;
   static int? _owner;
   final _session = ++_serial;
   final _stack = GlobalKey();
+  final _quoteKey = GlobalKey();
   final _clock = ValueNotifier<int>(0);
   late final AnimationController _anim;
   _Step _step = _Step.dawn;
@@ -44,7 +108,7 @@ class _BenchSequenceState extends State<BenchSequence>
   int? _texture;
   bool _ready = false, _introStarted = false, _reduced = false;
   bool _interrupted = false, _continueClock = false;
-  Rect? _rating;
+  Rect? _rating, _quote;
 
   @override
   void initState() {
@@ -123,7 +187,7 @@ class _BenchSequenceState extends State<BenchSequence>
       return;
     }
     _texture = id;
-    await _prepare();
+    await _call('prepare');
   }
 
   Future<Object?> _call(String method, [String? file]) async {
@@ -145,23 +209,6 @@ class _BenchSequenceState extends State<BenchSequence>
       }
       return null;
     }
-  }
-
-  Future<void> _prepare() async {
-    if (_index == 6) {
-      var broken = false;
-      await precacheImage(
-        const AssetImage('${_path}bar.png'),
-        context,
-        onError: (_, _) => broken = true,
-      );
-      if (!mounted || _owner != _session) return;
-      if (broken) {
-        _fallback();
-        return;
-      }
-    }
-    await _call('prepare');
   }
 
   void _time(int length, [int position = 0]) {
@@ -206,7 +253,7 @@ class _BenchSequenceState extends State<BenchSequence>
             _index++;
             _ready = false;
           });
-          unawaited(_prepare());
+          unawaited(_call('prepare'));
         }
     }
   }
@@ -222,7 +269,12 @@ class _BenchSequenceState extends State<BenchSequence>
   }
 
   void _measure() {
-    final box = widget.ratingKey.currentContext?.findRenderObject();
+    _rating = _bounds(widget.ratingKey);
+    _quote = _bounds(_quoteKey);
+  }
+
+  Rect? _bounds(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
     final stack = _stack.currentContext?.findRenderObject();
     if (box is RenderBox &&
         stack is RenderBox &&
@@ -234,8 +286,9 @@ class _BenchSequenceState extends State<BenchSequence>
       final b = stack.globalToLocal(
         box.localToGlobal(box.size.bottomRight(Offset.zero)),
       );
-      if (a.isFinite && b.isFinite) _rating = Rect.fromPoints(a, b);
+      if (a.isFinite && b.isFinite) return Rect.fromPoints(a, b);
     }
+    return null;
   }
 
   void _fallback() {
@@ -262,7 +315,7 @@ class _BenchSequenceState extends State<BenchSequence>
       return;
     }
     setState(() => _step = _Step.leaving);
-    _time(1630);
+    _time(_exitDuration);
     if (widget.sound) unawaited(_call('sound', 'start.m4a'));
   }
 
@@ -417,31 +470,25 @@ class _BenchSequenceState extends State<BenchSequence>
     final leaving = _step == _Step.leaving;
     final ms = _clock.value;
     final t = leaving ? 8640 : ms;
-    final alpha = leaving ? 1 - _flow(290, 1630, ms) : 1.0;
+    final alpha = leaving ? 1 - _homeFade(_anim.value) : 1.0;
     final end = leaving ? 1 - _ease(0, 730, ms) : 1.0;
     final panel = _rating;
     final k = (panel?.width ?? size.width) / 402;
-    final drift = _flow(800, 3450, t);
-    // The full sprite slides off the left edge. Its right plate (x=320.5)
-    // meets the first disc in HomeRating (x=50) in the same 402 dp grid.
+    final drift = post ? _flow(800, 3450, t) : 0.0;
+    // Keep the entire last frame of drop.mp4. Its right plate centre is
+    // (641, 784) in the 804 × 1748 video, (50, 48) in HomeRating's grid.
     final landing = Rect.fromLTWH(
       (panel?.left ?? 0) + (50 - 320.5) * k,
-      (panel?.top ?? size.height * .24) + 14.5 * k,
+      (panel?.top ?? size.height * .24) + (48 - 392) * k,
       402 * k,
-      67 * k,
+      874 * k,
     );
-    final src = Rect.fromLTWH(
-      area.left,
-      area.top + 358.5 * unit,
-      area.width,
-      67 * unit,
-    );
-    final bar = Rect.lerp(
-      src,
+    final frame = Rect.lerp(
+      area,
       landing,
       drift,
     )!.translate(0, -68 * unit * drift * (1 - drift));
-    final reveal = _flow(5520, 6650, t);
+    final reveal = post ? _flow(5520, 6650, t) : 0.0;
     final active = _step == _Step.waiting && _ready && _index > 0;
     final first = _index == 0;
     final tap = _step == _Step.running && !first
@@ -465,43 +512,48 @@ class _BenchSequenceState extends State<BenchSequence>
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (!post) ...[
-          const ColoredBox(color: Colors.black),
-          // Keep the last decoded frame in place until the next press.
-          if (_texture != null)
-            Positioned.fromRect(
-              rect: area,
-              child: Texture(textureId: _texture!),
+        CustomPaint(
+          painter: _Shade(
+            panel,
+            _quote,
+            alpha,
+            post ? _ease(6650, 7460, t) : 0,
+          ),
+        ),
+        // Fade the complete scene as one layer. This keeps the frame's black
+        // background and the empty area beside it identical during the reveal.
+        if (reveal < 1)
+          Opacity(
+            opacity: 1 - reveal,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: Colors.black),
+                if (_texture != null)
+                  Positioned.fromRect(
+                    rect: frame,
+                    child: Texture(textureId: _texture!),
+                  ),
+                if (post && panel != null && t >= 3750)
+                  Positioned(
+                    left: panel.left + 125.765 * k,
+                    top: panel.top + 14.602 * k,
+                    width: 50.281 * k,
+                    height: 50.281 * k,
+                    child: Opacity(
+                      opacity: _ease(3750, 4350, t),
+                      child: widget.badge(_ease(4600, 5350, t)),
+                    ),
+                  ),
+              ],
             ),
+          ),
+        if (!post) ...[
           if (first)
             Opacity(opacity: 1 - _ease(850, 1600, t), child: widget.success),
           if (buttonAlpha > 0.001)
             _button(size, 'Выжать', active ? _play : null, buttonAlpha, tap),
         ] else ...[
-          CustomPaint(painter: _Shade(panel, alpha, reveal)),
-          if (_texture != null && reveal < 1)
-            Positioned.fromRect(
-              rect: bar,
-              child: Opacity(
-                opacity: 1 - reveal,
-                child: Image.asset(
-                  '${_path}bar.png',
-                  fit: BoxFit.fill,
-                  excludeFromSemantics: true,
-                ),
-              ),
-            ),
-          if (panel != null && t >= 3750 && reveal < 1)
-            Positioned(
-              left: panel.left + 125.765 * k,
-              top: panel.top + 14.602 * k,
-              width: 50.281 * k,
-              height: 50.281 * k,
-              child: Opacity(
-                opacity: _ease(3750, 4350, t) * (1 - reveal),
-                child: widget.badge(_ease(4600, 5350, t)),
-              ),
-            ),
           if (t >= 6650)
             Positioned(
               top: quoteTop,
@@ -570,7 +622,18 @@ class _BenchSequenceState extends State<BenchSequence>
             excluding: !done,
             child: ExcludeSemantics(
               excluding: !done,
-              child: IgnorePointer(ignoring: !done, child: widget.home),
+              child: IgnorePointer(
+                ignoring: !done,
+                child: _QuoteScope(
+                  anchor: _quoteKey,
+                  exit: done
+                      ? kAlwaysCompleteAnimation
+                      : _step == _Step.leaving
+                      ? _anim
+                      : kAlwaysDismissedAnimation,
+                  child: widget.home,
+                ),
+              ),
             ),
           ),
           if (!done)
@@ -589,30 +652,34 @@ class _BenchSequenceState extends State<BenchSequence>
 }
 
 class _Shade extends CustomPainter {
-  _Shade(this.slot, this.alpha, this.reveal);
-  final Rect? slot;
-  final double alpha, reveal;
+  _Shade(this.slot, this.quote, this.alpha, this.quoteReveal);
+  final Rect? slot, quote;
+  final double alpha, quoteReveal;
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
     final paint = Paint()..color = Colors.black.withValues(alpha: alpha);
-    final rect = slot;
-    if (rect == null || reveal == 0) {
-      canvas.drawRect(bounds, paint);
-      return;
-    }
     final mask = Path()
       ..fillType = PathFillType.evenOdd
-      ..addRect(bounds)
-      ..addRect(rect.intersect(bounds));
+      ..addRect(bounds);
+    if (slot case final panel? when panel.overlaps(bounds)) {
+      mask.addRect(panel.intersect(bounds));
+    }
+    if (quote case final rect? when quoteReveal > 0 && rect.overlaps(bounds)) {
+      mask.addRect(rect.intersect(bounds));
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = Colors.black.withValues(alpha: alpha * (1 - quoteReveal)),
+      );
+    }
     canvas.drawPath(mask, paint);
-    canvas.drawRect(
-      rect,
-      paint..color = Colors.black.withValues(alpha: alpha * (1 - reveal)),
-    );
   }
 
   @override
   bool shouldRepaint(_Shade old) =>
-      old.slot != slot || old.alpha != alpha || old.reveal != reveal;
+      old.slot != slot ||
+      old.quote != quote ||
+      old.alpha != alpha ||
+      old.quoteReveal != quoteReveal;
 }

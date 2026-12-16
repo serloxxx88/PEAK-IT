@@ -59,6 +59,19 @@ void main() {
         await t.tap(press, warnIfMissed: false);
       }
       final elapsed = Stopwatch()..start();
+      // The drop lasts 9 s. Follow the actual texture through the slide,
+      // until the rating panel starts to replace the complete scene.
+      final startX = t.getTopLeft(video).dx;
+      while (video.evaluate().isNotEmpty &&
+          t.getTopLeft(video).dx >= startX - 10) {
+        expect(identical(t.element(video), scene), isTrue);
+        if (elapsed.elapsed > const Duration(seconds: 18)) {
+          fail('The final video frame never started moving');
+        }
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(identical(t.element(video), scene), isTrue);
+      expect(find.byType(Image), findsNothing);
       await waitFor(start);
       expect(elapsed.elapsed, greaterThan(const Duration(seconds: 16)));
       expect(find.text('решением начать'), findsOneWidget);
