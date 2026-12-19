@@ -325,6 +325,64 @@ class PlanInfo {
   );
 }
 
+/// A cycle runs in the same order as the program editor, including sparse
+/// day keys from a weekly plan. Only full days *between* workouts are rest.
+class TrainingCycle {
+  final Map<int, int> rest;
+  final bool uniform;
+  late final Map<int, int> _offsets;
+  late final int length;
+
+  TrainingCycle.after(Map<int, int> days) : this._(days, false);
+  TrainingCycle.every(Iterable<int> keys, int interval)
+    : this._({for (final key in keys) key: interval - 1}, true);
+
+  TrainingCycle._(Map<int, int> days, this.uniform)
+    : rest = Map.unmodifiable({
+        for (final k in days.keys.toList()..sort()) k: days[k]!,
+      }) {
+    require(rest.isNotEmpty && rest.keys.every((k) => k >= 1 && k <= 7));
+    require(rest.values.every((n) => n >= 0 && n < 100000));
+    require(!uniform || rest.values.toSet().length == 1);
+    var offset = 0;
+    _offsets = {};
+    for (final e in rest.entries) {
+      _offsets[offset] = e.key;
+      offset += e.value + 1;
+    }
+    length = offset;
+  }
+
+  int get interval => rest.values.first + 1;
+  int? keyAt(int elapsed) => elapsed < 0 ? null : _offsets[elapsed % length];
+
+  Iterable<({Day day, int key})> upcoming(Day start) sync* {
+    for (var base = start; base <= 100000; base += length) {
+      for (final e in _offsets.entries) {
+        if (base + e.key > 100000) return;
+        yield (day: base + e.key, key: e.value);
+      }
+    }
+  }
+
+  bool matches(Iterable<int> keys) =>
+      rest.length == keys.length && keys.every(rest.containsKey);
+  bool sameAs(TrainingCycle? other) =>
+      other != null &&
+      uniform == other.uniform &&
+      matches(other.rest.keys) &&
+      rest.entries.every((e) => other.rest[e.key] == e.value);
+
+  Json toJson() => {
+    'uniform': uniform,
+    'rest': rest.map((k, v) => MapEntry('$k', v)),
+  };
+  factory TrainingCycle.read(Json j) => TrainingCycle._(
+    (j['rest'] as Json).map((k, v) => MapEntry(int.parse(k), v as int)),
+    j['uniform'] as bool,
+  );
+}
+
 class Plan {
   final String id;
   final PlanInfo info;
@@ -332,6 +390,7 @@ class Plan {
   set name(String value) => info.name = value;
   PlanGoal? goal;
   int? createdAt;
+  TrainingCycle? cycle;
   final Map<int, PlanInfo> dayInfo;
   final Map<int, List<Move>> days;
   Plan(String name, this.days, {String? id})
@@ -345,6 +404,7 @@ class Plan {
     this.dayInfo,
     this.goal,
     this.createdAt,
+    this.cycle,
   );
   bool get ready =>
       days.isNotEmpty && days.values.every((day) => day.isNotEmpty);
@@ -359,6 +419,24 @@ class Plan {
     dayInfo.remove(previous);
     days[weekday] = moves;
     dayInfo[weekday] = details;
+    if (cycle case final c?) {
+      cycle = c.uniform
+          ? TrainingCycle.every(days.keys, c.interval)
+          : TrainingCycle.after({
+              for (final key in days.keys)
+                key: c.rest[key == weekday ? previous : key] ?? 1,
+            });
+    }
+  }
+
+  void removeDay(int key) {
+    days.remove(key);
+    dayInfo.remove(key);
+    if (cycle case final c?) {
+      cycle = days.isEmpty
+          ? null
+          : TrainingCycle._({...c.rest}..remove(key), c.uniform);
+    }
   }
 
   Json toJson() => {
@@ -368,6 +446,7 @@ class Plan {
     'createdAt': createdAt,
     'dayInfo': dayInfo.map((k, v) => MapEntry('$k', v)),
     'days': days.map((k, v) => MapEntry('$k', v)),
+    if (cycle != null) 'cycle': cycle,
   };
   factory Plan.read(Json j) => Plan._(
     j['id'] as String,
@@ -380,6 +459,7 @@ class Plan {
     ),
     j['goal'] == null ? null : PlanGoal.values.byName(j['goal']),
     j['createdAt'],
+    j['cycle'] == null ? null : TrainingCycle.read(j['cycle']),
   );
   Plan copy({bool newVersion = false}) => Plan._(
     newVersion ? uid() : id,
@@ -388,6 +468,7 @@ class Plan {
     dayInfo.map((k, v) => MapEntry(k, v.copy())),
     goal,
     newVersion ? nowMs() : createdAt,
+    cycle,
   );
   Plan version() => copy(newVersion: true);
   String dayName(int key) =>
@@ -395,7 +476,11 @@ class Plan {
       'День №${(days.keys.toList()..sort()).indexOf(key) + 1}';
 
   /// Remap in one pass so swapping two days cannot overwrite a workout.
-  Plan scheduled(Map<int, int> weekdays) {
+  Plan scheduled(Map<int, int> weekdays, {TrainingCycle? cycle}) {
+    if (cycle != null) {
+      require(ready && cycle.matches(days.keys), 'Проверьте дни цикла');
+      return copy()..cycle = cycle;
+    }
     require(
       ready &&
           weekdays.keys.toSet().containsAll(days.keys) &&
@@ -419,6 +504,7 @@ class Plan {
       ),
       goal,
       createdAt,
+      null,
     );
   }
 }
@@ -426,6 +512,7 @@ class Plan {
 /// The selected program is independent of the schedule slot used for credit.
 class WorkoutSeed {
   final Day day;
+  // The persisted 'weekday' field identifies a program day in both modes.
   final int? minute, weekday;
   final String name, goal;
   final String? source;
@@ -443,7 +530,7 @@ class WorkoutSeed {
     final slot = diary.slot(day);
     return slot != null &&
         slot.plan.id == source &&
-        date(slot.source).weekday == weekday &&
+        slot.dayKey == weekday &&
         !diary.stopped(day) &&
         diary.linked(day) == null;
   }
@@ -682,8 +769,9 @@ class Period {
 class Slot {
   final Day source, day;
   final Plan plan;
-  List<Move> get moves => plan.days[date(source).weekday]!;
-  Slot(this.source, this.day, this.plan);
+  final int dayKey;
+  List<Move> get moves => plan.days[dayKey]!;
+  Slot(this.source, this.day, this.plan, this.dayKey);
   // An exercise with no prescription counts once, on its first working set.
   int _limit(Move m) => max(1, m.target);
   int get requiredSets =>
@@ -738,6 +826,23 @@ class Journal {
       plans.where((p) => !deletedPlans.contains(p.id)).toList();
   bool hasSchedule(Plan p) => schedule.containsValue(p.id);
 
+  Day? pendingStart(String? id, Day day) {
+    if (id == null) return null;
+    final starts = schedule.keys.where((d) => d > day && schedule[d] == id);
+    return starts.isEmpty ? null : starts.reduce(min);
+  }
+
+  // Cancelling a future start lets the preceding program continue. Only its
+  // restored slots can now collide with transfers from a different program.
+  void _cancelStarts(String id, Day day, {bool stopActive = false}) {
+    transfers.removeWhere((from, _) => from > day && active(from)?.id == id);
+    schedule.removeWhere((from, plan) => from > day && plan == id);
+    if (stopActive && active(day)?.id == id) {
+      schedule.putIfAbsent(day + 1, () => '');
+    }
+    transfers.removeWhere((_, to) => to > day && scheduledSlot(to) != null);
+  }
+
   bool _referenced(String id) =>
       schedule.containsValue(id) ||
       draft?.source == id ||
@@ -747,9 +852,7 @@ class Journal {
   void deletePlan(String id, Day day) {
     require(visiblePlans.any((p) => p.id == id), 'Программа не найдена');
     // Keep previous slots, one-off bookings and today's workout intact.
-    transfers.removeWhere((from, _) => from > day && active(from)?.id == id);
-    if (active(day)?.id == id) schedule.putIfAbsent(day + 1, () => '');
-    schedule.updateAll((from, plan) => from > day && plan == id ? '' : plan);
+    _cancelStarts(id, day, stopActive: true);
     if (_referenced(id)) {
       deletedPlans.add(id);
     } else {
@@ -757,12 +860,25 @@ class Journal {
     }
   }
 
-  Plan activateSavedPlan(String id, Map<int, int> weekdays, Day day) {
+  Plan activateSavedPlan(
+    String id,
+    Map<int, int> weekdays,
+    Day day, {
+    TrainingCycle? cycle,
+    Day? start,
+  }) {
     final original = visiblePlans.where((p) => p.id == id).firstOrNull;
     if (original == null) throw const FormatException('Программа не найдена');
-    final scheduled = original.scheduled(weekdays);
+    final scheduled = original.scheduled(weekdays, cycle: cycle);
+    final from = _checkedStart(day, start);
+    final pending = pendingStart(id, day);
+    if (pending != null && pending < from) _cancelStarts(id, day);
     var selected = original;
-    if (weekdays.entries.any((e) => e.key != e.value)) {
+    final changed = cycle != null
+        ? !cycle.sameAs(original.cycle)
+        : original.cycle != null ||
+              weekdays.entries.any((e) => e.key != e.value);
+    if (changed) {
       if (_referenced(id)) {
         selected = scheduled.version();
       } else {
@@ -770,7 +886,7 @@ class Journal {
         plans[plans.indexOf(original)] = selected;
       }
     }
-    activate(selected, day);
+    activate(selected, day, start: from);
     return selected;
   }
 
@@ -780,14 +896,14 @@ class Journal {
     planDrafts.add(draft);
   }
 
-  void finishPlan(Plan plan, Day day, {required bool select}) {
+  void finishPlan(Plan plan, Day day, {required bool select, Day? start}) {
     require(plan.ready, 'Добавьте упражнение в каждый тренировочный день');
-    planDrafts.removeWhere((p) => p.id == plan.id);
     if (select) {
-      activate(plan, day);
+      activate(plan, day, start: start);
     } else {
       plans.add(plan);
     }
+    planDrafts.removeWhere((p) => p.id == plan.id);
   }
 
   Map<Day, String> schedule = {};
@@ -847,33 +963,59 @@ class Journal {
     );
   }
 
-  Plan? active(Day d) {
-    final start = schedule.keys.where((v) => v <= d).fold(-1, max);
-    return plans.where((p) => p.id == schedule[start]).firstOrNull;
+  Day _startAt(Day d) => schedule.keys.where((v) => v <= d).fold(-1, max);
+
+  Plan? active(Day d) => _planAtStart(_startAt(d));
+  Plan? _planAtStart(Day start) {
+    final id = schedule[start];
+    return plans.where((p) => p.id == id).firstOrNull;
+  }
+
+  /// Always resolve a transfer by its original date and activation. Even
+  /// reusing the same version on a new date starts a fresh cycle.
+  Slot? scheduledSlot(Day source, {Day? movedTo}) {
+    final start = _startAt(source);
+    final p = _planAtStart(start);
+    if (p == null) return null;
+    final cycle = p.cycle;
+    final key = cycle == null
+        ? date(source).weekday
+        : cycle.keyAt(source - start);
+    if (key == null || !p.days.containsKey(key)) return null;
+    return Slot(source, movedTo ?? source, p, key);
   }
 
   Slot? slot(Day d) {
     if (transfers.containsKey(d)) return null;
     final src =
         transfers.entries.where((e) => e.value == d).firstOrNull?.key ?? d;
-    final p = active(src);
-    if (p == null || !p.days.containsKey(date(src).weekday)) return null;
-    return Slot(src, d, p);
+    return scheduledSlot(src, movedTo: d);
   }
 
-  void activate(Plan? p, Day d) {
-    final start =
-        active(d) == null &&
-            !schedule.containsKey(d) &&
-            !transfers.containsValue(d)
-        ? d
-        : d + 1;
+  Day earliestStart(Day d) =>
+      active(d) == null &&
+          !schedule.containsKey(d) &&
+          !transfers.containsValue(d)
+      ? d
+      : d + 1;
+
+  Day _checkedStart(Day d, Day? start) {
+    final earliest = earliestStart(d);
+    final from = start ?? earliest;
+    require(
+      from >= earliest && from <= 100000,
+      'Проверьте дату начала программы',
+    );
+    return from;
+  }
+
+  void activate(Plan? p, Day d, {Day? start}) {
+    final from = _checkedStart(d, start);
     if (p != null && !plans.contains(p)) plans.add(p);
-    schedule[start] = p?.id ?? '';
+    schedule.removeWhere((date, _) => date >= from);
+    if (p != null || active(d) != null) schedule[from] = p?.id ?? '';
     transfers.removeWhere(
-      (k, v) =>
-          k >= start ||
-          (v >= start && (p?.days.containsKey(date(v).weekday) ?? false)),
+      (k, v) => k >= from || (v >= from && scheduledSlot(v) != null),
     );
   }
 

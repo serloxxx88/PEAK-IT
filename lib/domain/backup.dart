@@ -93,6 +93,7 @@ void validate(Journal data) {
 
   for (final p in [...data.plans, ...data.planDrafts]) {
     require(p.name.trim().isNotEmpty && (drafts.contains(p.id) || p.ready));
+    require(p.cycle == null || p.cycle!.matches(p.days.keys));
     require(
       p.createdAt == null ||
           (p.createdAt! >= 0 && p.createdAt! < 100000 * millis),
@@ -116,8 +117,7 @@ void validate(Journal data) {
           day(e.value) &&
           e.key < e.value &&
           !data.transfers.containsKey(e.value) &&
-          data.active(e.value)?.days.containsKey(date(e.value).weekday) !=
-              true &&
+          data.scheduledSlot(e.value) == null &&
           data.slot(e.value) != null,
     );
   }

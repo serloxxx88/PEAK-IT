@@ -112,11 +112,9 @@ class _ExerciseViewState extends State<_ExerciseView> {
     ) {
       if (!sameDay) return true;
       final other = p.session;
-      return other.source == s.source &&
-          (other.setup?.weekday ??
-                  date(diary.slot(other.day)?.source ?? other.day).weekday) ==
-              (s.setup?.weekday ??
-                  date(diary.slot(s.day)?.source ?? s.day).weekday);
+      int dayKey(Session w) =>
+          w.setup?.weekday ?? diary.slot(w.day)?.dayKey ?? date(w.day).weekday;
+      return other.source == s.source && dayKey(other) == dayKey(s);
     });
   }
 

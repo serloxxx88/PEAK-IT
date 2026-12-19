@@ -6,6 +6,7 @@ import 'exercise_library.dart';
 export 'exercise_library.dart';
 
 part 'plan_forms.dart';
+part 'plan_schedule.dart';
 
 class Programs extends StatelessWidget {
   const Programs({super.key});
@@ -46,7 +47,8 @@ class Programs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => live(() {
-    final active = diary.active(today()), future = diary.active(today() + 1);
+    final now = today(), active = diary.active(now);
+    final changes = diary.schedule.keys.where((d) => d > now).toList()..sort();
     final plans = diary.visiblePlans;
     Widget card(Plan plan, {bool draft = false}) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -58,9 +60,7 @@ class Programs extends StatelessWidget {
             if (plans.contains(plan)) '№${plans.indexOf(plan) + 1}',
             if (plan.goal != null) plan.goal!.title,
             if (diary.hasSchedule(plan))
-              (plan.days.keys.toList()..sort())
-                  .map((i) => week[i - 1])
-                  .join(' ')
+              scheduleLabel(plan)
             else
               switch (plan.days.length) {
                 0 => 'Нет тренировочных дней',
@@ -95,14 +95,15 @@ class Programs extends StatelessWidget {
     );
     return page('Программы', [
       action('Своя программа', () => create(context), icon: Icons.add),
-      if (active != future) ...[
+      for (final from in changes) ...[
         gap(),
         label(
-          'С завтрашнего дня · ${future?.name ?? "Свободный режим"}',
+          '${from == now + 1 ? "С завтрашнего дня" : "С ${stamp(from)}"} · ${diary.active(from)?.name ?? "Свободный режим"}',
           color: orange,
         ),
       ],
-      if (future != null)
+      if (diary.active(now + 1) != null ||
+          changes.any((d) => diary.active(d) != null))
         item('Отключить план с завтрашнего дня', () async {
           if (await confirm(
             context,
@@ -290,12 +291,14 @@ class _PlanEditorState extends State<PlanEditor> {
           draft.current == draft.seed &&
           plan.name == original.name &&
           diary.visiblePlans.any((p) => p.id == original.id);
-      final result = await push<String>(
+      final result = await push<Day>(
         context,
         _Activation(
           plan,
           savedId: saved ? original.id : null,
-          prefill: diary.hasSchedule(original) || templates.contains(original)
+          prefill:
+              original.cycle == null &&
+                  (diary.hasSchedule(original) || templates.contains(original))
               ? original.days.keys.toSet()
               : const {},
         ),
@@ -303,9 +306,11 @@ class _PlanEditorState extends State<PlanEditor> {
       if (mounted && result != null) {
         close(context);
         hint(
-          diary.active(today())?.id == result
+          result == today()
               ? 'Программа активна'
-              : 'Новая программа начнётся завтра',
+              : result == today() + 1
+              ? 'Новая программа начнётся завтра'
+              : 'Программа начнётся ${stamp(result)}',
         );
       }
       return;
@@ -331,8 +336,7 @@ class _PlanEditorState extends State<PlanEditor> {
     )) {
       await draft.update((p) {
         _keepDayNames(p);
-        p.days.remove(d);
-        p.dayInfo.remove(d);
+        p.removeDay(d);
       });
     }
   }
@@ -433,118 +437,6 @@ class _PlanEditorState extends State<PlanEditor> {
           : null,
     );
   });
-}
-
-class _Activation extends StatefulWidget {
-  const _Activation(this.plan, {required this.savedId, required this.prefill});
-
-  final Plan plan;
-  final String? savedId;
-  final Set<int> prefill;
-
-  @override
-  State<_Activation> createState() => _ActivationState();
-}
-
-class _ActivationState extends State<_Activation> {
-  late final days = widget.plan.days.keys.toList()..sort();
-  late final weekdays = {
-    for (final day in days)
-      if (widget.prefill.contains(day)) day: day,
-  };
-  bool saving = false;
-
-  void select(int day, int weekday) {
-    if (saving) return;
-    setState(() {
-      // Allow swaps even with a full seven-day schedule.
-      final previous = weekdays[day];
-      if (previous != null) {
-        final other = weekdays.keys
-            .where((d) => weekdays[d] == weekday)
-            .firstOrNull;
-        if (other != null) weekdays[other] = previous;
-      }
-      weekdays[day] = weekday;
-    });
-  }
-
-  Future<void> confirmSchedule() async {
-    if (saving || weekdays.length < days.length) return;
-    final day = today();
-    if (diary.transfers.keys.any((d) => d > day) &&
-        !await confirm(
-          context,
-          'Новый план заменит будущие переносы. Продолжить?',
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    setState(() => saving = true);
-    final id = widget.savedId;
-    late final Plan activated;
-    final ok = await store.change((j) {
-      if (id == null) {
-        activated = widget.plan.scheduled(weekdays);
-        j.finishPlan(activated, day, select: true);
-      } else {
-        activated = j.activateSavedPlan(id, weekdays, day);
-      }
-    });
-    if (!mounted) return;
-    if (ok) {
-      close(context, activated.id);
-    } else {
-      setState(() => saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !saving,
-    child: page(
-      'Расписание',
-      [
-        title(widget.plan.name),
-        gap(6),
-        label(
-          days.length == 1
-              ? 'Выберите день недели для тренировки.'
-              : 'Выберите день недели для каждой тренировки.',
-        ),
-        for (final day in days) ...[
-          section(widget.plan.dayName(day)),
-          Text(
-            widget.plan.days[day]!.map((m) => m.ex.name).join(' · '),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: muted, fontSize: 13),
-          ),
-          gap(8),
-          GlassSegments<int>(
-            key: ValueKey('schedule-day-$day'),
-            options: {for (final (i, name) in week.indexed) i + 1: name},
-            value: weekdays[day],
-            disabled: weekdays.containsKey(day)
-                ? const {}
-                : weekdays.values.toSet(),
-            onChanged: (value) => select(day, value),
-          ),
-        ],
-        if (weekdays.length > 1) ...[
-          gap(),
-          label(
-            'Выберите занятый день, чтобы поменять тренировки местами.',
-            size: 13,
-          ),
-        ],
-      ],
-      bottom: action(
-        'Подтвердить',
-        !saving && weekdays.length == days.length ? confirmSchedule : null,
-      ),
-    ),
-  );
 }
 
 class _DayPage extends StatelessWidget {

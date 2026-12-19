@@ -55,12 +55,12 @@ class _HomeState extends State<HomeScreen> {
         if (moved != null) label('Перенесено на ${stamp(moved)}'),
         if (slot != null) ...[
           title(slot.plan.name),
-          if (slot.plan.dayInfo[date(slot.source).weekday]
-              case final info?) ...[
+          if (slot.plan.dayInfo[slot.dayKey] case final info?) ...[
             label(info.name, color: markerColor(info.marker), bold: true),
             if (info.description.isNotEmpty) label(info.description),
             if (info.comment.isNotEmpty) label(info.comment),
-          ],
+          ] else
+            label(slot.plan.dayName(slot.dayKey), bold: true),
           if (slot.source != d) label('Перенесено с ${stamp(slot.source)}'),
           if (!pause)
             label(

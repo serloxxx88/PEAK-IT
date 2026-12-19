@@ -95,7 +95,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
   void selectSlot() {
     final slot = diary.slot(day);
     plan = slot?.plan;
-    weekday = slot == null ? null : date(slot.source).weekday;
+    weekday = slot?.dayKey;
     useProgram = slot != null;
   }
 
@@ -148,7 +148,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
       if (selected.id != plan?.id) {
         final slot = diary.slot(day);
         weekday = slot != null && slot.plan.id == selected.id
-            ? date(slot.source).weekday
+            ? slot.dayKey
             : selected.days.keys.singleOrNull;
       }
       plan = selected;
@@ -384,7 +384,8 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
 
 String _dayName(Plan p, int day) => p.dayName(day);
 String _daySummary(Plan p, int day) => [
-  if (diary.hasSchedule(p)) week[day - 1],
+  if (diary.hasSchedule(p))
+    if (p.cycle == null) week[day - 1] else scheduleLabel(p),
   'Упражнений · ${p.days[day]?.length ?? 0}',
 ].join(' · ');
 
@@ -426,8 +427,7 @@ class _ChooseProgram extends StatelessWidget {
         if (visible.contains(p)) '№${visible.indexOf(p) + 1}',
         if (p.createdAt != null)
           stamp(civil(DateTime.fromMillisecondsSinceEpoch(p.createdAt!))),
-        if (diary.hasSchedule(p))
-          ...(p.days.keys.toList()..sort()).map((d) => week[d - 1]),
+        if (diary.hasSchedule(p)) scheduleLabel(p),
       ].join(' · '),
       tail: _infoButton(context, p),
     );

@@ -5,6 +5,12 @@ import 'package:peakit/domain/backup.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/ui.dart';
 import 'package:peakit/screens/plans.dart';
+import 'package:peakit/widgets/glass_segments.dart';
+
+Finder get selectedWeekdays => find.descendant(
+  of: find.byType(GlassSegments<int>),
+  matching: find.byKey(const ValueKey('segment-lens')),
+);
 
 void main() {
   test('Existing plans load with no draft, day labels or timer overrides', () {
@@ -211,10 +217,10 @@ void main() {
       await tap(find.byType(BackButton));
       expect(diary.schedule, isEmpty);
       await tap(find.text('Активировать'));
-      expect(find.byKey(const ValueKey('segment-lens')), findsNothing);
+      expect(selectedWeekdays, findsNothing);
       await tap(find.text('Ср').first);
       await tap(find.text('Ср').last);
-      expect(find.byKey(const ValueKey('segment-lens')), findsOneWidget);
+      expect(selectedWeekdays, findsOneWidget);
       await tap(find.text('Сб').last);
       await tap(find.text('Сб').first);
       await tap(find.text('Подтвердить'));
@@ -226,7 +232,7 @@ void main() {
       expect(active.days[3]!.single.ex.id, catalog.last.id);
       await tap(find.text('Цикл'));
       await tap(find.text('Активировать'));
-      expect(find.byKey(const ValueKey('segment-lens')), findsNWidgets(2));
+      expect(selectedWeekdays, findsNWidgets(2));
       await tap(find.text('Подтвердить'));
       expect(diary.visiblePlans.single.id, p.id);
       final delete = find.byTooltip('Удалить программу');
@@ -307,11 +313,11 @@ void main() {
       await text('Цикл');
       await text('Активировать');
       expect(diary.active(today()), isNull);
-      expect(find.byKey(const ValueKey('segment-lens')), findsNothing);
+      expect(selectedWeekdays, findsNothing);
       await text('Подтвердить');
       expect(diary.active(today()), isNull);
       await text(week[date(today()).weekday - 1]);
-      expect(find.byKey(const ValueKey('segment-lens')), findsOneWidget);
+      expect(selectedWeekdays, findsOneWidget);
       await text('Подтвердить');
       expect(diary.planDrafts, isEmpty);
       final j = restore(backup(diary));
