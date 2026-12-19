@@ -85,6 +85,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   String display(int g) => '${mass(g, lb)} $unit';
 
   Entry readEntry() => Entry(
+    legacyStrength: widget.editing && widget.initial!.legacyStrength,
     suggestionId: widget.editing
         ? widget.initial!.suggestionId
         : widget.suggestionId,
@@ -394,7 +395,11 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   error = null;
                 }),
               ),
-            if (exercise.rated && !warm && !assisted)
+            if (widget.editing &&
+                widget.initial!.legacyStrength &&
+                lifts.containsKey(exercise.id) &&
+                !warm &&
+                !assisted)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Контрольный подход'),

@@ -240,6 +240,7 @@ void main() {
       expect(diary.draft!.logged, isTrue);
       expect(find.byTooltip('Запустить отдых'), findsNothing);
       await tap('Добавить упражнение');
+      await tap(catalog.first.muscle);
       await tap(catalog.first.name);
       await tap('Добавить подход');
       await t.enterText(find.byType(TextField).at(0), '40');

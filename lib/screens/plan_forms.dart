@@ -349,7 +349,7 @@ class _ExerciseFormState extends State<_ExerciseForm> {
   }
 
   Future<void> changeExercise() async {
-    final e = await chooseExercise(context, grouped: true);
+    final e = await chooseExercise(context);
     if (e == null || !mounted) return;
     setState(() {
       if (e.kind.timed != exercise.kind.timed) {
@@ -459,6 +459,7 @@ class _ExerciseFormState extends State<_ExerciseForm> {
         item(
           exercise.name,
           session ? () => widget.onDetails!(exercise) : changeExercise,
+          leading: ExercisePhoto(exercise, size: 44),
           sub: '${exercise.muscle} · ${exercise.gear}',
           tail: session
               ? IconButton(

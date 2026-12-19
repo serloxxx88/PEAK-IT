@@ -1,5 +1,6 @@
 import '../ui.dart';
 import '../widgets/glass_segments.dart';
+import '../widgets/exercise_photo.dart';
 import 'exercise_library.dart';
 
 export 'exercise_library.dart';
@@ -573,11 +574,7 @@ class _DayPage extends StatelessWidget {
   Future<void> add(BuildContext context) async {
     await push<void>(
       context,
-      Library(
-        pick: true,
-        grouped: true,
-        configure: (e) => configure(context, e),
-      ),
+      Library(pick: true, configure: (e) => configure(context, e)),
     );
   }
 
@@ -636,18 +633,24 @@ class _DayPage extends StatelessWidget {
                           color: markerColor(m.settings.marker),
                         ),
                   onTap: () => configure(context, m.ex, index: i),
-                  leading: ReorderableDragStartListener(
-                    index: i,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 6,
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 4,
+                          ),
+                          child: Icon(
+                            Icons.drag_indicator,
+                            color: markerColor(m.settings.marker),
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        Icons.drag_indicator,
-                        color: markerColor(m.settings.marker),
-                      ),
-                    ),
+                      ExercisePhoto(m.ex, size: 38),
+                    ],
                   ),
                   trailing: IconButton(
                     tooltip: 'Убрать упражнение',

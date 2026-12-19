@@ -1,4 +1,5 @@
 import '../ui.dart';
+import '../widgets/exercise_photo.dart';
 import 'plans.dart';
 import 'statistics_screen.dart';
 import 'workout.dart' show setText;
@@ -61,6 +62,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
       'Упражнение',
       [
         gap(8),
+        ExercisePictures(e),
         title(e.name),
         gap(),
         box(
@@ -73,10 +75,6 @@ class WorkoutExerciseDetails extends StatelessWidget {
           ),
         ),
         if (e.info.isNotEmpty) ...[section('Описание'), Text(e.info)],
-        if (e.rated) ...[
-          gap(),
-          label('Участвует в силовом рейтинге', color: orange),
-        ],
         gap(18),
         action(
           'Динамика упражнения',

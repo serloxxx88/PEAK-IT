@@ -236,13 +236,16 @@ Widget item(
   VoidCallback? tap, {
   String? sub,
   IconData? icon,
+  Widget? leading,
   Widget? tail,
   Color? color,
   Color? iconColor,
 }) => ListTile(
   contentPadding: const EdgeInsets.symmetric(horizontal: 10),
   onTap: tap,
-  leading: icon == null ? null : Icon(icon, color: iconColor ?? color ?? muted),
+  leading:
+      leading ??
+      (icon == null ? null : Icon(icon, color: iconColor ?? color ?? muted)),
   title: Text(
     s,
     style: TextStyle(

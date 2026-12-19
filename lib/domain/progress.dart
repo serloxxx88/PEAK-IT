@@ -112,8 +112,9 @@ class Score {
   void strength(Day day, List<Session> sessions) {
     final results = <String, int>{}, controls = <String, int>{};
     for (final w in sessions) {
-      for (final m in w.moves.where((m) => m.ex.rated)) {
+      for (final m in w.moves.where((m) => lifts.containsKey(m.ex.id))) {
         for (final set in m.work) {
+          if (!set.legacyStrength) continue;
           final value = set.best;
           if (value == null) continue;
           results[m.ex.id] = max(results[m.ex.id] ?? 0, value);

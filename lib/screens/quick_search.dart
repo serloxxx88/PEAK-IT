@@ -1,5 +1,6 @@
 import '../ui.dart';
 import '../widgets/app_surface.dart';
+import '../widgets/exercise_photo.dart';
 import 'athlete.dart';
 import 'calculators.dart';
 import 'glass_settings.dart';
@@ -18,12 +19,14 @@ class _Result {
     this.destination, {
     this.group = 'Разделы',
     this.subtitle,
+    this.exercise,
     String keywords = '',
   }) : searchable = _normalize('$title ${subtitle ?? ''} $keywords');
 
   final Widget destination;
   final String group, title, searchable;
   final String? subtitle;
+  final Exercise? exercise;
 }
 
 final _sections = [
@@ -102,7 +105,6 @@ Iterable<_Result> _journalResults() sync* {
       );
     }
   }
-  final builtIn = catalog.toSet();
   for (final e in allExercises) {
     if (diary.archived.contains(e.id)) continue;
     yield _Result(
@@ -110,9 +112,8 @@ Iterable<_Result> _journalResults() sync* {
       WorkoutExerciseDetails(e),
       group: 'Каталог упражнений',
       subtitle: '${e.muscle} · ${e.gear}',
-      keywords: builtIn.contains(e)
-          ? (e.id == 'bench' ? 'bench press' : e.id)
-          : '',
+      exercise: e,
+      keywords: e.searchAliases,
     );
   }
   for (final w in diary.history.reversed) {
@@ -198,6 +199,9 @@ class QuickSearch extends StatelessWidget {
                   item(
                     result.title,
                     () => _open(context, result.destination),
+                    leading: result.exercise == null
+                        ? null
+                        : ExercisePhoto(result.exercise!, size: 42),
                     sub: result.subtitle,
                   ),
                 ],

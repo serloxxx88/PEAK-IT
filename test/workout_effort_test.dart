@@ -33,9 +33,11 @@ void main() {
       expect(find.text('Настроить или заменить'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
+      // The second row can span several lines on narrow screens.
+      final handles = find.byIcon(Icons.drag_indicator_rounded);
       await t.timedDrag(
-        find.byIcon(Icons.drag_indicator_rounded).first,
-        const Offset(0, 125),
+        handles.first,
+        t.getBottomLeft(handles.last) - t.getTopLeft(handles.first),
         const Duration(milliseconds: 500),
       );
       await t.pumpAndSettle();

@@ -415,29 +415,6 @@ class RatingPage extends StatelessWidget {
           () => configureRating(context),
           icon: Icons.balance,
         ),
-        for (final lift in lifts.entries) ...[
-          section(lift.value),
-          for (final t in score.thresholds.where((t) => t.lift == lift.key))
-            item(
-              'T${t.index + 1} · ${diary.weight(t.g)}',
-              null,
-              sub: t.grace != null
-                  ? '${t.stale ? "Нет подтверждения" : "Две проверки ниже порога"} · осталось ${28 - score.active + t.grace!} дн.'
-                  : t.lost != null
-                  ? 'Утрачен · ${stamp(t.lost!)}'
-                  : t.held != null
-                  ? 'Удерживается'
-                  : 'Не достигнут',
-              tail: label(
-                '${t.cost} ELO',
-                color: t.grace != null
-                    ? orange
-                    : t.held != null
-                    ? green
-                    : muted,
-              ),
-            ),
-        ],
       ],
       section('Правила PEAK-IT'),
       label(
@@ -445,11 +422,7 @@ class RatingPage extends StatelessWidget {
       ),
       gap(),
       label(
-        'Игровая шкала v1 · в проверке. Пороги рассчитаны по данным OpenPowerlifting Raw, 2010–2025. Участники соревнований отличаются от посетителей зала. Пороги не определяют безопасную нагрузку.',
-      ),
-      gap(),
-      label(
-        'Сила · лучший расчётный 1ПМ за день. Рабочие подходы без помощи, 1–10 повторов. Очки выдаются за каждый удерживаемый порог один раз. После двух контрольных дней ниже порога за 28 дней или 56 дней без подтверждения даётся 28 дней на восстановление.',
+        'За новые подходы силовые очки пока не начисляются. Для прежних результатов действуют прежние сроки подтверждения.',
       ),
       gap(),
       label(

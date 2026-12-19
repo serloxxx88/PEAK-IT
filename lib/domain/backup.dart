@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'catalog.dart';
 import 'journal.dart';
+import 'progress.dart' show lifts;
 
 const maxBackup = 32 * 1024 * 1024;
 void validate(Journal data) {
@@ -24,11 +25,9 @@ void validate(Journal data) {
       glass.blur,
     ].every((value) => value >= 0 && value <= 100),
   );
-  final exercises = {
-    for (final e in [...catalog, ...data.custom]) e.id: e,
-  };
+  final exercises = {...knownExercises, for (final e in data.custom) e.id: e};
   require(
-    exercises.length == catalog.length + data.custom.length &&
+    exercises.length == knownExercises.length + data.custom.length &&
         data.archived.every((id) => data.custom.any((e) => e.id == id)) &&
         data.favorites.every(exercises.containsKey),
   );
@@ -74,7 +73,10 @@ void validate(Journal data) {
     require(!planned || m.original == null);
     require(
       m.sets.every(
-        (a) => a.valid(m.ex.kind) && a.at >= 0 && (!a.control || m.ex.rated),
+        (a) =>
+            a.valid(m.ex.kind) &&
+            a.at >= 0 &&
+            (!a.control || (a.legacyStrength && lifts.containsKey(m.ex.id))),
       ),
     );
     if (planned) {

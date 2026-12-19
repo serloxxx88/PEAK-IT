@@ -28,7 +28,9 @@ Session session(
   [
     Move(
       catalog.first,
-      sets: [Entry(g: kg * 1000, reps: reps, control: control)],
+      sets: [
+        Entry(g: kg * 1000, reps: reps, control: control, legacyStrength: true),
+      ],
     ),
   ],
   start: (origin + day) * millis,
@@ -221,7 +223,7 @@ void main() {
     later.moves.first.sets.removeAt(0);
     later.moves.add(
       Move(
-        catalog.firstWhere((e) => e.kind == Format.assist),
+        legacyExercises.firstWhere((e) => e.kind == Format.assist),
         sets: [Entry(g: 120000, reps: 8)],
       ),
     );
@@ -240,7 +242,12 @@ void main() {
       [2, 18, 1160000, 29],
     );
     expect(Totals([w], filter: 'squat').workouts, 0);
-    w.moves.add(Move(catalog.last, sets: [Entry(seconds: 50)]));
+    w.moves.add(
+      Move(
+        catalog.firstWhere((e) => e.kind == Format.time),
+        sets: [Entry(seconds: 50)],
+      ),
+    );
     expect(Totals([w]).volume, 1160000);
     expect(Totals([]).density, isNull);
     expect(records([w]).where((p) => p.type == 'Вес').last.value, 70000);
@@ -273,7 +280,7 @@ void main() {
     expect(j.history.length, 2);
   });
   test('Content, units, invalid input and calculators', () {
-    expect(catalog.length, greaterThanOrEqualTo(60));
+    expect(catalog.length, 186);
     expect(templates.length, 4);
     expect(grams('0,5', false), 500);
     expect(grams('1', true), 454);

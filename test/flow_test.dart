@@ -295,6 +295,7 @@ void main() {
       expect(diary.draft, isNull);
       await tap('Начать тренировку');
       await tap('Добавить упражнение');
+      await tap('Грудь');
       await tap('Жим штанги лёжа');
       await tap('Добавить подход');
       await tap('Добавить в упражнение');
@@ -356,7 +357,7 @@ void main() {
         ..periods.add(Period(now, nowMs(), 80, 'M', [now]))
         ..draft = Session(now, [
           for (final kind in Format.values)
-            Move(catalog.firstWhere((e) => e.kind == kind)),
+            Move(knownExercises.values.firstWhere((e) => e.kind == kind)),
         ]);
       store.refresh();
       t.view.devicePixelRatio = 1;

@@ -3,7 +3,8 @@ import 'package:peakit/screens/workout.dart';
 import 'package:peakit/ui.dart';
 
 void main() {
-  Exercise exercise(Format kind) => catalog.firstWhere((ex) => ex.kind == kind);
+  Exercise exercise(Format kind) =>
+      knownExercises.values.firstWhere((ex) => ex.kind == kind);
   test(
     'Working sets only, with no artificial volume from assistance or timed loads',
     () {

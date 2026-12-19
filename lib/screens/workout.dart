@@ -2,6 +2,7 @@ import 'dart:async';
 import '../ui.dart';
 import 'plans.dart';
 import '../widgets/glass_segments.dart';
+import '../widgets/exercise_photo.dart';
 import 'statistics_screen.dart';
 import 'workout_entry.dart';
 import 'workout_options.dart';
@@ -264,6 +265,8 @@ class _WorkoutState extends State<Workout> {
                   size: 19,
                 ),
               ),
+            ExercisePhoto(m.ex, size: 40),
+            gap(8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

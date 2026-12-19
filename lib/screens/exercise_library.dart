@@ -1,19 +1,16 @@
 import '../ui.dart';
+import '../widgets/exercise_photo.dart';
+import '../widgets/muscle_badge.dart';
 import 'statistics_screen.dart';
 
 List<Exercise> get allExercises => [...catalog, ...diary.custom];
-Future<Exercise?> chooseExercise(BuildContext c, {bool grouped = false}) =>
-    push<Exercise>(c, Library(pick: true, grouped: grouped));
+Future<Exercise?> chooseExercise(BuildContext c) =>
+    push<Exercise>(c, const Library(pick: true));
 
 class Library extends StatefulWidget {
-  final bool pick, grouped;
+  final bool pick;
   final Future<bool> Function(Exercise)? configure;
-  const Library({
-    super.key,
-    this.pick = false,
-    this.grouped = false,
-    this.configure,
-  });
+  const Library({super.key, this.pick = false, this.configure});
   @override
   State<Library> createState() => _LibraryState();
 }
@@ -21,6 +18,7 @@ class Library extends StatefulWidget {
 class _LibraryState extends State<Library> {
   String query = '', muscle = '', gear = '';
   bool favorite = false, archive = false;
+  final expanded = <String>{};
   final search = TextEditingController();
   @override
   void dispose() {
@@ -98,14 +96,24 @@ class _LibraryState extends State<Library> {
     sheet<void>(
       context,
       e.name,
-      (c, _) => [
+      (c, update) => [
+        ExercisePictures(e),
         label('${e.muscle} · ${e.gear} · ${e.kind.title}'),
         gap(),
-        Text(e.info),
-        if (e.rated) ...[
-          gap(),
-          label('Участвует в силовом рейтинге', color: orange),
-        ],
+        if (e.info.isNotEmpty) Text(e.info),
+        item(
+          diary.favorites.contains(e.id)
+              ? 'Убрать из избранного'
+              : 'Добавить в избранное',
+          () async {
+            await toggleFavorite(e);
+            if (c.mounted) update();
+          },
+          icon: diary.favorites.contains(e.id)
+              ? Icons.star_rounded
+              : Icons.star_outline_rounded,
+          iconColor: orange,
+        ),
         gap(),
         if (widget.pick)
           action('Добавить', () {
@@ -139,28 +147,53 @@ class _LibraryState extends State<Library> {
     );
   }
 
+  Future<void> toggleFavorite(Exercise e) async {
+    await store.change((j) {
+      if (!j.favorites.remove(e.id)) j.favorites.add(e.id);
+    });
+  }
+
   Widget exerciseTile(Exercise e) {
     final liked = diary.favorites.contains(e.id);
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      horizontalTitleGap: 6,
-      title: Text(e.name),
-      subtitle: label('${e.muscle} · ${e.gear}', size: 12),
-      onTap: () => select(e),
-      leading: IconButton(
-        tooltip: 'Избранное',
-        icon: Icon(
-          liked ? Icons.star_rounded : Icons.star_outline_rounded,
-          color: liked ? orange : muted,
-        ),
-        onPressed: () => store.change((j) {
-          if (liked) {
-            j.favorites.remove(e.id);
-          } else {
-            j.favorites.add(e.id);
-          }
-        }),
+      key: ValueKey('exercise-${e.id}'),
+      contentPadding: const EdgeInsets.fromLTRB(12, 4, 2, 4),
+      horizontalTitleGap: 12,
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ExercisePhoto(e),
+          if (liked)
+            const Positioned(
+              bottom: -2,
+              right: -2,
+              child: CircleAvatar(
+                radius: 10,
+                backgroundColor: panel,
+                child: Icon(
+                  Icons.star_rounded,
+                  color: orange,
+                  size: 17,
+                  semanticLabel: 'В избранном',
+                ),
+              ),
+            ),
+        ],
       ),
+      title: Text(
+        e.name,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          height: 1.24,
+        ),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: label('${e.gear} · ${e.kind.title}', size: 12),
+      ),
+      onTap: () => select(e),
+      onLongPress: () => toggleFavorite(e),
       trailing: IconButton(
         tooltip: 'Описание',
         onPressed: () => details(e),
@@ -169,48 +202,152 @@ class _LibraryState extends State<Library> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => live(() {
-    final list = allExercises;
-    const alias = {
-      'bench': 'жим лежа bench press',
-      'squat': 'приседания squat',
-      'deadlift': 'становая deadlift',
-      'ohp': 'жим стоя',
-      'lat': 'вертикальная тяга',
-      'bridge': 'мостик',
-    };
-    final results = list
-        .where(
-          (e) =>
-              diary.archived.contains(e.id) == archive &&
-              (!favorite || diary.favorites.contains(e.id)) &&
-              (muscle.isEmpty || e.muscle == muscle) &&
-              (gear.isEmpty || e.gear == gear) &&
-              '${e.name} ${e.id} ${alias[e.id] ?? ""} ${e.muscle} ${e.gear}'
-                  .toLowerCase()
-                  .replaceAll('ё', 'е')
-                  .contains(query),
-        )
-        .toList();
+  Widget groupTile(BuildContext context, String name, int count) {
+    final open = expanded.contains(name);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    return Semantics(
+      expanded: open,
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            if (open) {
+              expanded.remove(name);
+            } else {
+              expanded.add(name);
+            }
+          });
+          if (!open) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) {
+                Scrollable.ensureVisible(
+                  context,
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                );
+              }
+            });
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+          child: Row(
+            children: [
+              AnimatedRotation(
+                turns: open ? .5 : 0,
+                duration: duration,
+                child: Icon(
+                  Icons.expand_more_rounded,
+                  size: 23,
+                  color: open ? orange : muted,
+                ),
+              ),
+              gap(9),
+              Expanded(
+                child: Text(
+                  name,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    height: 1.23,
+                  ),
+                ),
+              ),
+              gap(6),
+              label('$count', size: 14, color: open ? orange : muted),
+              gap(10),
+              MuscleBadge(name),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget rows(List<Exercise> results, bool grouped) {
     final groups = <String, List<Exercise>>{};
-    final grouped =
-        widget.grouped && query.isEmpty && muscle.isEmpty && !favorite;
     if (grouped) {
       for (final e in results) {
         (groups[e.muscle] ??= []).add(e);
       }
     }
+    // Flatten only expanded sections so long groups decode images on demand.
+    final entries = <({String? header, Exercise? exercise})>[
+      if (!grouped)
+        for (final e in results) (header: null, exercise: e)
+      else
+        for (final group in groups.entries) ...[
+          (header: group.key, exercise: null),
+          if (expanded.contains(group.key))
+            for (final e in group.value) (header: null, exercise: e),
+        ],
+    ];
+    return ListView.builder(
+      key: ValueKey(
+        grouped
+            ? 'exercise-groups'
+            : 'result-$query-$muscle-$gear-$favorite-$archive',
+      ),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      itemCount: entries.length,
+      itemBuilder: (context, i) {
+        final row = entries[i];
+        final name = row.header;
+        return Column(
+          key: ValueKey(
+            name == null ? 'row-${row.exercise!.id}' : 'group-$name',
+          ),
+          children: [
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: name == null ? 74 : 42,
+                endIndent: 12,
+                color: line,
+              ),
+            if (name != null)
+              // The list builder's context belongs to the sliver. Scroll
+              // the tapped header itself into view, not the whole list.
+              Builder(
+                builder: (rowContext) =>
+                    groupTile(rowContext, name, groups[name]!.length),
+              )
+            else
+              exerciseTile(row.exercise!),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => live(() {
+    final list = [
+      ...allExercises,
+      if (favorite)
+        ...legacyExercises.where((e) => diary.favorites.contains(e.id)),
+    ];
+    final terms = query.split(RegExp(r'\s+'));
+    final results = list.where((e) {
+      if (diary.archived.contains(e.id) != archive ||
+          (favorite && !diary.favorites.contains(e.id)) ||
+          (muscle.isNotEmpty && e.muscle != muscle) ||
+          (gear.isNotEmpty && e.gear != gear)) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      final text = '${e.name} ${e.muscle} ${e.gear} ${e.searchAliases}'
+          .toLowerCase()
+          .replaceAll('ё', 'е');
+      return terms.every(text.contains);
+    }).toList();
+    final grouped = query.isEmpty && muscle.isEmpty && !favorite && !archive;
+
     final filtered = muscle.isNotEmpty || gear.isNotEmpty;
     return PeakScaffold(
       appBar: AppBar(
-        title: Text(
-          widget.grouped
-              ? 'Упражнения'
-              : widget.pick
-              ? 'Выбрать упражнение'
-              : 'Упражнения',
-        ),
+        title: const Text('Упражнения'),
         actions: [
           IconButton(
             onPressed: () => edit(),
@@ -308,56 +445,7 @@ class _LibraryState extends State<Library> {
                   ),
                 )
               else
-                Expanded(
-                  child: GlassPanel(
-                    child: grouped
-                        ? ListView(
-                            key: const PageStorageKey('exercise-groups'),
-                            children: [
-                              for (final (i, group)
-                                  in groups.entries.indexed) ...[
-                                if (i > 0)
-                                  const Divider(
-                                    height: 1,
-                                    indent: 64,
-                                    endIndent: 16,
-                                  ),
-                                ExpansionTile(
-                                  key: PageStorageKey(group.key),
-                                  tilePadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                  ),
-                                  shape: const Border(),
-                                  collapsedShape: const Border(),
-                                  iconColor: orange,
-                                  collapsedIconColor: muted,
-                                  title: Text(group.key),
-                                  leading: SizedBox(
-                                    width: 32,
-                                    child: label(
-                                      '${group.value.length}',
-                                      size: 13,
-                                      align: TextAlign.center,
-                                    ),
-                                  ),
-                                  children: group.value
-                                      .map(exerciseTile)
-                                      .toList(),
-                                ),
-                              ],
-                            ],
-                          )
-                        : ListView.separated(
-                            itemCount: results.length,
-                            separatorBuilder: (_, _) => const Divider(
-                              height: 1,
-                              indent: 58,
-                              endIndent: 16,
-                            ),
-                            itemBuilder: (c, i) => exerciseTile(results[i]),
-                          ),
-                  ),
-                ),
+                Expanded(child: GlassPanel(child: rows(results, grouped))),
               gap(12),
             ],
           ),

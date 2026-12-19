@@ -478,6 +478,8 @@ class _ExerciseViewState extends State<_ExerciseView> {
                     ),
                     child: Row(
                       children: [
+                        ExercisePhoto(m.ex, size: 48),
+                        gap(10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

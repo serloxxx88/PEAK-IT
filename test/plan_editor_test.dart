@@ -96,10 +96,11 @@ void main() {
   testWidgets(
     'Edit a draft day, rearrange exercises and keep its notes after moving it',
     (t) async {
+      final timed = catalog.firstWhere((e) => e.kind == Format.time);
       final p = Plan('Тест', {})..setDay(1, PlanInfo('День А'));
       p.days[1]!.addAll([
         Move(catalog.first, target: 3, goal: 8),
-        Move(catalog.last, target: 2, goal: 30),
+        Move(timed, target: 2, goal: 30),
       ]);
       store.data = Journal()..savePlanDraft(p);
       store.refresh();
@@ -123,7 +124,7 @@ void main() {
       }
       await drag.up();
       await t.pumpAndSettle();
-      expect(diary.planDrafts.single.days[1]!.first.ex.id, catalog.last.id);
+      expect(diary.planDrafts.single.days[1]!.first.ex.id, timed.id);
       await tap('Комментарий');
       await t.enterText(find.byType(TextField).last, 'Заметка');
       await tap('Сохранить');
@@ -132,7 +133,7 @@ void main() {
       expect(find.text('Ср'), findsNothing);
       await tap('Сохранить');
       expect(find.text('Заметка'), findsOneWidget);
-      await tap(catalog.last.name);
+      await tap(timed.name);
       expect(find.text('Секунды'), findsOneWidget);
       await t.enterText(find.byType(TextField).last, '45');
       await tap('Сохранить');
@@ -148,7 +149,7 @@ void main() {
           .active(today())!;
       expect(persisted.days.keys, [3]);
       expect(persisted.dayInfo[3]!.comment, 'Заметка');
-      expect(persisted.days[3]!.first.ex.id, catalog.last.id);
+      expect(persisted.days[3]!.first.ex.id, timed.id);
       expect(persisted.days[3]!.first.goal, 45);
     },
   );
@@ -194,6 +195,11 @@ void main() {
       }
 
       await tap(find.text('Цикл'));
+      await t.dragUntilVisible(
+        find.text('Сохранить без активации'),
+        find.byType(ListView).first,
+        const Offset(0, -180),
+      );
       await tap(find.text('Сохранить без активации'));
       expect(diary.planDrafts, isEmpty);
       expect(diary.visiblePlans.single.id, p.id);

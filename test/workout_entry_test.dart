@@ -44,6 +44,29 @@ void main() {
 
   setUp(() => store.data = Journal());
 
+  testWidgets('Repeating an old control set records a new unrated set', (
+    t,
+  ) async {
+    Entry? saved;
+    await open(
+      t,
+      WorkoutEntry(
+        move: Move(bar),
+        initial: Entry(g: 75000, reps: 6, legacyStrength: true, control: true),
+        editing: false,
+        onSave: (entry) async {
+          saved = entry;
+          return true;
+        },
+      ),
+    );
+    expect(find.text('Контрольный подход'), findsNothing);
+    await tap(t, find.text(add));
+    expect(saved!.legacyStrength, isFalse);
+    expect(saved!.control, isFalse);
+    expect(saved!.g, 75000);
+  });
+
   testWidgets(
     'Suggestions keep assisted status without copying notes. Save failure keeps fields',
     (t) async {
@@ -110,6 +133,7 @@ void main() {
         reps: 7,
         at: 2,
         control: true,
+        legacyStrength: true,
         effort: Effort.low,
       );
       final move = Move(
@@ -151,7 +175,7 @@ void main() {
     (t) async {
       for (final format in Format.values) {
         final move = Move(
-          catalog.firstWhere((e) => e.kind == format),
+          knownExercises.values.firstWhere((e) => e.kind == format),
           target: 2,
           goal: 9,
           settings: const SetPlan(step: 1),
@@ -202,7 +226,12 @@ void main() {
         t,
         WorkoutEntry(
           move: Move(bar),
-          initial: Entry(g: 30000, reps: 4, control: true),
+          initial: Entry(
+            g: 30000,
+            reps: 4,
+            control: true,
+            legacyStrength: true,
+          ),
           editing: true,
           onSave: (entry) {
             saves.add(entry);

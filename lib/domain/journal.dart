@@ -90,7 +90,6 @@ class Exercise {
     this.kind,
     this.info,
   );
-  bool get rated => ['bench', 'deadlift', 'squat'].contains(id);
   Json toJson() => {
     'id': id,
     'name': name,
@@ -120,12 +119,16 @@ enum Effort {
 }
 
 class Entry {
+  // Only pre-atlas sets participate in replay of the old strength rules.
+  // Store this per set: a new set may be added to an old plan or workout.
+  final bool legacyStrength;
   final Effort? effort;
   final String? suggestionId;
   final int g, reps, seconds, at;
   final bool warm, control, assisted;
   final String note;
   Entry({
+    this.legacyStrength = false,
     this.effort,
     this.suggestionId,
     this.g = 0,
@@ -156,11 +159,13 @@ class Entry {
     if (effort != null) 'effort': effort!.name,
     if (suggestionId != null) 'suggestionId': suggestionId,
     'control': control,
+    if (!legacyStrength) 'strength': false,
     'assisted': assisted,
     'note': note,
     'at': at,
   };
   factory Entry.read(Json j) => Entry(
+    legacyStrength: !j.containsKey('strength'),
     g: j['g'],
     reps: j['reps'],
     seconds: j['sec'],
