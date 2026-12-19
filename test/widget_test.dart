@@ -11,6 +11,8 @@ import 'package:peakit/screens/splash_screen.dart';
 import 'package:peakit/widgets/peak_bottom_navigation.dart';
 
 void main() {
+  final pages = find.byKey(const ValueKey('navigation-pages'));
+
   testWidgets('opens home and switches fixed bottom navigation', (
     WidgetTester tester,
   ) async {
@@ -90,7 +92,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      tester.getBottomLeft(find.byType(PageView)).dy,
+      tester.getBottomLeft(pages).dy,
       greaterThan(tester.getBottomLeft(navigation).dy),
     );
     final lens = find.byKey(const ValueKey('selection-lens'));
@@ -98,9 +100,7 @@ void main() {
       tester.getCenter(lens).dx,
       closeTo(tester.getCenter(navigation).dx, .1),
     );
-    PageController pageController = tester
-        .widget<PageView>(find.byType(PageView))
-        .controller!;
+    PageController pageController = tester.widget<PageView>(pages).controller!;
     expect(pageController.page, 1);
 
     final statisticsButton = find.byKey(
@@ -133,7 +133,7 @@ void main() {
     expect(pageController.page, greaterThan(0));
     await tester.pumpAndSettle();
 
-    pageController = tester.widget<PageView>(find.byType(PageView)).controller!;
+    pageController = tester.widget<PageView>(pages).controller!;
     expect(pageController.page, 2);
     checkSelection(2);
 
@@ -153,15 +153,85 @@ void main() {
       lessThan(navigationTopBeforeScroll),
     );
 
-    await tester.drag(find.byType(PageView), const Offset(500, 0));
+    await tester.drag(pages, const Offset(500, 0));
     await tester.pumpAndSettle();
     expect(pageController.page, 1);
     checkSelection(1);
 
-    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+    await tester.drag(
+      find.byKey(const ValueKey('rating-glass')),
+      const Offset(-500, 0),
+    );
     await tester.pumpAndSettle();
     expect(pageController.page, 2);
   });
+
+  for (final width in [320.0, 402.0]) {
+    testWidgets(
+      'Only the calendar follows a horizontal calendar swipe at $width',
+      (t) async {
+        t.view.physicalSize = Size(width, width * 2.15);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(const PeakItApp());
+        await t.pump(const Duration(seconds: 2));
+        await t.pumpAndSettle();
+        final tabs = t.widget<PageView>(pages).controller!;
+        final calendar = find.byKey(const ValueKey('calendar-glass'));
+        final now = DateTime.now();
+        Finder caption(int offset) {
+          final m = DateTime.utc(now.year, now.month + offset);
+          return find.text('${months[m.month - 1].toUpperCase()} ${m.year} г');
+        }
+
+        final rect = t.getRect(calendar);
+        final start = rect.center + Offset(rect.width * .35, 0);
+        final gesture = await t.startGesture(start);
+        await gesture.moveBy(const Offset(-35, 0));
+        await gesture.moveBy(Offset(-rect.width * .6, 0));
+        await t.pump();
+        expect(tabs.page, 1);
+        await gesture.up();
+        await t.pumpAndSettle();
+        expect(caption(1).hitTestable(), findsOneWidget);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(tabs.page, 1);
+
+        await t.dragFrom(
+          rect.centerLeft + const Offset(18, 0),
+          Offset(rect.width * .75, 0),
+        );
+        await t.pumpAndSettle();
+        expect(caption(0).hitTestable(), findsOneWidget);
+        expect(tabs.page, 1);
+        await t.drag(caption(0), Offset(width * .65, 0));
+        await t.pumpAndSettle();
+        expect(caption(-1).hitTestable(), findsOneWidget);
+        await t.tap(caption(-1));
+        await t.pumpAndSettle();
+        expect(caption(0).hitTestable(), findsOneWidget);
+        final shortDrag = await t.startGesture(rect.center);
+        await shortDrag.moveBy(const Offset(-35, 0));
+        await shortDrag.moveBy(const Offset(-30, 0));
+        await shortDrag.cancel();
+        await t.pumpAndSettle();
+        expect(caption(0).hitTestable(), findsOneWidget);
+        expect(tabs.page, 1);
+        await t.tap(calendar);
+        await t.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+
+        await t.drag(
+          find.byKey(const ValueKey('rating-glass')),
+          Offset(width * .8, 0),
+        );
+        await t.pumpAndSettle();
+        expect(tabs.page, 0);
+      },
+    );
+  }
 
   testWidgets(
     'Pixso sheet uses one glass calendar and month changes stay local',
@@ -205,13 +275,16 @@ void main() {
       await t.tap(find.byTooltip('Следующий месяц'));
       await t.pumpAndSettle();
       expect(t.widget<GlassPanel>(rating), same(originalRating));
+      final beforeScroll = t.getTopLeft(calendar).dy;
       final gesture = await t.startGesture(t.getCenter(calendar));
       await t.pump(const Duration(milliseconds: 90));
       await gesture.moveBy(const Offset(0, -95));
+      await gesture.moveBy(const Offset(0, -30));
       await t.pump();
       await gesture.up();
       await t.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
+      expect(t.getTopLeft(calendar).dy, lessThan(beforeScroll));
       expect(t.hasRunningAnimations, isFalse);
     },
   );
@@ -297,7 +370,7 @@ void main() {
     final profile = find.byKey(const ValueKey('profile-navigation-button'));
     await t.tap(profile);
     await t.pump();
-    expect(t.widget<PageView>(find.byType(PageView)).controller!.page, 2);
+    expect(t.widget<PageView>(pages).controller!.page, 2);
     expect(
       t.getCenter(find.byKey(const ValueKey('selection-lens'))).dx,
       closeTo(t.getCenter(profile).dx, .1),

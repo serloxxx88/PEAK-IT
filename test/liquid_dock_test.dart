@@ -15,6 +15,7 @@ void main() {
   }
 
   final tabs = find.byKey(const ValueKey('navigation-glass'));
+  final pages = find.byKey(const ValueKey('navigation-pages'));
   final lens = find.byKey(const ValueKey('selection-lens'));
   final strip = find.byKey(const ValueKey('workout-accessory'));
   final search = find.byKey(const ValueKey('dock-search'));
@@ -85,7 +86,7 @@ void main() {
   ) async {
     store.data = Journal();
     await launch(t);
-    final controller = t.widget<PageView>(find.byType(PageView)).controller!;
+    final controller = t.widget<PageView>(pages).controller!;
     final center = t.getCenter(lens);
     final drag = await t.startGesture(center);
     await drag.moveBy(const Offset(40, 0));
@@ -119,7 +120,7 @@ void main() {
   testWidgets('Cancelling a lens drag returns it to the active tab', (t) async {
     store.data = Journal();
     await launch(t);
-    final controller = t.widget<PageView>(find.byType(PageView)).controller!;
+    final controller = t.widget<PageView>(pages).controller!;
     final center = t.getCenter(lens);
     final drag = await t.startGesture(center);
     await t.pump(const Duration(milliseconds: 220));

@@ -441,15 +441,46 @@ class _Calendar extends StatefulWidget {
 }
 
 class _CalendarState extends State<_Calendar> {
-  DateTime month = date(today());
-  void shift(int n) =>
-      setState(() => month = DateTime.utc(month.year, month.month + n));
+  // Page zero is January 1970, the first month of the diary.
+  int get currentPage {
+    final now = date(today());
+    return (now.year - 1970) * 12 + now.month - 1;
+  }
+
+  late final _months = PageController(
+    initialPage: currentPage,
+    keepPage: false,
+  );
+
   @override
-  Widget build(BuildContext context) {
+  void dispose() {
+    _months.dispose();
+    super.dispose();
+  }
+
+  void shift(int page) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _months.jumpToPage(page);
+    } else {
+      _months.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: widget.rowHeight * 6 + (widget.compact ? 28 + 48 : 36 + 56),
+    child: PageView.builder(controller: _months, itemBuilder: _buildMonth),
+  );
+
+  Widget _buildMonth(BuildContext context, int page) {
     final compact = widget.compact;
     final rowHeight = widget.rowHeight;
-    final first = DateTime.utc(month.year, month.month);
-    final base = civil(first) - first.weekday + 1;
+    final month = DateTime.utc(1970, page + 1);
+    final base = civil(month) - month.weekday + 1;
     final completed = <int>{}, passed = <int>{};
     for (final session in diary.history) {
       final day = session.day;
@@ -579,9 +610,9 @@ class _CalendarState extends State<_Calendar> {
 
     Widget arrow(bool next) => IconButton(
       tooltip: next ? 'Следующий месяц' : 'Предыдущий месяц',
-      onPressed: !next && month.year == 1970 && month.month == 1
+      onPressed: !next && page == 0
           ? null
-          : () => shift(next ? 1 : -1),
+          : () => shift(page + (next ? 1 : -1)),
       padding: EdgeInsets.zero,
       icon: Transform.flip(
         flipX: !next,
@@ -647,7 +678,7 @@ class _CalendarState extends State<_Calendar> {
               arrow(false),
               Expanded(
                 child: TextButton(
-                  onPressed: () => setState(() => month = date(today())),
+                  onPressed: () => _months.jumpToPage(currentPage),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(

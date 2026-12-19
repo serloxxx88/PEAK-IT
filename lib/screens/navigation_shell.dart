@@ -134,6 +134,7 @@ class _NavigationShellState extends State<NavigationShell> {
                                 (_compact ? 50 : LiquidDock.height) +
                                 4,
                             child: PageView(
+                              key: const ValueKey('navigation-pages'),
                               controller: _pagesController,
                               onPageChanged: (index) => setState(() {
                                 _currentIndex = index;

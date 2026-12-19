@@ -127,7 +127,10 @@ void main() {
         expect(wallpaper, findsOneWidget);
         await back(t);
         expect(wallpaper, findsOneWidget);
-        await t.drag(find.byType(PageView), Offset(size.width * .84, 0));
+        await t.drag(
+          find.byKey(const ValueKey('navigation-pages')),
+          Offset(size.width * .84, 0),
+        );
         await t.pumpAndSettle();
         expect(find.byTooltip('Следующий месяц').hitTestable(), findsOneWidget);
         final rect = t.getRect(wallpaper);
