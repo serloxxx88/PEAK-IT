@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'package:flutter/gestures.dart' show Drag, DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show Drag, DragStartBehavior, HorizontalDragGestureRecognizer;
 import 'package:flutter_svg/flutter_svg.dart';
 import '../ui.dart';
 import 'workout.dart';
@@ -15,7 +16,9 @@ class HomeScreen extends StatefulWidget {
     this.onStats,
     this.hasDock = false,
     this.ratingKey,
+    this.calendarSwipes,
   });
+  final CalendarSwipeTarget? calendarSwipes;
   final GlobalKey? ratingKey;
   final bool hasDock;
   final VoidCallback? onStats;
@@ -280,6 +283,7 @@ class _HomeState extends State<HomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _Calendar(
+                            key: widget.calendarSwipes?._key,
                             rowHeight: rowHeight,
                             compact: compact,
                             onDay: daySheet,
@@ -427,8 +431,25 @@ class _HomeState extends State<HomeScreen> {
   }
 }
 
+/// The tab view ignores its descendants while settling. Give the visible
+/// calendar's drag recognizer a chance to compete for that next touch.
+class CalendarSwipeTarget {
+  final _key = GlobalKey<_CalendarState>();
+
+  void handlePointerDown(PointerDownEvent event) {
+    final box = _key.currentContext?.findRenderObject();
+    if (box is RenderBox &&
+        box.attached &&
+        box.hasSize &&
+        box.size.contains(box.globalToLocal(event.position))) {
+      _key.currentState?._swipe.addPointer(event);
+    }
+  }
+}
+
 class _Calendar extends StatefulWidget {
   const _Calendar({
+    super.key,
     required this.rowHeight,
     required this.compact,
     required this.onDay,
@@ -454,9 +475,22 @@ class _CalendarState extends State<_Calendar> {
   );
   late final _visiblePage = ValueNotifier(_months.initialPage);
   Drag? _controlDrag;
+  late final _swipe = HorizontalDragGestureRecognizer(debugOwner: this)
+    ..dragStartBehavior = DragStartBehavior.down
+    ..onStart = (details) {
+      _controlDrag = _months.position.drag(details, () => _controlDrag = null);
+    }
+    ..onUpdate = (details) {
+      _controlDrag?.update(details);
+    }
+    ..onEnd = (details) {
+      _controlDrag?.end(details);
+    }
+    ..onCancel = () => _controlDrag?.cancel();
 
   @override
   void dispose() {
+    _swipe.dispose();
     _visiblePage.dispose();
     _months.dispose();
     super.dispose();
@@ -672,21 +706,13 @@ class _CalendarState extends State<_Calendar> {
   @override
   Widget build(BuildContext context) {
     final compact = widget.compact;
-    // The grid handles its own drags. Swipes starting on the fixed strips
-    // use the same scroll position instead of moving the app's tabs.
-    return GestureDetector(
+    // The grid handles its own drags. The fixed strips and gestures received
+    // during a tab transition drive the same month position.
+    _swipe.gestureSettings = MediaQuery.gestureSettingsOf(context);
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      dragStartBehavior: DragStartBehavior.down,
-      onHorizontalDragStart: (details) {
-        _controlDrag = _months.position.drag(
-          details,
-          () => _controlDrag = null,
-        );
-      },
-      onHorizontalDragUpdate: (details) => _controlDrag?.update(details),
-      onHorizontalDragEnd: (details) => _controlDrag?.end(details),
-      onHorizontalDragCancel: () => _controlDrag?.cancel(),
+      onPointerDown: _swipe.addPointer,
+      onPointerPanZoomStart: _swipe.addPointerPanZoom,
       child: Column(
         children: [
           SizedBox(

@@ -166,7 +166,101 @@ void main() {
     expect(pageController.page, 2);
   });
 
+  testWidgets('Only a swipe on the calendar takes priority during a tab tap', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(402, 874);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const PeakItApp());
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    final tabs = t.widget<PageView>(pages).controller!;
+    final grid = find.descendant(
+      of: find.byKey(const ValueKey('calendar-glass')),
+      matching: find.byType(PageView),
+    );
+    final initial = t.widget<PageView>(grid).controller!.initialPage;
+    Future<void> returnHome() async {
+      await t.tap(find.byKey(const ValueKey('statistics-navigation-button')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('home-navigation-button')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 150));
+      expect(tabs.page, inExclusiveRange(.5, 1));
+    }
+
+    await returnHome();
+    await t.timedDragFrom(
+      t.getCenter(find.text('СБ')),
+      const Offset(-240, 0),
+      const Duration(milliseconds: 140),
+    );
+    await t.pumpAndSettle();
+    expect(tabs.page, 1);
+    expect(t.widget<PageView>(grid).controller!.page, initial + 1);
+
+    await returnHome();
+    await t.timedDragFrom(
+      t.getCenter(find.byKey(const ValueKey('rating-glass'))) +
+          const Offset(70, 0),
+      const Offset(-240, 0),
+      const Duration(milliseconds: 140),
+    );
+    await t.pumpAndSettle();
+    expect(tabs.page, 2);
+  });
+
   for (final width in [320.0, 402.0]) {
+    testWidgets('Calendar takes a second swipe while Home settles at $width', (
+      t,
+    ) async {
+      t.view.physicalSize = Size(width, width * 2.15);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(const PeakItApp());
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      final tabs = t.widget<PageView>(pages).controller!;
+      final calendar = find.byKey(const ValueKey('calendar-glass'));
+      final grid = find.descendant(
+        of: calendar,
+        matching: find.byType(PageView),
+      );
+      final startMonth = t.widget<PageView>(grid).controller!.initialPage;
+      for (final side in [0, 2]) {
+        final direction = side - 1;
+        await t.drag(
+          find.byKey(const ValueKey('rating-glass')),
+          Offset(-direction * width * .8, 0),
+        );
+        await t.pumpAndSettle();
+        expect(tabs.page, side);
+        // Return with a swipe, then immediately swipe again in the same
+        // direction on the incoming calendar before the outer PageView rests.
+        await t.drag(pages, Offset(direction * width * .72, 0));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        expect(tabs.page!.round(), 1);
+        expect(tabs.position.isScrollingNotifier.value, isTrue);
+        final months = t.widget<PageView>(grid).controller!;
+        final from =
+            t.getCenter(calendar) + Offset(-direction * width * .25, 0);
+        await t.timedDragFrom(
+          from,
+          Offset(direction * width * .67, 0),
+          const Duration(milliseconds: 140),
+        );
+        await t.pumpAndSettle();
+        expect(tabs.page, 1);
+        expect(months.page, startMonth - direction);
+        expect(find.byType(BottomSheet), findsNothing);
+        await t.tap(find.textContaining(RegExp(r'\d{4} г$')));
+        await t.pumpAndSettle();
+        expect(months.page, startMonth);
+      }
+    });
+
     testWidgets(
       'Only the calendar follows a horizontal calendar swipe at $width',
       (t) async {

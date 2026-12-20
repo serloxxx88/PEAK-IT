@@ -16,12 +16,14 @@ class NavigationShell extends StatefulWidget {
 }
 
 class _NavigationShellState extends State<NavigationShell> {
+  final _calendarSwipes = CalendarSwipeTarget();
   late final _pages = [
     const StatisticsScreen(),
     HomeScreen(
       hasDock: true,
       onStats: () => _selectPage(0),
       ratingKey: widget.ratingKey,
+      calendarSwipes: _calendarSwipes,
     ),
     const ProfileScreen(),
   ];
@@ -89,6 +91,13 @@ class _NavigationShellState extends State<NavigationShell> {
     });
   }
 
+  void _onTabPointerDown(PointerDownEvent event) {
+    if (_searching || _currentIndex != 1) return;
+    if (_pagesController.position.shouldIgnorePointer) {
+      _calendarSwipes.handlePointerDown(event);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
@@ -151,6 +160,12 @@ class _NavigationShellState extends State<NavigationShell> {
                           ),
                         ),
                       ),
+                    ),
+                    // Above the tab viewport but below the dock. A translucent
+                    // listener lets the page still handle every other gesture.
+                    Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: _onTabPointerDown,
                     ),
                     IgnorePointer(
                       ignoring: !_searching,
