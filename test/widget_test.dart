@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/store.dart';
 import 'package:peakit/ui.dart' show months;
+import 'package:peakit/widgets/calendar_lens.dart';
 import 'package:peakit/widgets/glass.dart';
 import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/screens/splash_screen.dart';
@@ -192,7 +193,7 @@ void main() {
 
     await returnHome();
     await t.timedDragFrom(
-      t.getCenter(find.text('СБ')),
+      t.getCenter(grid) + const Offset(70, 0),
       const Offset(-240, 0),
       const Duration(milliseconds: 140),
     );
@@ -202,8 +203,7 @@ void main() {
 
     await returnHome();
     await t.timedDragFrom(
-      t.getCenter(find.byKey(const ValueKey('rating-glass'))) +
-          const Offset(70, 0),
+      t.getCenter(find.text('СБ')),
       const Offset(-240, 0),
       const Duration(milliseconds: 140),
     );
@@ -293,6 +293,11 @@ void main() {
           of: calendar,
           matching: find.byType(Table),
         );
+        final lens = find.descendant(
+          of: calendar,
+          matching: find.byType(CalendarLens),
+        );
+        final originalLens = t.state(lens);
         final overlays = find.descendant(
           of: calendar,
           matching: find.byWidgetPredicate(
@@ -303,6 +308,13 @@ void main() {
         void expectFixedFrame() {
           expect(calendar, findsOneWidget);
           expect(t.getRect(calendar), rect);
+          expect(lens, findsOneWidget);
+          expect(t.state(lens), same(originalLens));
+          expect(t.getRect(lens), rect);
+          expect(
+            find.descendant(of: lens, matching: find.byType(Table)),
+            findsNWidgets(grids.evaluate().length),
+          );
           for (final entry in fixed.entries) {
             expect(entry.key, findsOneWidget);
             expect(t.getRect(entry.key), entry.value);
@@ -374,13 +386,13 @@ void main() {
         await t.pumpAndSettle();
         expect(caption(0).hitTestable(), findsOneWidget);
         expect(tabs.page, 1);
-        await t.drag(caption(0), Offset(width * .65, 0));
+        await t.tap(find.byTooltip('Предыдущий месяц'));
         await t.pumpAndSettle();
         expect(caption(-1).hitTestable(), findsOneWidget);
         await t.tap(caption(-1));
         await t.pumpAndSettle();
         expect(caption(0).hitTestable(), findsOneWidget);
-        await t.drag(find.text('ВС'), Offset(-width * .7, 0));
+        await t.tap(find.byTooltip('Следующий месяц'));
         await t.pumpAndSettle();
         expect(caption(1).hitTestable(), findsOneWidget);
         await t.tap(find.byTooltip('Предыдущий месяц'));
@@ -402,12 +414,22 @@ void main() {
         await t.binding.handlePopRoute();
         await t.pumpAndSettle();
 
-        await t.drag(
-          find.byKey(const ValueKey('rating-glass')),
-          Offset(width * .8, 0),
-        );
-        await t.pumpAndSettle();
-        expect(tabs.page, 0);
+        // The labels and arrow buttons are outside the swipeable date grid.
+        for (final (target, direction) in [
+          (find.text('ВС'), -1),
+          (caption(0), 1),
+          (find.byTooltip('Следующий месяц'), -1),
+          (find.byTooltip('Предыдущий месяц'), 1),
+          (find.byKey(const ValueKey('rating-glass')), 1),
+        ]) {
+          await t.drag(target, Offset(direction * width * .8, 0));
+          await t.pumpAndSettle();
+          expect(tabs.page, 1 - direction, reason: target.toString());
+          await t.tap(find.byKey(const ValueKey('home-navigation-button')));
+          await t.pumpAndSettle();
+          expect(tabs.page, 1);
+          expect(caption(0).hitTestable(), findsOneWidget);
+        }
       },
     );
   }

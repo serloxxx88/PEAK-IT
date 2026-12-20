@@ -8,6 +8,7 @@ import 'plans.dart';
 import 'athlete.dart';
 import '../widgets/home_rating.dart';
 import '../widgets/bench/bench_sequence.dart';
+import '../widgets/calendar_lens.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -437,13 +438,19 @@ class CalendarSwipeTarget {
   final _key = GlobalKey<_CalendarState>();
 
   void handlePointerDown(PointerDownEvent event) {
-    final box = _key.currentContext?.findRenderObject();
-    if (box is RenderBox &&
-        box.attached &&
-        box.hasSize &&
-        box.size.contains(box.globalToLocal(event.position))) {
-      _key.currentState?._swipe.addPointer(event);
-    }
+    final calendar = _key.currentState;
+    if (calendar == null || !calendar._months.hasClients) return;
+    // Use the month viewport itself, excluding both rows of controls even
+    // when the tab is still translated or the home page has scrolled.
+    final viewport = calendar._months.position.context.storageContext;
+    final box = viewport.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final bounds = RRect.fromRectAndRadius(
+      Offset.zero & box.size,
+      const Radius.circular(_Calendar.radius),
+    );
+    if (!bounds.contains(box.globalToLocal(event.position))) return;
+    calendar._swipe.addPointer(event);
   }
 }
 
@@ -454,6 +461,7 @@ class _Calendar extends StatefulWidget {
     required this.compact,
     required this.onDay,
   });
+  static const radius = 18.0;
   final double rowHeight;
   final bool compact;
   final ValueChanged<int> onDay;
@@ -474,19 +482,22 @@ class _CalendarState extends State<_Calendar> {
     keepPage: false,
   );
   late final _visiblePage = ValueNotifier(_months.initialPage);
-  Drag? _controlDrag;
+  Drag? _transitionDrag;
   late final _swipe = HorizontalDragGestureRecognizer(debugOwner: this)
     ..dragStartBehavior = DragStartBehavior.down
     ..onStart = (details) {
-      _controlDrag = _months.position.drag(details, () => _controlDrag = null);
+      _transitionDrag = _months.position.drag(
+        details,
+        () => _transitionDrag = null,
+      );
     }
     ..onUpdate = (details) {
-      _controlDrag?.update(details);
+      _transitionDrag?.update(details);
     }
     ..onEnd = (details) {
-      _controlDrag?.end(details);
+      _transitionDrag?.end(details);
     }
-    ..onCancel = () => _controlDrag?.cancel();
+    ..onCancel = () => _transitionDrag?.cancel();
 
   @override
   void dispose() {
@@ -706,48 +717,45 @@ class _CalendarState extends State<_Calendar> {
   @override
   Widget build(BuildContext context) {
     final compact = widget.compact;
-    // The grid handles its own drags. The fixed strips and gestures received
-    // during a tab transition drive the same month position.
+    // Only the PageView needs to receive horizontal drags. The fallback
+    // above is used while the parent tab temporarily ignores its children.
     _swipe.gestureSettings = MediaQuery.gestureSettingsOf(context);
-    return Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: _swipe.addPointer,
-      onPointerPanZoomStart: _swipe.addPointerPanZoom,
-      child: Column(
-        children: [
-          SizedBox(
-            height: compact ? 28 : 36,
-            child: Row(
-              children: [
-                for (final name in week)
-                  Expanded(
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: label(
-                          name.toUpperCase(),
-                          color: const Color(0xFF96969B),
-                          size: compact ? 12 : 14,
-                          bold: true,
-                        ),
+    return Column(
+      children: [
+        SizedBox(
+          height: compact ? 28 : 36,
+          child: Row(
+            children: [
+              for (final name in week)
+                Expanded(
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: label(
+                        name.toUpperCase(),
+                        color: const Color(0xFF96969B),
+                        size: compact ? 12 : 14,
+                        bold: true,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          // One fixed clip and glass foreground over all scrolling months.
-          RepaintBoundary(
-            child: GlassPanel(
-              key: const ValueKey('calendar-glass'),
-              radius: 18,
-              raised: true,
-              softRim: true,
-              interactive: true,
-              tint: const Color(0x98313236),
-              child: RepaintBoundary(
-                child: SizedBox(
-                  height: widget.rowHeight * 6,
+        ),
+        // One fixed clip and glass foreground over all scrolling months.
+        RepaintBoundary(
+          child: GlassPanel(
+            key: const ValueKey('calendar-glass'),
+            radius: _Calendar.radius,
+            raised: true,
+            softRim: true,
+            interactive: true,
+            tint: const Color(0x98313236),
+            child: RepaintBoundary(
+              child: SizedBox(
+                height: widget.rowHeight * 6,
+                child: CalendarLens(
                   child: PageView.builder(
                     controller: _months,
                     onPageChanged: (page) => _visiblePage.value = page,
@@ -757,15 +765,15 @@ class _CalendarState extends State<_Calendar> {
               ),
             ),
           ),
-          SizedBox(
-            height: compact ? 48 : 56,
-            child: ValueListenableBuilder<int>(
-              valueListenable: _visiblePage,
-              builder: _monthControls,
-            ),
+        ),
+        SizedBox(
+          height: compact ? 48 : 56,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _visiblePage,
+            builder: _monthControls,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
