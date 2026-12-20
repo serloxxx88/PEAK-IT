@@ -199,11 +199,11 @@ void main() {
           of: calendar,
           matching: find.byType(Table),
         );
-        final separators = find.descendant(
+        final overlays = find.descendant(
           of: calendar,
           matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter != null,
-            description: 'calendar grid lines',
+            (w) => w is CustomPaint && w.foregroundPainter != null,
+            description: 'fixed glass overlay',
           ),
         );
         void expectFixedFrame() {
@@ -216,11 +216,36 @@ void main() {
           final label = find.textContaining(RegExp(r'\d{4} г$'));
           expect(label, findsOneWidget);
           expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
-          // Each visible month carries its own separators, including mid-drag.
-          final count = grids.evaluate().length;
-          expect(separators, findsNWidgets(count));
-          for (var i = 0; i < count; i++) {
-            expect(t.getRect(separators.at(i)), t.getRect(grids.at(i)));
+          expect(overlays, findsWidgets);
+          for (final overlay in t.widgetList<CustomPaint>(overlays)) {
+            expect(t.getRect(find.byWidget(overlay)), rect);
+          }
+          // Straight borders follow the real cell bounds on both pages.
+          for (final table in t.widgetList<Table>(grids)) {
+            final border = table.border;
+            expect(border, isNotNull);
+            expect(border!.borderRadius, BorderRadius.zero);
+            expect(border.horizontalInside.style, BorderStyle.solid);
+            expect(border.verticalInside, border.horizontalInside);
+            expect(
+              border.left.width + border.right.width,
+              closeTo(border.verticalInside.width, .001),
+            );
+            final bounds = t.getRect(find.byWidget(table));
+            for (final (row, cells) in table.children.indexed) {
+              for (final (column, cell) in cells.children.indexed) {
+                final expected = Rect.fromLTWH(
+                  bounds.left + column * rect.width / 7,
+                  bounds.top + row * rect.height / 6,
+                  rect.width / 7,
+                  rect.height / 6,
+                );
+                expect(
+                  t.getRect(find.byWidget(cell)),
+                  rectMoreOrLessEquals(expected),
+                );
+              }
+            }
           }
         }
 
@@ -232,6 +257,10 @@ void main() {
         expect(tabs.page, 1);
         expectFixedFrame();
         expect(grids, findsNWidgets(2));
+        expect(
+          t.getRect(grids.first).right,
+          closeTo(t.getRect(grids.last).left, .001),
+        );
         expect(t.getTopLeft(grids.first).dx, lessThan(rect.left));
         expect(
           t.getTopLeft(grids.last).dx,

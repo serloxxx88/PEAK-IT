@@ -606,16 +606,25 @@ class _CalendarState extends State<_Calendar> {
       );
     }
 
-    return CustomPaint(
-      painter: _GlassGrid(highContrast: MediaQuery.highContrastOf(context)),
-      child: Table(
-        children: [
-          for (int row = 0; row < 6; row++)
-            TableRow(
-              children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
-            ),
-        ],
+    // Let the table draw straight dividers on its actual cell boundaries.
+    // Adjacent months share a single divider while the page is moving.
+    final divider = MediaQuery.highContrastOf(context)
+        ? const BorderSide(color: Colors.white60)
+        : const BorderSide(color: Color(0x3CF1F1F4), width: .55);
+    final edge = divider.copyWith(width: divider.width / 2);
+    return Table(
+      border: TableBorder(
+        horizontalInside: divider,
+        verticalInside: divider,
+        left: edge,
+        right: edge,
       ),
+      children: [
+        for (int row = 0; row < 6; row++)
+          TableRow(
+            children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
+          ),
+      ],
     );
   }
 
@@ -701,6 +710,7 @@ class _CalendarState extends State<_Calendar> {
               ],
             ),
           ),
+          // One fixed clip and glass foreground over all scrolling months.
           RepaintBoundary(
             child: GlassPanel(
               key: const ValueKey('calendar-glass'),
@@ -731,49 +741,4 @@ class _CalendarState extends State<_Calendar> {
       ),
     );
   }
-}
-
-/// Bend only the ends of the separators at the optical lip. The type and tap
-/// targets stay on the original six-week grid. Draw all eleven lines at once.
-class _GlassGrid extends CustomPainter {
-  const _GlassGrid({required this.highContrast});
-  final bool highContrast;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path();
-    final w = size.width, h = size.height;
-    final bend = highContrast ? 0.0 : 4.0;
-    for (int col = 1; col < 7; col++) {
-      final u = col / 7;
-      final x = w * u;
-      final lip = x + (u - .5) * bend * 2;
-      path
-        ..moveTo(lip, 0)
-        ..quadraticBezierTo(x, 2, x, 9)
-        ..lineTo(x, h - 9)
-        ..quadraticBezierTo(x, h - 2, lip, h);
-    }
-    // Keep a small break between the two months' horizontal lines mid-swipe.
-    const inset = 2.0;
-    for (int row = 1; row < 6; row++) {
-      final v = row / 6;
-      final y = h * v;
-      final lip = y + (v - .5) * bend * 2;
-      path
-        ..moveTo(inset, lip)
-        ..quadraticBezierTo(2, y, 9, y)
-        ..lineTo(w - 9, y)
-        ..quadraticBezierTo(w - 2, y, w - inset, lip);
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..color = highContrast ? Colors.white60 : const Color(0x3CF1F1F4)
-        ..strokeWidth = highContrast ? 1 : .55,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_GlassGrid old) => old.highContrast != highContrast;
 }
