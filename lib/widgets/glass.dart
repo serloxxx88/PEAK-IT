@@ -67,6 +67,7 @@ class GlassPanel extends StatelessWidget {
     this.tint,
     this.onTap,
     this.raised = false,
+    this.softRim = false,
     this.interactive = false,
     this.frosted = false,
     this.selection = false,
@@ -75,7 +76,7 @@ class GlassPanel extends StatelessWidget {
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry padding;
-  final bool raised, interactive, frosted, selection;
+  final bool raised, softRim, interactive, frosted, selection;
   final Color? tint;
   final VoidCallback? onTap;
 
@@ -110,6 +111,7 @@ class GlassPanel extends StatelessWidget {
         raised,
         contrast,
         style.brightness,
+        softRim: softRim,
       ),
       child: frosted && !contrast && style.filtersEnabled
           ? ClipRRect(
@@ -137,10 +139,16 @@ class GlassPanel extends StatelessWidget {
 /// A grazing reflection, inner bevel and two narrow highlights. They are
 /// painted directly into a rounded rect, without creating an offscreen layer.
 class _GlassOptics extends CustomPainter {
-  const _GlassOptics(this.radius, this.raised, this.contrast, this.brightness);
+  const _GlassOptics(
+    this.radius,
+    this.raised,
+    this.contrast,
+    this.brightness, {
+    required this.softRim,
+  });
   final int brightness;
   final double radius;
-  final bool raised, contrast;
+  final bool raised, contrast, softRim;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -162,6 +170,11 @@ class _GlassOptics extends CustomPainter {
     paint.color = Colors.white.withValues(
       alpha: (.3 + .7 * brightness / 50).clamp(0, 1),
     );
+    final width = (raised ? .8 : .6) * (brightness > 50 ? brightness / 50 : 1);
+    if (softRim && size.shortestSide >= 16) {
+      _paintSoftRim(canvas, shape, paint, width);
+      return;
+    }
     // The reflected band is narrow. Most of the surface transmits the
     // backdrop, especially around the active lens.
     if (raised) {
@@ -183,7 +196,6 @@ class _GlassOptics extends CustomPainter {
         ).createShader(rect);
       canvas.drawRRect(shape.deflate(band / 2), paint);
     }
-    final width = (raised ? .8 : .6) * (brightness > 50 ? brightness / 50 : 1);
     paint
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
@@ -210,10 +222,98 @@ class _GlassOptics extends CustomPainter {
     canvas.drawRRect(shape.deflate(width / 2), paint);
   }
 
+  // Pixso «Мягкий объём стекла». Keep the falloff in logical pixels even
+  // when the rows shrink. Only the rim is painted over the scrolling grid.
+  void _paintSoftRim(Canvas canvas, RRect shape, Paint paint, double width) {
+    final w = shape.width, h = shape.height;
+    void band(
+      double thickness,
+      Offset end,
+      List<Color> colors,
+      List<double> stops,
+    ) {
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = thickness
+        ..shader = ui.Gradient.linear(Offset.zero, end, colors, stops);
+      canvas.drawRRect(shape.deflate(thickness / 2), paint);
+    }
+
+    band(
+      8,
+      Offset(0, h),
+      const [
+        Color(0x49FFFFFF),
+        Color(0x26FFFFFF),
+        Color(0x14FFFFFF),
+        Color(0x07FFFFFF),
+        Color(0x00FFFFFF),
+        Color(0x00000000),
+        Color(0x0C000000),
+        Color(0x2B000000),
+        Color(0x60000000),
+      ],
+      [
+        0,
+        1.35 / h,
+        3 / h,
+        5 / h,
+        7.6 / h,
+        1 - 8 / h,
+        1 - 5 / h,
+        1 - 2.45 / h,
+        1,
+      ],
+    );
+    band(
+      5.35,
+      Offset(w, 0),
+      const [
+        Color(0x24FFFFFF),
+        Color(0x11FFFFFF),
+        Color(0x06FFFFFF),
+        Color(0x00FFFFFF),
+        Color(0x00FFFFFF),
+        Color(0x05FFFFFF),
+        Color(0x0CFFFFFF),
+        Color(0x1EFFFFFF),
+      ],
+      [0, 1.6 / w, 3.3 / w, 5.35 / w, 1 - 5.35 / w, 1 - 3 / w, 1 - 1.6 / w, 1],
+    );
+    // Pixso's diagonal blends equally along each axis (x/w + y/h) / 2.
+    final diagonal = Offset(h, w) * (2 * w * h / (w * w + h * h));
+    band(
+      2.2,
+      diagonal,
+      const [
+        Color(0x28FFFFFF),
+        Color(0x0DFFFFFF),
+        Color(0x00FFFFFF),
+        Color(0x00FFFFFF),
+        Color(0x0CFFFFFF),
+        Color(0x1CFFFFFF),
+      ],
+      const [0, .11, .235, .8, .94, 1],
+    );
+    band(
+      width,
+      diagonal,
+      const [
+        Color(0x8CFFFFFF),
+        Color(0x46FFFFFF),
+        Color(0x19FFFFFF),
+        Color(0x3DFFFFFF),
+        Color(0x80FFFFFF),
+      ],
+      const [0, .16, .51, .84, 1],
+    );
+  }
+
   @override
   bool shouldRepaint(_GlassOptics old) =>
       old.radius != radius ||
       old.raised != raised ||
+      old.softRim != softRim ||
       old.contrast != contrast ||
       old.brightness != brightness;
 }

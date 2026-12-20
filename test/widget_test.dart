@@ -374,6 +374,53 @@ void main() {
     },
   );
 
+  testWidgets('Soft calendar glass lights only the rim and respects contrast', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(804, 1748);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const PeakItApp());
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+
+    final calendar = find.byKey(const ValueKey('calendar-glass'));
+    // Sample the rim against a clear patch of the same cell, away from dates
+    // and grid lines. The glass should stop affecting the image within 8 dp.
+    Future<List<int>?> rim() => t.runAsync(() async {
+      final image = await captureImage(t.element(calendar));
+      try {
+        final pixels = (await image.toByteData())!;
+        int red(int x, int y) => pixels.getUint8(4 * (y * image.width + x));
+        final w = image.width, h = image.height;
+        return [
+          red(157, 3) - red(157, 9),
+          red(2, 64) - red(9, 64),
+          red(w - 3, 64) - red(w - 10, 64),
+          red(157, h - 4) - red(157, h - 10),
+          red(157, 8) - red(157, 12),
+        ];
+      } finally {
+        image.dispose();
+      }
+    });
+
+    expect(await rim(), [
+      inInclusiveRange(9, 19),
+      inInclusiveRange(6, 14),
+      inInclusiveRange(4, 12),
+      inInclusiveRange(-10, -2),
+      0,
+    ]);
+    t.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    addTearDown(
+      t.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+    await t.pumpAndSettle();
+    expect(await rim(), [0, 0, 0, 0, 0]);
+  });
+
   testWidgets('Compact home keeps the start action above the fixed bar', (
     t,
   ) async {

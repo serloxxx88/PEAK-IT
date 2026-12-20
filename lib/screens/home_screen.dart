@@ -716,6 +716,7 @@ class _CalendarState extends State<_Calendar> {
               key: const ValueKey('calendar-glass'),
               radius: 18,
               raised: true,
+              softRim: true,
               interactive: true,
               tint: const Color(0x98313236),
               child: RepaintBoundary(
