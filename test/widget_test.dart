@@ -185,14 +185,48 @@ void main() {
         }
 
         final rect = t.getRect(calendar);
+        final fixed = {
+          for (final finder in [
+            find.text('ПН'),
+            find.text('ВС'),
+            find.byTooltip('Предыдущий месяц'),
+            find.byTooltip('Следующий месяц'),
+          ])
+            finder: t.getRect(finder),
+        };
+        final monthCenter = t.getCenter(caption(0));
+        void expectFixedFrame() {
+          expect(calendar, findsOneWidget);
+          expect(t.getRect(calendar), rect);
+          for (final entry in fixed.entries) {
+            expect(entry.key, findsOneWidget);
+            expect(t.getRect(entry.key), entry.value);
+          }
+          final label = find.textContaining(RegExp(r'\d{4} г$'));
+          expect(label, findsOneWidget);
+          expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
+        }
+
         final start = rect.center + Offset(rect.width * .35, 0);
         final gesture = await t.startGesture(start);
         await gesture.moveBy(const Offset(-35, 0));
         await gesture.moveBy(Offset(-rect.width * .6, 0));
         await t.pump();
         expect(tabs.page, 1);
+        expectFixedFrame();
+        final grids = find.descendant(
+          of: calendar,
+          matching: find.byType(Table),
+        );
+        expect(grids, findsNWidgets(2));
+        expect(t.getTopLeft(grids.first).dx, lessThan(rect.left));
+        expect(
+          t.getTopLeft(grids.last).dx,
+          inExclusiveRange(rect.left, rect.right),
+        );
         await gesture.up();
         await t.pumpAndSettle();
+        expectFixedFrame();
         expect(caption(1).hitTestable(), findsOneWidget);
         expect(find.byType(BottomSheet), findsNothing);
         expect(tabs.page, 1);
@@ -208,6 +242,15 @@ void main() {
         await t.pumpAndSettle();
         expect(caption(-1).hitTestable(), findsOneWidget);
         await t.tap(caption(-1));
+        await t.pumpAndSettle();
+        expect(caption(0).hitTestable(), findsOneWidget);
+        await t.drag(find.text('ВС'), Offset(-width * .7, 0));
+        await t.pumpAndSettle();
+        expect(caption(1).hitTestable(), findsOneWidget);
+        await t.tap(find.byTooltip('Предыдущий месяц'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        expectFixedFrame();
         await t.pumpAndSettle();
         expect(caption(0).hitTestable(), findsOneWidget);
         final shortDrag = await t.startGesture(rect.center);

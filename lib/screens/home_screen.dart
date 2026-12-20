@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart' show Drag, DragStartBehavior;
 import 'package:flutter_svg/flutter_svg.dart';
 import '../ui.dart';
 import 'workout.dart';
@@ -451,9 +452,12 @@ class _CalendarState extends State<_Calendar> {
     initialPage: currentPage,
     keepPage: false,
   );
+  late final _visiblePage = ValueNotifier(_months.initialPage);
+  Drag? _controlDrag;
 
   @override
   void dispose() {
+    _visiblePage.dispose();
     _months.dispose();
     super.dispose();
   }
@@ -469,12 +473,6 @@ class _CalendarState extends State<_Calendar> {
       );
     }
   }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: widget.rowHeight * 6 + (widget.compact ? 28 + 48 : 36 + 56),
-    child: PageView.builder(controller: _months, itemBuilder: _buildMonth),
-  );
 
   Widget _buildMonth(BuildContext context, int page) {
     final compact = widget.compact;
@@ -608,6 +606,19 @@ class _CalendarState extends State<_Calendar> {
       );
     }
 
+    return Table(
+      children: [
+        for (int row = 0; row < 6; row++)
+          TableRow(
+            children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
+          ),
+      ],
+    );
+  }
+
+  Widget _monthControls(BuildContext context, int page, Widget? child) {
+    final month = DateTime.utc(1970, page + 1);
+    final compact = widget.compact;
     Widget arrow(bool next) => IconButton(
       tooltip: next ? 'Следующий месяц' : 'Предыдущий месяц',
       onPressed: !next && page == 0
@@ -622,81 +633,104 @@ class _CalendarState extends State<_Calendar> {
         ),
       ),
     );
-    return Column(
+    return Row(
       children: [
-        SizedBox(
-          height: compact ? 28 : 36,
-          child: Row(
-            children: [
-              for (final name in week)
-                Expanded(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: label(
-                        name.toUpperCase(),
-                        color: const Color(0xFF96969B),
-                        size: compact ? 12 : 14,
-                        bold: true,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        RepaintBoundary(
-          child: GlassPanel(
-            key: const ValueKey('calendar-glass'),
-            radius: 18,
-            raised: true,
-            interactive: true,
-            tint: const Color(0x98313236),
-            child: RepaintBoundary(
-              child: CustomPaint(
-                foregroundPainter: _GlassGrid(
-                  highContrast: MediaQuery.highContrastOf(context),
-                ),
-                child: Table(
-                  children: [
-                    for (int row = 0; row < 6; row++)
-                      TableRow(
-                        children: [
-                          for (int col = 0; col < 7; col++) cell(row * 7 + col),
-                        ],
-                      ),
-                  ],
+        arrow(false),
+        Expanded(
+          child: TextButton(
+            onPressed: () => _months.jumpToPage(currentPage),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${months[month.month - 1].toUpperCase()} ${month.year} г',
+                style: TextStyle(
+                  fontWeight: FontWeight.w500,
+                  fontSize: compact ? 16 : 18,
+                  color: Colors.white,
                 ),
               ),
             ),
           ),
         ),
-        SizedBox(
-          height: compact ? 48 : 56,
-          child: Row(
-            children: [
-              arrow(false),
-              Expanded(
-                child: TextButton(
-                  onPressed: () => _months.jumpToPage(currentPage),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '${months[month.month - 1].toUpperCase()} ${month.year} г',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        fontSize: compact ? 16 : 18,
-                        color: Colors.white,
+        arrow(true),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = widget.compact;
+    // The grid handles its own drags. Swipes starting on the fixed strips
+    // use the same scroll position instead of moving the app's tabs.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: (details) {
+        _controlDrag = _months.position.drag(
+          details,
+          () => _controlDrag = null,
+        );
+      },
+      onHorizontalDragUpdate: (details) => _controlDrag?.update(details),
+      onHorizontalDragEnd: (details) => _controlDrag?.end(details),
+      onHorizontalDragCancel: () => _controlDrag?.cancel(),
+      child: Column(
+        children: [
+          SizedBox(
+            height: compact ? 28 : 36,
+            child: Row(
+              children: [
+                for (final name in week)
+                  Expanded(
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: label(
+                          name.toUpperCase(),
+                          color: const Color(0xFF96969B),
+                          size: compact ? 12 : 14,
+                          bold: true,
+                        ),
                       ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          RepaintBoundary(
+            child: GlassPanel(
+              key: const ValueKey('calendar-glass'),
+              radius: 18,
+              raised: true,
+              interactive: true,
+              tint: const Color(0x98313236),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _GlassGrid(
+                    highContrast: MediaQuery.highContrastOf(context),
+                  ),
+                  child: SizedBox(
+                    height: widget.rowHeight * 6,
+                    child: PageView.builder(
+                      controller: _months,
+                      onPageChanged: (page) => _visiblePage.value = page,
+                      itemBuilder: _buildMonth,
                     ),
                   ),
                 ),
               ),
-              arrow(true),
-            ],
+            ),
           ),
-        ),
-      ],
+          SizedBox(
+            height: compact ? 48 : 56,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _visiblePage,
+              builder: _monthControls,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
