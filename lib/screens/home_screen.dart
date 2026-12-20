@@ -606,13 +606,16 @@ class _CalendarState extends State<_Calendar> {
       );
     }
 
-    return Table(
-      children: [
-        for (int row = 0; row < 6; row++)
-          TableRow(
-            children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
-          ),
-      ],
+    return CustomPaint(
+      painter: _GlassGrid(highContrast: MediaQuery.highContrastOf(context)),
+      child: Table(
+        children: [
+          for (int row = 0; row < 6; row++)
+            TableRow(
+              children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
+            ),
+        ],
+      ),
     );
   }
 
@@ -706,17 +709,12 @@ class _CalendarState extends State<_Calendar> {
               interactive: true,
               tint: const Color(0x98313236),
               child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _GlassGrid(
-                    highContrast: MediaQuery.highContrastOf(context),
-                  ),
-                  child: SizedBox(
-                    height: widget.rowHeight * 6,
-                    child: PageView.builder(
-                      controller: _months,
-                      onPageChanged: (page) => _visiblePage.value = page,
-                      itemBuilder: _buildMonth,
-                    ),
+                child: SizedBox(
+                  height: widget.rowHeight * 6,
+                  child: PageView.builder(
+                    controller: _months,
+                    onPageChanged: (page) => _visiblePage.value = page,
+                    itemBuilder: _buildMonth,
                   ),
                 ),
               ),
@@ -755,15 +753,17 @@ class _GlassGrid extends CustomPainter {
         ..lineTo(x, h - 9)
         ..quadraticBezierTo(x, h - 2, lip, h);
     }
+    // Keep a small break between the two months' horizontal lines mid-swipe.
+    const inset = 2.0;
     for (int row = 1; row < 6; row++) {
       final v = row / 6;
       final y = h * v;
       final lip = y + (v - .5) * bend * 2;
       path
-        ..moveTo(0, lip)
+        ..moveTo(inset, lip)
         ..quadraticBezierTo(2, y, 9, y)
         ..lineTo(w - 9, y)
-        ..quadraticBezierTo(w - 2, y, w, lip);
+        ..quadraticBezierTo(w - 2, y, w - inset, lip);
     }
     canvas.drawPath(
       path,

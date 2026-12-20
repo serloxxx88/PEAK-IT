@@ -195,6 +195,17 @@ void main() {
             finder: t.getRect(finder),
         };
         final monthCenter = t.getCenter(caption(0));
+        final grids = find.descendant(
+          of: calendar,
+          matching: find.byType(Table),
+        );
+        final separators = find.descendant(
+          of: calendar,
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter != null,
+            description: 'calendar grid lines',
+          ),
+        );
         void expectFixedFrame() {
           expect(calendar, findsOneWidget);
           expect(t.getRect(calendar), rect);
@@ -205,6 +216,12 @@ void main() {
           final label = find.textContaining(RegExp(r'\d{4} г$'));
           expect(label, findsOneWidget);
           expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
+          // Each visible month carries its own separators, including mid-drag.
+          final count = grids.evaluate().length;
+          expect(separators, findsNWidgets(count));
+          for (var i = 0; i < count; i++) {
+            expect(t.getRect(separators.at(i)), t.getRect(grids.at(i)));
+          }
         }
 
         final start = rect.center + Offset(rect.width * .35, 0);
@@ -214,10 +231,6 @@ void main() {
         await t.pump();
         expect(tabs.page, 1);
         expectFixedFrame();
-        final grids = find.descendant(
-          of: calendar,
-          matching: find.byType(Table),
-        );
         expect(grids, findsNWidgets(2));
         expect(t.getTopLeft(grids.first).dx, lessThan(rect.left));
         expect(
