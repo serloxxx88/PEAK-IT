@@ -4,64 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../home_rating.dart';
+
 enum _Step { dawn, waiting, running, finale, leaving, done }
-
-// Only the background behind the real quote changes during the handoff.
-// The text keeps its original layout, font scaling and position on Home.
-class BenchHomeQuote extends StatelessWidget {
-  const BenchHomeQuote({
-    super.key,
-    required this.background,
-    required this.child,
-  });
-  final Color background;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_QuoteScope>();
-    if (scope == null) return child;
-    return Stack(
-      key: scope.anchor,
-      fit: StackFit.passthrough,
-      clipBehavior: Clip.none,
-      children: [
-        // Cover fractional pixels at the mask edge without moving the text.
-        Positioned.fill(
-          left: -1,
-          top: -1,
-          right: -1,
-          bottom: -1,
-          child: AnimatedBuilder(
-            animation: scope.exit,
-            builder: (_, _) => ColoredBox(
-              color: Color.lerp(
-                Colors.black,
-                background,
-                _homeFade(scope.exit.value),
-              )!,
-            ),
-          ),
-        ),
-        child,
-      ],
-    );
-  }
-}
-
-class _QuoteScope extends InheritedWidget {
-  const _QuoteScope({
-    required this.anchor,
-    required this.exit,
-    required super.child,
-  });
-  final GlobalKey anchor;
-  final Animation<double> exit;
-
-  @override
-  bool updateShouldNotify(_QuoteScope old) =>
-      exit != old.exit || anchor != old.anchor;
-}
 
 const _exitDuration = 1630;
 double _homeFade(double fraction) => _BenchSequenceState._flow(
@@ -100,7 +45,7 @@ class _BenchSequenceState extends State<BenchSequence>
   static int? _owner;
   final _session = ++_serial;
   final _stack = GlobalKey();
-  final _quoteKey = GlobalKey();
+  final _plateKey = GlobalKey(), _discKey = GlobalKey();
   final _clock = ValueNotifier<int>(0);
   late final AnimationController _anim;
   _Step _step = _Step.dawn;
@@ -108,7 +53,7 @@ class _BenchSequenceState extends State<BenchSequence>
   int? _texture;
   bool _ready = false, _introStarted = false, _reduced = false;
   bool _interrupted = false, _continueClock = false;
-  Rect? _rating, _quote;
+  Rect? _rating, _plate, _disc;
 
   @override
   void initState() {
@@ -270,7 +215,8 @@ class _BenchSequenceState extends State<BenchSequence>
 
   void _measure() {
     _rating = _bounds(widget.ratingKey);
-    _quote = _bounds(_quoteKey);
+    _plate = _bounds(_plateKey);
+    _disc = _bounds(_discKey);
   }
 
   Rect? _bounds(GlobalKey key) {
@@ -473,16 +419,14 @@ class _BenchSequenceState extends State<BenchSequence>
     final alpha = leaving ? 1 - _homeFade(_anim.value) : 1.0;
     final end = leaving ? 1 - _ease(0, 730, ms) : 1.0;
     final panel = _rating;
-    final k = (panel?.width ?? size.width) / 402;
     final drift = post ? _flow(800, 3450, t) : 0.0;
-    // Keep the entire last frame of drop.mp4. Its right plate centre is
-    // (641, 784) in the 804 × 1748 video, (50, 48) in HomeRating's grid.
-    final landing = Rect.fromLTWH(
-      (panel?.left ?? 0) + (50 - 320.5) * k,
-      (panel?.top ?? size.height * .24) + (48 - 392) * k,
-      402 * k,
-      874 * k,
-    );
+    final target = _plate;
+    // The exported video is 804 x 1748, at 2x design resolution.
+    final scale = (target?.height ?? 67) / 134;
+    final landing = target == null
+        ? area
+        : (target.center - const Offset(641, 784) * scale) &
+              (const Size(804, 1748) * scale);
     final frame = Rect.lerp(
       area,
       landing,
@@ -512,14 +456,7 @@ class _BenchSequenceState extends State<BenchSequence>
     return Stack(
       fit: StackFit.expand,
       children: [
-        CustomPaint(
-          painter: _Shade(
-            panel,
-            _quote,
-            alpha,
-            post ? _ease(6650, 7460, t) : 0,
-          ),
-        ),
+        CustomPaint(painter: _Shade(panel, alpha)),
         // Fade the complete scene as one layer. This keeps the frame's black
         // background and the empty area beside it identical during the reveal.
         if (reveal < 1)
@@ -534,12 +471,9 @@ class _BenchSequenceState extends State<BenchSequence>
                     rect: frame,
                     child: Texture(textureId: _texture!),
                   ),
-                if (post && panel != null && t >= 3750)
-                  Positioned(
-                    left: panel.left + 125.765 * k,
-                    top: panel.top + 14.602 * k,
-                    width: 50.281 * k,
-                    height: 50.281 * k,
+                if (post && _disc != null && t >= 3750)
+                  Positioned.fromRect(
+                    rect: _disc!,
                     child: Opacity(
                       opacity: _ease(3750, 4350, t),
                       child: widget.badge(_ease(4600, 5350, t)),
@@ -568,6 +502,32 @@ class _BenchSequenceState extends State<BenchSequence>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      Opacity(
+                        opacity: _ease(6650, 7460, t),
+                        child: const SizedBox(
+                          width: 330,
+                          child: Column(
+                            children: [
+                              Text(
+                                'Больше не значит лучше. Нужно ровно столько, сколько требуется',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                'Майк Ментцер',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.white54,
+                                ),
+                              ),
+                              SizedBox(height: 24),
+                            ],
+                          ),
+                        ),
+                      ),
                       for (final (i, s) in const [
                         'Каждое великое достижение',
                         'когда-то было лишь',
@@ -624,13 +584,9 @@ class _BenchSequenceState extends State<BenchSequence>
               excluding: !done,
               child: IgnorePointer(
                 ignoring: !done,
-                child: _QuoteScope(
-                  anchor: _quoteKey,
-                  exit: done
-                      ? kAlwaysCompleteAnimation
-                      : _step == _Step.leaving
-                      ? _anim
-                      : kAlwaysDismissedAnimation,
+                child: RatingAnchors(
+                  plate: _plateKey,
+                  disc: _discKey,
                   child: widget.home,
                 ),
               ),
@@ -652,9 +608,9 @@ class _BenchSequenceState extends State<BenchSequence>
 }
 
 class _Shade extends CustomPainter {
-  _Shade(this.slot, this.quote, this.alpha, this.quoteReveal);
-  final Rect? slot, quote;
-  final double alpha, quoteReveal;
+  _Shade(this.slot, this.alpha);
+  final Rect? slot;
+  final double alpha;
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
@@ -665,21 +621,9 @@ class _Shade extends CustomPainter {
     if (slot case final panel? when panel.overlaps(bounds)) {
       mask.addRect(panel.intersect(bounds));
     }
-    if (quote case final rect? when quoteReveal > 0 && rect.overlaps(bounds)) {
-      mask.addRect(rect.intersect(bounds));
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..color = Colors.black.withValues(alpha: alpha * (1 - quoteReveal)),
-      );
-    }
     canvas.drawPath(mask, paint);
   }
 
   @override
-  bool shouldRepaint(_Shade old) =>
-      old.slot != slot ||
-      old.quote != quote ||
-      old.alpha != alpha ||
-      old.quoteReveal != quoteReveal;
+  bool shouldRepaint(_Shade old) => old.slot != slot || old.alpha != alpha;
 }

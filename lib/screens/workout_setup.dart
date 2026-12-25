@@ -230,14 +230,19 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
       child: AbsorbPointer(
         absorbing: busy,
         child: page(
-          'Тренировка',
+          'Подготовка',
           [
-            section('Режим ввода данных'),
+            gap(4),
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: title('Режим тренировки'),
+            ),
+            gap(12),
             GlassSegments<WorkoutMode>(
               options: const {
-                WorkoutMode.logged: 'Внесение',
-                WorkoutMode.live: 'Выполнение',
-                WorkoutMode.planned: 'Планирование',
+                WorkoutMode.logged: 'Внести',
+                WorkoutMode.live: 'Начать',
+                WorkoutMode.planned: 'Запланировать',
               },
               value: mode,
               onChanged: changeMode,
@@ -250,7 +255,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                     : 'Разовая запись появится в календаре. Регулярное расписание и зачёт останутся прежними.',
               ),
             ],
-            section('Дата и время начала'),
+            gap(12),
             GlassPanel(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Wrap(
@@ -289,18 +294,38 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               ),
             ),
             gap(18),
-            field(name, 'Название'),
-            section('Тренировочная программа'),
-            GlassSegments<bool>(
-              options: const {true: 'Программа', false: 'Без программы'},
-              value: useProgram,
-              onChanged: (v) => setState(() {
+            field(name, 'Название тренировки'),
+            InkWell(
+              onTap: () => setState(() {
                 autoSelect = false;
-                useProgram = v;
+                useProgram = true;
                 error = null;
               }),
+              child: section('Программа'),
             ),
+            if (!useProgram)
+              box(
+                actionRow(
+                  'Без программы',
+                  () async {
+                    await choosePlan();
+                    if (mounted && plan != null) {
+                      setState(() => useProgram = true);
+                    }
+                  },
+                  leading: const Icon(Icons.layers_outlined, color: muted),
+                ),
+                padding: 0,
+              ),
             if (useProgram) ...[
+              TextButton(
+                onPressed: () => setState(() {
+                  useProgram = false;
+                  autoSelect = false;
+                  error = null;
+                }),
+                child: const Text('Без программы'),
+              ),
               gap(8),
               GlassPanel(
                 child: Column(
@@ -350,21 +375,45 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               ],
             ],
             gap(18),
-            field(goal, 'Цель'),
-            section('Отдых между подходами'),
-            label(
-              diary.auto
-                  ? 'Если время не задано, возьмём его из прошлых занятий. По умолчанию после рабочего подхода таймер запустится на ${diary.rest} с.'
-                  : 'Если время не задано, возьмём его из прошлых занятий. Если там нет настройки, таймер не запустится.',
+            field(goal, 'Цель тренировки'),
+            gap(18),
+            box(
+              Row(
+                children: [
+                  const Icon(Icons.timer_outlined, color: muted, size: 21),
+                  gap(10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        label(
+                          'Отдых между подходами',
+                          size: 16,
+                          bold: true,
+                          color: AppColors.text,
+                        ),
+                        gap(5),
+                        label(
+                          diary.auto
+                              ? 'По умолчанию после рабочего подхода'
+                              : 'Автозапуск выключен',
+                        ),
+                      ],
+                    ),
+                  ),
+                  gap(4),
+                  metric(
+                    diary.rest < 3600
+                        ? clock(diary.rest).substring(3)
+                        : clock(diary.rest),
+                    size: 16,
+                    color: orange,
+                  ),
+                ],
+              ),
             ),
+            gap(6),
             markerPicker(marker, (v) => setState(() => marker = v)),
-          ],
-          actions: [
-            IconButton(
-              tooltip: start,
-              onPressed: busy ? null : submit,
-              icon: const Icon(Icons.check),
-            ),
           ],
           bottom: Column(
             mainAxisSize: MainAxisSize.min,
@@ -373,7 +422,14 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                 Semantics(liveRegion: true, child: label(error!, color: red)),
                 gap(6),
               ],
-              action(start, busy ? null : submit),
+              action(
+                start,
+                busy ? null : submit,
+                accent: true,
+                icon: mode == WorkoutMode.live
+                    ? Icons.play_arrow_rounded
+                    : Icons.check,
+              ),
             ],
           ),
         ),

@@ -45,7 +45,8 @@ class WorkoutOptions extends StatelessWidget {
 }
 
 class WorkoutExerciseDetails extends StatelessWidget {
-  const WorkoutExerciseDetails(this.exercise, {super.key});
+  const WorkoutExerciseDetails(this.exercise, {this.edit, super.key});
+  final VoidCallback? edit;
   final Exercise exercise;
 
   @override
@@ -61,59 +62,87 @@ class WorkoutExerciseDetails extends StatelessWidget {
     return page(
       'Упражнение',
       [
+        metric(e.name, size: 25),
+        gap(16),
+        ExerciseHero(e),
         gap(8),
-        ExercisePictures(e),
-        title(e.name),
-        gap(),
-        box(
-          Column(
-            children: [
-              stat('Группа мышц', e.muscle),
-              stat('Оборудование', e.gear),
-              stat('Формат записи', e.kind.title),
-            ],
-          ),
+        section('Техника'),
+        Text(
+          e.info.isEmpty ? 'Описание пока не добавлено.' : e.info,
+          style: const TextStyle(fontSize: 16),
         ),
-        if (e.info.isNotEmpty) ...[section('Описание'), Text(e.info)],
-        gap(18),
+        gap(13),
+        label('${e.muscle}   ·   ${e.gear}   ·   ${e.kind.title}'),
+        gap(28),
         action(
           'Динамика упражнения',
           () => push(context, StatisticsScreen(exercise: e, standalone: true)),
           primary: false,
-          icon: Icons.show_chart_rounded,
+          icon: Icons.trending_up_rounded,
+          height: 52,
         ),
-        section('Последние тренировки'),
-        if (recent.isEmpty)
+        gap(13),
+        if (recent.isEmpty) ...[
+          section('Последняя тренировка'),
           label('Здесь появятся подходы из завершённых тренировок.'),
-        for (final session in recent) ...[
-          box(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                label(stamp(session.day), bold: true),
-                for (final m in session.moves.where(
-                  (x) => x.ex.id == e.id,
-                )) ...[
-                  if (m.note.isNotEmpty) ...[gap(6), label(m.note)],
-                  for (final entry in m.sets) ...[
-                    gap(6),
-                    Text(
-                      [
-                        setText(m.ex, entry),
-                        if (entry.warm) 'Разминка',
-                        if (entry.effort != null)
-                          '${entry.effort!.title} усилие',
-                        if (entry.assisted) 'С помощью',
-                        if (entry.control) 'Контроль',
-                        if (entry.note.isNotEmpty) entry.note,
-                      ].join(' · '),
-                    ),
-                  ],
-                ],
-              ],
+        ] else
+          for (final (index, session) in recent.indexed) ...[
+            heading(
+              index == 0 ? 'Последняя тренировка' : 'Ранее',
+              stamp(session.day),
             ),
+            for (final m in session.moves.where((x) => x.ex.id == e.id)) ...[
+              if (m.note.isNotEmpty) label(m.note),
+              groupRows([
+                for (final block in setRanges(m.sets))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 18,
+                    ),
+                    child: Row(
+                      children: [
+                        label(block.numbers),
+                        gap(14),
+                        Expanded(
+                          child: metric(setText(m.ex, block.entry), size: 16),
+                        ),
+                        gap(6),
+                        Flexible(
+                          child: label(
+                            [
+                              if (block.entry.warm) 'Разминка',
+                              if (block.entry.effort != null)
+                                '${block.entry.effort!.title} усилие',
+                              if (block.entry.assisted) 'С помощью',
+                              if (block.entry.control) 'Контроль',
+                              if (block.entry.note.isNotEmpty) block.entry.note,
+                            ].join(' · '),
+                            align: TextAlign.end,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ]),
+            ],
+          ],
+        if (edit != null) ...[
+          item('Изменить', () {
+            close(context);
+            edit!();
+          }),
+          item(
+            diary.archived.contains(e.id) ? 'Вернуть в каталог' : 'В архив',
+            () async {
+              if (await store.change((j) {
+                    if (!j.archived.remove(e.id)) j.archived.add(e.id);
+                  }) &&
+                  context.mounted) {
+                close(context);
+              }
+            },
           ),
-          gap(8),
         ],
       ],
       actions: [
@@ -134,4 +163,32 @@ class WorkoutExerciseDetails extends StatelessWidget {
       ],
     );
   });
+}
+
+/// Range labels are presentation only. Every stored set remains individually
+/// addressable in the workout and the history suggestions.
+Iterable<({String numbers, Entry entry})> setRanges(List<Entry> sets) sync* {
+  Object attributes(Entry s) => (
+    s.g,
+    s.reps,
+    s.seconds,
+    s.warm,
+    s.effort,
+    s.control,
+    s.assisted,
+    s.note,
+    s.legacyStrength,
+  );
+  for (int first = 0; first < sets.length;) {
+    int end = first + 1;
+    while (end < sets.length &&
+        attributes(sets[first]) == attributes(sets[end])) {
+      end++;
+    }
+    yield (
+      numbers: end == first + 1 ? '$end' : '${first + 1}–$end',
+      entry: sets[first],
+    );
+    first = end;
+  }
 }

@@ -21,7 +21,7 @@ void main() {
   final search = find.byKey(const ValueKey('dock-search'));
   final input = find.byKey(const ValueKey('quick-search-input'));
 
-  testWidgets('The strip, tabs and search transmit the live backdrop', (
+  testWidgets('The dark strip, tabs and search transmit the live backdrop', (
     t,
   ) async {
     store.data = Journal();
@@ -43,7 +43,7 @@ void main() {
                 child: ColoredBox(
                   color: background,
                   child: LiquidDock(
-                    currentIndex: 1,
+                    currentIndex: 0,
                     controller: page,
                     onSelected: (_) {},
                     compact: false,

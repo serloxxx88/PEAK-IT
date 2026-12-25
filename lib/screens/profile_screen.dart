@@ -78,19 +78,23 @@ class _ProfileCard extends StatelessWidget {
       final score = store.score;
       final login = store.profile?.login;
       final stacked =
-          peak != null &&
-          (constraints.maxWidth < 320 ||
-              (login?.length ?? 0) > 11 ||
-              MediaQuery.textScalerOf(context).scale(14) > 16);
+          (constraints.maxWidth < 338 ||
+          (login?.length ?? 0) > 11 ||
+          MediaQuery.textScalerOf(context).scale(14) > 16);
       final identity = Padding(
-        padding: const EdgeInsets.symmetric(vertical: 22),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
         child: Row(
           children: [
             Stack(
               clipBehavior: Clip.none,
               children: [
                 avatar(diary.avatar),
-                if (score != null) levelIcon(score.rank, size: 17),
+                if (score != null)
+                  Positioned(
+                    left: -5,
+                    top: -5,
+                    child: levelIcon(score.rank, size: 22),
+                  ),
               ],
             ),
             gap(12),
@@ -101,55 +105,68 @@ class _ProfileCard extends StatelessWidget {
                 children: [
                   Text(
                     login ?? (diary.name.isEmpty ? 'Мой профиль' : diary.name),
-                    maxLines: login == null ? 2 : null,
-                    overflow: login == null
-                        ? TextOverflow.ellipsis
-                        : TextOverflow.visible,
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 18,
                     ),
                   ),
                   gap(4),
-                  label(
-                    score != null
-                        ? '${score.r} ELO'
-                        : login == null
-                        ? 'Изменить профиль'
-                        : 'Изменить аватар',
-                    size: 13,
-                  ),
+                  if (score == null)
+                    InkWell(
+                      onTap: () => push(context, const RatingPage()),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          'Включить рейтинг',
+                          style: TextStyle(color: orange),
+                        ),
+                      ),
+                    )
+                  else
+                    label('${grouped(score.r)} ELO', size: 15),
                 ],
               ),
             ),
-            if (peak == null || stacked)
-              const Padding(
-                padding: EdgeInsets.only(left: 8),
-                child: Icon(Icons.edit_outlined, color: muted, size: 19),
-              ),
+
+            const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Icon(Icons.edit_outlined, color: muted, size: 19),
+            ),
           ],
         ),
       );
       final record = peak;
-      return GlassPanel(
-        radius: 14,
-        raised: true,
-        onTap: onEdit,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: record == null
-            ? identity
-            : stacked
-            ? Column(children: [identity, const Divider(), _record(record)])
-            : IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: Center(child: identity)),
-                    gap(8),
-                    SizedBox(width: 124, child: _record(record)),
-                  ],
-                ),
+      final right = record == null
+          ? Padding(
+              padding: const EdgeInsets.all(10),
+              child: label(
+                'Завершите тренировку с весом для первого рекорда',
+                align: TextAlign.center,
               ),
+            )
+          : _record(record);
+      return box(
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 118),
+          child: stacked
+              ? Column(children: [identity, const Divider(), right])
+              : IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      Expanded(flex: 54, child: identity),
+                      const VerticalDivider(
+                        width: 1,
+                        indent: 20,
+                        endIndent: 20,
+                      ),
+                      Expanded(flex: 46, child: right),
+                    ],
+                  ),
+                ),
+        ),
+        padding: 0,
+        tap: onEdit,
+        colors: AppColors.elevated,
       );
     },
   );
@@ -162,7 +179,7 @@ class _ProfileCard extends StatelessWidget {
       // is already cropped at the right edge of the mask.
       Positioned(
         bottom: 0,
-        width: 284.35,
+        width: 156,
         child: Align(
           alignment: Alignment.centerLeft,
           child: Image.asset(
@@ -174,7 +191,7 @@ class _ProfileCard extends StatelessWidget {
       ),
       Positioned(
         bottom: 15.58,
-        width: 120.3,
+        width: 98,
         child: Image.asset(
           'design/assets/profile/laurel.png',
           excludeFromSemantics: true,
@@ -192,8 +209,8 @@ class _ProfileCard extends StatelessWidget {
               align: TextAlign.center,
             ),
             gap(5),
-            _RecordText(diary.weight(record.grams), size: 20, bold: true),
-            _RecordText(record.exercise.name, size: 11),
+            _RecordText(diary.weight(record.grams), size: 22, bold: true),
+            _RecordText(record.exercise.name, size: 13),
           ],
         ),
       ),
@@ -201,18 +218,8 @@ class _ProfileCard extends StatelessWidget {
   );
 }
 
-Widget _rowGroup(List<Widget> rows, {double indent = 18}) => GlassPanel(
-  radius: 14,
-  child: Column(
-    children: [
-      for (final (index, row) in rows.indexed) ...[
-        if (index > 0)
-          Divider(height: 1, indent: indent, endIndent: 18, thickness: .6),
-        row,
-      ],
-    ],
-  ),
-);
+Widget _rowGroup(List<Widget> rows, {double indent = 18}) =>
+    groupRows(rows, indent: indent);
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -281,36 +288,73 @@ class ProfileScreen extends StatelessWidget {
       'Профиль',
       [
         _ProfileCard(peak: peak, onEdit: () => edit(context)),
-        const Divider(height: 20, color: line),
-        for (final (name, screen) in const <(String, Widget)>[
-          ('Программы', Programs()),
-          ('Упражнения', Library()),
-          ('История', History()),
-          ('Замеры', Measurements()),
-          ('Рейтинг', RatingPage()),
-          ('Рекорды и достижения', Achievements()),
-          ('Справочник', Guide()),
-          ('Калькуляторы', Calculators()),
-          ('Настройки', Settings()),
-        ]) ...[
-          GlassPanel(
-            radius: 14,
-            onTap: () => push(context, screen),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Center(
-                  child: label(name, size: 18, align: TextAlign.center),
-                ),
-              ),
-            ),
+        for (final (heading, links) in const [
+          (
+            'Тренировки',
+            [
+              ('Программы', Icons.layers_outlined, Programs()),
+              ('Упражнения', Icons.fitness_center_rounded, Library()),
+              ('История', Icons.history, History()),
+            ],
           ),
-          gap(6),
+          (
+            'Прогресс',
+            [
+              ('Замеры', Icons.straighten, Measurements()),
+              ('Рейтинг', Icons.workspace_premium_outlined, RatingPage()),
+              (
+                'Рекорды и достижения',
+                Icons.emoji_events_outlined,
+                Achievements(),
+              ),
+            ],
+          ),
+        ]) ...[
+          section(heading),
+          groupRows([
+            for (final (name, icon, screen) in links)
+              actionRow(
+                name,
+                () => push(context, screen),
+                height: 48,
+                leading: Icon(icon, color: muted, size: 21),
+              ),
+          ], indent: 55),
         ],
+        gap(18),
+        box(
+          Row(
+            children: [
+              for (final (name, icon, screen) in const [
+                ('Справочник', Icons.menu_book_outlined, Guide()),
+                ('Калькуляторы', Icons.calculate_outlined, Calculators()),
+                ('Настройки', Icons.tune, Settings()),
+              ])
+                Expanded(
+                  child: InkWell(
+                    onTap: () => push(context, screen),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: Column(
+                        children: [
+                          Icon(icon, color: muted, size: 22),
+                          gap(5),
+                          label(
+                            name,
+                            size: 14,
+                            color: AppColors.text,
+                            align: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          padding: 0,
+        ),
+        gap(20),
         if (store.profile case final profile?) ...[
           gap(8),
           GlassPanel(
@@ -401,27 +445,82 @@ class Settings extends StatelessWidget {
   Widget build(BuildContext context) => live(() {
     final day = today(), paused = diary.stopped(day);
     return page('Настройки', [
-      section('Оформление'),
+      gap(4),
+      title('Оформление'),
+      gap(12),
       _rowGroup([
-        item(
+        actionRow(
           'Фон',
           () => push(context, const BackgroundSettings()),
-          sub: diary.background.title,
-          icon: Icons.wallpaper_rounded,
+          height: 57,
+          leading: const Icon(Icons.landscape_outlined, color: muted),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              label(diary.background.title),
+              gap(8),
+              const Icon(Icons.chevron_right_rounded, color: muted),
+            ],
+          ),
         ),
-        item(
+        actionRow(
           'Liquid Glass',
           () => push(context, const GlassSettings()),
-          sub: 'Яркость, прозрачность и размытие',
-          icon: Icons.blur_on_rounded,
+          height: 57,
+          leading: const Icon(Icons.water_drop_outlined, color: muted),
         ),
-      ]),
+      ], indent: 56),
+      gap(5),
       section('Единицы массы'),
-      choices(
-        {false: 'Килограммы', true: 'Фунты'},
-        diary.lb,
-        (v) => store.change((j) => j.lb = v),
+      Row(
+        children: [
+          for (final lb in [false, true]) ...[
+            if (lb) gap(8),
+            Expanded(
+              child: Semantics(
+                selected: lb == diary.lb,
+                child: OutlinedButton(
+                  onPressed: () => store.change((j) => j.lb = lb),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 50),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 6,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    side: BorderSide(color: diary.lb == lb ? orange : line),
+                    foregroundColor: diary.lb == lb ? orange : AppColors.text,
+                    backgroundColor: diary.lb == lb
+                        ? const Color(0xff3d2418)
+                        : AppColors.field,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (lb == diary.lb) ...[
+                        const Icon(Icons.check, size: 19),
+                        gap(8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          lb ? 'Фунты' : 'Килограммы',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
+      gap(12),
       section('Таймер отдыха'),
       _rowGroup([
         SwitchListTile(
@@ -429,30 +528,38 @@ class Settings extends StatelessWidget {
           value: diary.auto,
           onChanged: (v) => store.change((j) => j.auto = v),
         ),
-        item('Длительность', () {
-          final input = TextEditingController(text: '${diary.rest}');
-          String? error;
-          sheet<void>(
-            context,
-            'Время отдыха',
-            (c, update) => [
-              field(input, 'Секунды', number: true),
-              if (error != null) label(error!, color: red),
-              gap(),
-              action('Сохранить', () async {
-                final sec = int.tryParse(input.text) ?? 0;
-                if (sec < 5 || sec > 3600) {
-                  error = 'От 5 до 3600 секунд';
-                  update();
-                  return;
-                }
-                if (await store.change((j) => j.rest = sec) && c.mounted) {
-                  close(c);
-                }
-              }),
-            ],
-          );
-        }, sub: '${diary.rest} с'),
+        item(
+          'Длительность',
+          () {
+            final input = TextEditingController(text: '${diary.rest}');
+            String? error;
+            sheet<void>(
+              context,
+              'Время отдыха',
+              (c, update) => [
+                field(input, 'Секунды', number: true),
+                if (error != null) label(error!, color: red),
+                gap(),
+                action('Сохранить', () async {
+                  final sec = int.tryParse(input.text) ?? 0;
+                  if (sec < 5 || sec > 3600) {
+                    error = 'От 5 до 3600 секунд';
+                    update();
+                    return;
+                  }
+                  if (await store.change((j) => j.rest = sec) && c.mounted) {
+                    close(c);
+                  }
+                }),
+              ],
+            );
+          },
+          tail: label(
+            diary.rest < 3600
+                ? clock(diary.rest).substring(3)
+                : clock(diary.rest),
+          ),
+        ),
         SwitchListTile(
           title: const Text('Звук'),
           value: diary.sound,
@@ -542,6 +649,9 @@ class Settings extends StatelessWidget {
           sub: 'Тренировки, подходы и замеры · ZIP',
           icon: Icons.table_chart_outlined,
         ),
+      ], indent: 56),
+      gap(18),
+      _rowGroup([
         item(
           'Удалить все данные',
           () async {

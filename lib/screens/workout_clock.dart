@@ -134,7 +134,7 @@ class _WorkoutClockState extends State<_WorkoutClock> {
         radius: 16,
         child: SizedBox(
           key: const ValueKey('exercise-clock'),
-          height: 48,
+          height: 56,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -180,89 +180,116 @@ class _WorkoutClockState extends State<_WorkoutClock> {
         ),
       );
     }
-    final workout = Row(
+    String stampClock(int seconds) =>
+        seconds < 3600 ? clock(seconds).substring(3) : clock(seconds);
+    final elapsed = session.seconds(now);
+    final activity = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        button(
-          workoutHint,
-          paused ? Icons.play_circle : Icons.pause_circle_outline,
-          toggleWorkout,
-          orange,
+        label(
+          paused ? 'На паузе' : 'Тренировка',
+          color: paused ? orange : muted,
         ),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(clock(session.seconds(now)), style: time),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: metric(stampClock(elapsed), size: 28),
+              ),
+            ),
+            button(
+              workoutHint,
+              paused ? Icons.play_circle : Icons.pause_rounded,
+              toggleWorkout,
+              orange,
+            ),
+          ],
         ),
       ],
     );
-    final countdown = Row(
+    final countdown = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              rest == 0 ? 'Отдых · ${diary.rest} с' : 'Отдых · ${clock(rest)}',
-              style: time.copyWith(
-                fontSize: 14,
-                color: rest > 0 ? green : muted,
+        label('Отдых'),
+        Row(
+          children: [
+            Expanded(
+              child: Tooltip(
+                message: restHint,
+                child: InkWell(
+                  onTap: toggleRest,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: metric(
+                              stampClock(rest == 0 ? diary.rest : rest),
+                              size: 24,
+                              color: rest == 0 ? AppColors.text : green,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          running
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: orange,
+                          size: 20,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: extendRest,
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '+15 с',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            if (rest > 0) button('Сброс', Icons.stop_rounded, resetRest, muted),
+          ],
         ),
-        button(
-          restHint,
-          running ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          toggleRest,
-          rest > 0 ? green : orange,
-        ),
-        TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(48, 48),
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-          ),
-          onPressed: extendRest,
-          child: const Text('+15 с'),
-        ),
-        if (rest > 0) button('Сброс', Icons.stop_rounded, resetRest, muted),
       ],
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
-      child: GlassPanel(
-        raised: true,
-        radius: 18,
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final compact =
-                bounds.maxWidth < (rest > 0 ? 362 : 320) ||
-                MediaQuery.textScalerOf(context).scale(14) > 16;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (compact) ...[
-                  workout,
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: countdown,
-                  ),
-                ] else
-                  Row(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: box(
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 76),
+          child:
+              MediaQuery.sizeOf(context).width < 365 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 18
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [activity, const Divider(), countdown],
+                )
+              : IntrinsicHeight(
+                  child: Row(
                     children: [
-                      SizedBox(width: 118, child: workout),
-                      gap(8),
-                      Expanded(child: countdown),
+                      Expanded(flex: rest > 0 ? 4 : 5, child: activity),
+                      const VerticalDivider(width: 24),
+                      Expanded(flex: 6, child: countdown),
                     ],
                   ),
-                if (paused)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: label('Таймер занятия на паузе', color: orange),
-                  ),
-              ],
-            );
-          },
+                ),
         ),
       ),
     );

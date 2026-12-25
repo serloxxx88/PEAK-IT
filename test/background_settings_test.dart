@@ -83,7 +83,7 @@ void main() {
         await checkKeyboard(find.byKey(const ValueKey('quick-search-input')));
         await back(t);
         await tap(t, find.text('Начать тренировку'));
-        final name = find.widgetWithText(TextField, 'Название');
+        final name = find.widgetWithText(TextField, 'Название тренировки');
         await t.ensureVisible(name);
         await t.pumpAndSettle();
         await checkKeyboard(name);

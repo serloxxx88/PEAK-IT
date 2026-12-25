@@ -95,7 +95,9 @@ void main() {
         if (target.evaluate().isEmpty) {
           await t.scrollUntilVisible(
             target,
-            230,
+            title == "Подбор дисков" || title == "Килограммы и фунты"
+                ? -230
+                : 230,
             scrollable: find.byType(Scrollable).last,
           );
         }

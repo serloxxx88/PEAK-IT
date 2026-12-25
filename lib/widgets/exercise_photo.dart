@@ -37,7 +37,51 @@ class ExercisePhoto extends StatelessWidget {
   }
 }
 
-/// One round button per phase, in the order of the atlas.
+class ExerciseHero extends StatelessWidget {
+  const ExerciseHero(this.exercise, {super.key});
+  final Exercise exercise;
+  @override
+  Widget build(BuildContext context) {
+    final images = exercise.images;
+    return box(
+      SizedBox(
+        height: 244,
+        child: images.isEmpty
+            ? const Center(
+                child: Icon(
+                  Icons.fitness_center_rounded,
+                  size: 62,
+                  color: muted,
+                ),
+              )
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    images.first,
+                    fit: BoxFit.contain,
+                    semanticLabel: exercise.name,
+                    cacheHeight: (244 * MediaQuery.devicePixelRatioOf(context))
+                        .round(),
+                  ),
+                  Positioned(
+                    bottom: 12,
+                    right: 12,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Увеличить изображение',
+                      icon: const Icon(Icons.fullscreen),
+                      onPressed: () => push(context, _Gallery(exercise, 0)),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      padding: 0,
+      color: const Color(0xff101012),
+    );
+  }
+}
+
 class ExercisePictures extends StatelessWidget {
   const ExercisePictures(this.exercise, {super.key});
   final Exercise exercise;

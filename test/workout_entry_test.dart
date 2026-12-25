@@ -4,7 +4,7 @@ import 'package:peakit/screens/workout_entry.dart';
 import 'package:peakit/ui.dart';
 
 void main() {
-  const add = 'Добавить в упражнение';
+  const add = 'Добавить подход';
   final fields = find.byType(TextField);
   final bar = catalog.firstWhere((e) => e.id == 'bench');
 
@@ -43,6 +43,34 @@ void main() {
   }
 
   setUp(() => store.data = Journal());
+  testWidgets(
+    'Invalid load and reps scroll into view above the submit button',
+    (t) async {
+      await open(
+        t,
+        WorkoutEntry(
+          move: Move(bar),
+          editing: false,
+          onSave: (_) async => fail('invalid set saved'),
+        ),
+        compact: true,
+      );
+      await t.ensureVisible(fields.last);
+      await t.pumpAndSettle();
+      await tap(t, find.text(add));
+      expect(
+        find.textContaining('Проверьте вес').hitTestable(),
+        findsOneWidget,
+      );
+      await t.enterText(fields.first, '65');
+      await tap(t, find.text(add));
+      expect(
+        find.textContaining('Введите от 1 до 10 000').hitTestable(),
+        findsOneWidget,
+      );
+      expect(t.widget<TextField>(fields.first).controller!.text, '65');
+    },
+  );
 
   testWidgets('Repeating an old control set records a new unrated set', (
     t,

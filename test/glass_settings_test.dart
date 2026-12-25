@@ -53,6 +53,8 @@ void main() {
       expect(dock, findsOneWidget);
       await t.tap(find.byKey(const ValueKey('profile-navigation-button')));
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Настройки'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Настройки'));
       await t.pumpAndSettle();
       Future<void> edit() async {
@@ -92,10 +94,14 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(dock, findsNothing);
+      await t.ensureVisible(find.text('Настройки'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Настройки'));
       await t.pumpAndSettle();
       await edit();
       expect(t.widget<Slider>(blur).value, 0);
+      await t.ensureVisible(find.text('По умолчанию'));
+      await t.pumpAndSettle();
       await t.tap(find.text('По умолчанию'));
       await t.pumpAndSettle();
       expect(dock, findsOneWidget);

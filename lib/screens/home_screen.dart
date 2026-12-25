@@ -7,7 +7,6 @@ import 'workout.dart';
 import 'plans.dart';
 import 'athlete.dart';
 import '../widgets/home_rating.dart';
-import '../widgets/bench/bench_sequence.dart';
 import '../widgets/calendar_lens.dart';
 import 'statistics_screen.dart';
 
@@ -166,105 +165,49 @@ class _HomeState extends State<HomeScreen> {
     );
   }
 
-  Widget masthead(
-    double height,
-    double scale, {
-    required bool compact,
-  }) => Column(
-    children: [
-      Container(
-        color: AppColors.navigationBackground,
-        height: height,
-        width: double.infinity,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: compact ? 5 : 9,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              logo(width: 221 * scale),
-              gap(compact ? 4 : 9),
-              const Flexible(
-                child: BenchHomeQuote(
-                  background: AppColors.navigationBackground,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      children: [
-                        Text(
-                          'Больше не значит лучше. Нужно ровно столько, сколько требуется',
-                          style: TextStyle(
-                            color: Color(0xFFB2B2B5),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        Text(
-                          'Майк Ментцер',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF8F8F94),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      screenTitle('Главная', height: compact ? 38 : 50),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) => live(
     () => LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (c, constraints) {
         final width = math.min(constraints.maxWidth, 520.0);
-        final scale = width / 402;
-        final reserve = widget.hasDock
-            ? MediaQuery.paddingOf(context).bottom
-            : 0.0;
-        final available = constraints.maxHeight - reserve;
-        final compact = available < 670;
-        final spacing = compact ? 8.0 : 14.0;
-        // Reserve room for the expanded controls, including when minimized.
-        final fixed =
-            (compact ? 38 + 28 + 48 : 50 + 36 + 56) +
-            HomeRating.height * scale +
-            spacing +
-            (widget.hasDock ? 6 : spacing + 62);
-        final free = available - fixed;
-        final header = (free * .275).clamp(72.0, 126.0);
-        // The mountain backdrop keeps the area under the dock clear.
-        // Fit the month controls above that edge on shorter phones.
-        final clearDock =
-            widget.hasDock && diary.background == AppBackground.mountain;
-        final rowHeight = ((free - header) / 6).clamp(
-          clearDock ? 32.0 : 38.0,
-          54.0,
-        );
-        // Keep the summary heading under the middle of the accessory at rest.
-        // On tall screens leave extra content visible instead of a large gap.
-        final summaryGap = widget.hasDock
-            ? (free - header - 6 * rowHeight + 16).clamp(10.0, 40.0)
-            : spacing;
-        return SingleChildScrollView(
-          key: const PageStorageKey('home-scroll-view'),
-          padding: EdgeInsets.only(bottom: reserve + 20),
-          child: RepaintBoundary(
+        final margin = width <= 340 ? 10.0 : 16.0;
+        final reserve = widget.hasDock ? MediaQuery.paddingOf(c).bottom : 0.0;
+        final scale = MediaQuery.textScalerOf(c);
+        final rowHeight = math.max(48.0, scale.scale(18) * 1.25 + 21);
+        final background = diary.background == AppBackground.mountain
+            ? Colors.transparent
+            : AppColors.home;
+        return Material(
+          color: background,
+          child: SingleChildScrollView(
+            key: const PageStorageKey('home-scroll-view'),
+            padding: EdgeInsets.only(bottom: reserve + 20),
             child: Center(
               child: SizedBox(
                 width: width,
                 child: Column(
                   children: [
-                    masthead(header, scale, compact: compact),
-                    gap(spacing),
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 72),
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: metric('Главная', size: 30),
+                            ),
+                          ),
+                          gap(6),
+                          logo(
+                            width: scale.scale(30) > 40 && width < 380
+                                ? 76
+                                : 101,
+                          ),
+                        ],
+                      ),
+                    ),
                     RepaintBoundary(
                       child: HomeRating(
                         key: widget.ratingKey,
@@ -278,24 +221,23 @@ class _HomeState extends State<HomeScreen> {
                             ),
                       ),
                     ),
+                    gap(12),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 23 * scale),
+                      padding: EdgeInsets.symmetric(horizontal: margin),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _Calendar(
                             key: widget.calendarSwipes?._key,
                             rowHeight: rowHeight,
-                            compact: compact,
                             onDay: daySheet,
                           ),
-                          gap(summaryGap),
                           if (store.clockError) ...[
+                            gap(),
                             label(
                               'Проверьте время устройства. Сроки рейтинга временно зафиксированы.',
                               color: red,
                             ),
-                            gap(),
                           ],
                           if (!widget.hasDock && diary.draft != null)
                             action(
@@ -316,7 +258,6 @@ class _HomeState extends State<HomeScreen> {
       },
     ),
   );
-
   List<Widget> diaryActions() {
     final day = today(), draft = diary.draft;
     final planned =
@@ -340,57 +281,41 @@ class _HomeState extends State<HomeScreen> {
           icon: Icons.add_rounded,
         ),
       if (!widget.hasDock) gap(14),
-      box(
-        Column(
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.calendar_today_outlined,
-                  size: 17,
-                  color: orange,
+      InkWell(
+        onTap: () => push(context, const History()),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 80),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: label(
+                  'За неделю',
+                  bold: true,
+                  color: AppColors.text,
+                  size: 16,
                 ),
-                gap(8),
-                title('За неделю'),
-              ],
-            ),
-            gap(13),
-            Row(
-              children: [
-                for (final (labelText, value) in [
-                  ('Тренировки', '${summary.workouts}'),
-                  ('Время', clock(summary.elapsed)),
-                  ('Подходы', '${summary.sets}'),
-                ])
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            value,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                        gap(3),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: label(labelText, size: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ],
+              ),
+              Expanded(
+                flex: 3,
+                child: label(
+                  summary.workouts == 0
+                      ? 'Нет занятий'
+                      : '${sessionsText(summary.workouts)}  ·  ${durationText(summary.elapsed)}',
+                  align: TextAlign.end,
+                  size: 16,
+                ),
+              ),
+              gap(6),
+              const Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+            ],
+          ),
         ),
       ),
-      gap(8),
+      gap(28),
+      label(workingSets(summary.sets), align: TextAlign.center),
+      gap(),
       if (draft != null)
         label(
           '${stamp(draft.day)} · ${workingSets(draft.work.length)}',
@@ -445,32 +370,29 @@ class CalendarSwipeTarget {
     final viewport = calendar._months.position.context.storageContext;
     final box = viewport.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
-    final bounds = RRect.fromRectAndRadius(
-      Offset.zero & box.size,
-      const Radius.circular(_Calendar.radius),
-    );
-    if (!bounds.contains(box.globalToLocal(event.position))) return;
+    if (!(Offset.zero & box.size).contains(box.globalToLocal(event.position))) {
+      return;
+    }
     calendar._swipe.addPointer(event);
   }
 }
 
 class _Calendar extends StatefulWidget {
-  const _Calendar({
-    super.key,
-    required this.rowHeight,
-    required this.compact,
-    required this.onDay,
-  });
-  static const radius = 18.0;
+  const _Calendar({super.key, required this.rowHeight, required this.onDay});
+  static const radius = 20.0;
   final double rowHeight;
-  final bool compact;
   final ValueChanged<int> onDay;
 
   @override
   State<_Calendar> createState() => _CalendarState();
 }
 
-class _CalendarState extends State<_Calendar> {
+class _CalendarState extends State<_Calendar>
+    with AutomaticKeepAliveClientMixin {
+  // Retain the selected month while the neighbouring tabs are visible.
+  @override
+  bool get wantKeepAlive => true;
+
   // Page zero is January 1970, the first month of the diary.
   int get currentPage {
     final now = date(today());
@@ -520,7 +442,6 @@ class _CalendarState extends State<_Calendar> {
   }
 
   Widget _buildMonth(BuildContext context, int page) {
-    final compact = widget.compact;
     final rowHeight = widget.rowHeight;
     final month = DateTime.utc(1970, page + 1);
     final base = civil(month) - month.weekday + 1;
@@ -558,116 +479,120 @@ class _CalendarState extends State<_Calendar> {
           : missed
           ? Icons.keyboard_arrow_down
           : has
-          ? Icons.keyboard_arrow_up
+          ? Icons.check_rounded
           : slot || booked != null
           ? Icons.fitness_center
           : moved
           ? Icons.redo
           : null;
+      final color = paused
+          ? Colors.white
+          : missed
+          ? red
+          : has
+          ? green
+          : booked != null && booked.marker != Marker.none
+          ? markerColor(booked.marker)
+          : orange;
       return Semantics(
         button: true,
         selected: current,
         onTap: () => widget.onDay(d),
-        label: '${stamp(d)} $status',
+        label: '${stamp(d)}${current ? ', сегодня' : ''} $status',
         excludeSemantics: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: InkWell(
           onTap: () => widget.onDay(d),
-          child: Container(
+          child: SizedBox(
             height: rowHeight,
-            color: dim ? const Color(0x24FFFFFF) : null,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (current)
-                  Center(
-                    child: Container(
-                      width: rowHeight * .81,
-                      height: rowHeight * .81,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0x50FFFFFF),
-                          width: .8,
-                        ),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0x28FFFFFF),
-                            Color(0x0CFFFFFF),
-                            Color(0x20FFFFFF),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                Positioned.fill(
-                  top: 2,
-                  bottom: marker == null ? 2 : 7,
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${date(d).day}',
-                        style: TextStyle(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          fontSize: compact ? 17 : 20,
-                          fontWeight: current
-                              ? FontWeight.w600
-                              : FontWeight.w300,
-                          color: dim ? const Color(0xFFB6B6B9) : Colors.white,
+            child: LayoutBuilder(
+              builder: (c, b) {
+                final diameter = math.min(40.0, b.maxWidth);
+                final iconHeight = marker == null ? 0.0 : 13.0;
+                final outside = diameter < 39 || rowHeight > 48;
+                final hasColor =
+                    booked != null &&
+                    booked.marker != Marker.none &&
+                    !has &&
+                    !paused &&
+                    !missed;
+                final markerOnCircle = current && !outside && !hasColor;
+
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (current)
+                      Transform.translate(
+                        offset: Offset(0, outside ? -iconHeight / 2 : 0),
+                        child: Container(
+                          width: diameter,
+                          height: diameter,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: AppColors.amber,
+                            ),
+                          ),
                         ),
                       ),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${date(d).day}',
+                            style: TextStyle(
+                              height: 1.13,
+                              fontSize: 18,
+                              color: current
+                                  ? Colors.black
+                                  : dim
+                                  ? const Color(0xffb3b3ba)
+                                  : AppColors.text,
+                              fontWeight: current
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              fontFeatures: digits,
+                            ),
+                          ),
+                        ),
+                        if (marker != null)
+                          Icon(
+                            marker,
+                            size: iconHeight,
+                            color: markerOnCircle ? AppColors.ink : color,
+                            shadows: current && hasColor
+                                ? const [
+                                    Shadow(color: Colors.black, blurRadius: 3),
+                                  ]
+                                : null,
+                          ),
+                      ],
                     ),
-                  ),
-                ),
-                if (marker != null)
-                  Positioned(
-                    bottom: current ? (compact ? 2 : 4) : 0,
-                    child: Icon(
-                      marker,
-                      size: 14,
-                      color: paused
-                          ? Colors.white
-                          : missed
-                          ? red
-                          : has
-                          ? green
-                          : booked != null && booked.marker != Marker.none
-                          ? markerColor(booked.marker)
-                          : orange,
-                    ),
-                  )
-                else if (current)
-                  Positioned(
-                    bottom: compact ? 6 : 8,
-                    child: Container(width: 12, height: 2.5, color: orange),
-                  ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
       );
     }
 
-    // Let the table draw straight dividers on its actual cell boundaries.
-    // Adjacent months share a single divider while the page is moving.
-    final divider = MediaQuery.highContrastOf(context)
-        ? const BorderSide(color: Colors.white60)
-        : const BorderSide(color: Color(0x3CF1F1F4), width: .55);
-    final edge = divider.copyWith(width: divider.width / 2);
     return Table(
       border: TableBorder(
-        horizontalInside: divider,
-        verticalInside: divider,
-        left: edge,
-        right: edge,
+        horizontalInside: BorderSide(
+          width: .65,
+          color: MediaQuery.highContrastOf(context)
+              ? Colors.white70
+              : const Color(0xff39393e),
+        ),
       ),
       children: [
-        for (int row = 0; row < 6; row++)
+        for (int r = 0; r < 6; r++)
           TableRow(
-            children: [for (int col = 0; col < 7; col++) cell(row * 7 + col)],
+            children: [for (int col = 0; col < 7; col++) cell(r * 7 + col)],
           ),
       ],
     );
@@ -675,7 +600,6 @@ class _CalendarState extends State<_Calendar> {
 
   Widget _monthControls(BuildContext context, int page, Widget? child) {
     final month = DateTime.utc(1970, page + 1);
-    final compact = widget.compact;
     Widget arrow(bool next) => IconButton(
       tooltip: next ? 'Следующий месяц' : 'Предыдущий месяц',
       onPressed: !next && page == 0
@@ -684,10 +608,7 @@ class _CalendarState extends State<_Calendar> {
       padding: EdgeInsets.zero,
       icon: Transform.flip(
         flipX: !next,
-        child: SvgPicture.asset(
-          'design/assets/home/arrow.svg',
-          height: compact ? 21 : 24,
-        ),
+        child: SvgPicture.asset('design/assets/home/arrow.svg', height: 16),
       ),
     );
     return Row(
@@ -696,15 +617,13 @@ class _CalendarState extends State<_Calendar> {
         Expanded(
           child: TextButton(
             onPressed: () => _months.jumpToPage(currentPage),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '${months[month.month - 1].toUpperCase()} ${month.year} г',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  fontSize: compact ? 16 : 18,
-                  color: Colors.white,
-                ),
+            child: Text(
+              '${months[month.month - 1]} ${month.year}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 20,
+                color: AppColors.text,
               ),
             ),
           ),
@@ -716,64 +635,91 @@ class _CalendarState extends State<_Calendar> {
 
   @override
   Widget build(BuildContext context) {
-    final compact = widget.compact;
+    super.build(context);
     // Only the PageView needs to receive horizontal drags. The fallback
     // above is used while the parent tab temporarily ignores its children.
     _swipe.gestureSettings = MediaQuery.gestureSettingsOf(context);
-    return Column(
+    Widget legend(IconData icon, Color color, String name) => Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          height: compact ? 28 : 36,
-          child: Row(
-            children: [
-              for (final name in week)
-                Expanded(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: label(
-                        name.toUpperCase(),
-                        color: const Color(0xFF96969B),
-                        size: compact ? 12 : 14,
-                        bold: true,
+        Icon(icon, size: icon == Icons.circle ? 10 : 15, color: color),
+        gap(5),
+        Flexible(
+          child: label(
+            name,
+            color: name == 'Сегодня' ? orange : muted,
+            bold: name == 'Сегодня',
+          ),
+        ),
+      ],
+    );
+    return box(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: ValueListenableBuilder<int>(
+                valueListenable: _visiblePage,
+                builder: _monthControls,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: Column(
+              children: [
+                Container(
+                  constraints: const BoxConstraints(minHeight: 25),
+                  child: Row(
+                    children: [
+                      for (final name in week)
+                        Expanded(child: Center(child: label(name))),
+                    ],
+                  ),
+                ),
+                RepaintBoundary(
+                  child: SizedBox(
+                    key: const ValueKey('calendar-grid'),
+                    height: widget.rowHeight * 6,
+                    child: CalendarLens(
+                      child: PageView.builder(
+                        controller: _months,
+                        onPageChanged: (page) => _visiblePage.value = page,
+                        itemBuilder: _buildMonth,
                       ),
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
-        // One fixed clip and glass foreground over all scrolling months.
-        RepaintBoundary(
-          child: GlassPanel(
-            key: const ValueKey('calendar-glass'),
-            radius: _Calendar.radius,
-            raised: true,
-            softRim: true,
-            interactive: true,
-            tint: const Color(0x98313236),
-            child: RepaintBoundary(
-              child: SizedBox(
-                height: widget.rowHeight * 6,
-                child: CalendarLens(
-                  child: PageView.builder(
-                    controller: _months,
-                    onPageChanged: (page) => _visiblePage.value = page,
-                    itemBuilder: _buildMonth,
-                  ),
-                ),
+          Container(
+            constraints: const BoxConstraints(minHeight: 45),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  legend(Icons.check_rounded, green, 'Выполнено'),
+                  legend(Icons.fitness_center_rounded, orange, 'По плану'),
+                  legend(Icons.circle, orange, 'Сегодня'),
+                ],
               ),
             ),
           ),
-        ),
-        SizedBox(
-          height: compact ? 48 : 56,
-          child: ValueListenableBuilder<int>(
-            valueListenable: _visiblePage,
-            builder: _monthControls,
-          ),
-        ),
-      ],
+        ],
+      ),
+      key: const ValueKey('calendar-glass'),
+      padding: 0,
+      radius: _Calendar.radius,
+      colors: const [Color(0xff1e1f24), Color(0xff17181b)],
     );
   }
 }

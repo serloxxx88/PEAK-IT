@@ -28,6 +28,16 @@ class PeakItApp extends StatelessWidget {
       splashFactory: InkRipple.splashFactory,
       scaffoldBackgroundColor: AppColors.background,
       fontFamily: 'Roboto',
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (context) => const GlassPanel(
+          radius: 21,
+          raised: true,
+          child: SizedBox.square(
+            dimension: 42,
+            child: Icon(Icons.arrow_back_rounded, size: 21),
+          ),
+        ),
+      ),
       colorScheme: const ColorScheme.dark(
         primary: orange,
         onPrimary: Colors.black,
@@ -41,7 +51,7 @@ class PeakItApp extends StatelessWidget {
         error: red,
         onError: Colors.white,
         surface: panel,
-        onSurface: Colors.white,
+        onSurface: AppColors.text,
         onSurfaceVariant: muted,
         surfaceContainerLowest: Colors.black,
         surfaceContainerLow: AppColors.navigationBackground,
@@ -54,6 +64,7 @@ class PeakItApp extends StatelessWidget {
         inversePrimary: orange,
       ),
       appBarTheme: const AppBarTheme(
+        toolbarHeight: 58,
         backgroundColor: AppColors.navigationBackground,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
@@ -62,8 +73,8 @@ class PeakItApp extends StatelessWidget {
         centerTitle: true,
         titleTextStyle: TextStyle(
           fontFamily: 'Roboto',
-          fontSize: 19,
-          fontWeight: FontWeight.w600,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
           color: Colors.white,
         ),
       ),

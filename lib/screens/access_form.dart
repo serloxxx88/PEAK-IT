@@ -195,71 +195,66 @@ class _AccessFormState extends State<_AccessForm> {
         _login.isEmpty &&
         !_focus.any((n) => n.hasFocus);
     final theme = Theme.of(context).inputDecorationTheme;
-    return TextField(
-      key: ValueKey('access-$i'),
-      controller: _text[i],
-      focusNode: _focus[i],
-      readOnly: _busy,
-      textInputAction: last ? TextInputAction.done : TextInputAction.next,
-      autocorrect: false,
-      enableSuggestions: false,
-      obscureText: !_visible[i],
-      keyboardType: password
-          ? TextInputType.visiblePassword
-          : TextInputType.text,
-      // An empty hint list would still allow Android to infer the field type.
-      autofillHints: null,
-      style: const TextStyle(
-        fontSize: 16,
-        color: Colors.white,
-        letterSpacing: 0,
-      ),
-      onChanged: (_) => _changed(i),
-      onEditingComplete: () {
-        if (last) {
-          _submit();
-        } else {
-          _focus[i + 1].requestFocus();
-        }
-      },
-      onTapOutside: (_) => FocusScope.of(context).unfocus(),
-      decoration: InputDecoration(
-        labelText: _names[i],
-        floatingLabelBehavior: initial
-            ? FloatingLabelBehavior.always
-            : FloatingLabelBehavior.auto,
-        floatingLabelStyle: error != null || initial
-            ? TextStyle(
-                color: error == null ? orange : red,
-                fontWeight: FontWeight.w500,
-              )
-            : null,
-        enabledBorder: error != null
-            ? theme.errorBorder
-            : initial
-            ? theme.focusedBorder
-            : null,
-        focusedBorder: error != null ? theme.errorBorder : null,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 16,
+    return Semantics(
+      label: _names[i],
+      child: TextField(
+        key: ValueKey('access-$i'),
+        controller: _text[i],
+        focusNode: _focus[i],
+        readOnly: _busy,
+        textInputAction: last ? TextInputAction.done : TextInputAction.next,
+        autocorrect: false,
+        enableSuggestions: false,
+        obscureText: !_visible[i],
+        keyboardType: password
+            ? TextInputType.visiblePassword
+            : TextInputType.text,
+        // An empty hint list would still allow Android to infer the field type.
+        autofillHints: null,
+        style: const TextStyle(
+          fontSize: 16,
+          color: Colors.white,
+          letterSpacing: 0,
         ),
-        suffixIcon: !password
-            ? null
-            : IconButton(
-                tooltip:
-                    '${_visible[i] ? "Скрыть" : "Показать"} ${i == 1 ? "пароль" : "повтор пароля"}',
-                onPressed: _busy
-                    ? null
-                    : () => setState(() => _visible[i] = !_visible[i]),
-                icon: Icon(
-                  _visible[i]
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  size: 23,
-                  color: muted,
+        onChanged: (_) => _changed(i),
+        onEditingComplete: () {
+          if (last) {
+            _submit();
+          } else {
+            _focus[i + 1].requestFocus();
+          }
+        },
+        onTapOutside: (_) => FocusScope.of(context).unfocus(),
+        decoration: InputDecoration(
+          fillColor: const Color(0xff19191b),
+          constraints: const BoxConstraints(minHeight: 56),
+          enabledBorder: error != null
+              ? theme.errorBorder
+              : initial
+              ? theme.focusedBorder
+              : null,
+          focusedBorder: error != null ? theme.errorBorder : null,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 16,
+          ),
+          suffixIcon: !password
+              ? null
+              : IconButton(
+                  tooltip:
+                      '${_visible[i] ? "Скрыть" : "Показать"} ${i == 1 ? "пароль" : "повтор пароля"}',
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _visible[i] = !_visible[i]),
+                  icon: Icon(
+                    _visible[i]
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 23,
+                    color: muted,
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }
@@ -275,7 +270,7 @@ class _AccessFormState extends State<_AccessForm> {
     final text =
         error ??
         switch (i) {
-          0 => '3–24 символа, латиница, цифры и _',
+          0 => '3–24 символа. Латинские буквы, цифры и _',
           1 => 'Не менее $minimumPasswordLength символов',
           _ => matches ? 'Пароли совпадают' : '',
         };
@@ -376,17 +371,16 @@ class _AccessFormState extends State<_AccessForm> {
         key: _buttonKey,
         padding: EdgeInsets.only(bottom: _inset > 0 ? 16 : 0),
         child: action(
-          'Далее',
+          'Перейти к выбору категории',
           _valid ? _submit : null,
-          warm: true,
-          forward: true,
+          accent: _valid,
         ),
       );
     }
     final (label, icon) = switch ((_busy, _retry)) {
       (true, _) => ('Входим…', null),
       (_, true) => ('Повторить', Icons.refresh_rounded),
-      _ => ('Войти', Icons.login),
+      _ => ('Войти', null),
     };
     return Padding(
       key: _buttonKey,
@@ -395,7 +389,7 @@ class _AccessFormState extends State<_AccessForm> {
         label,
         _valid ? _submit : null,
         icon: icon,
-        warm: true,
+        accent: _valid,
         busy: _busy,
       ),
     );
@@ -412,17 +406,40 @@ class _AccessFormState extends State<_AccessForm> {
             _Heading(_create ? 'Регистрация' : 'Вход', form: true),
             gap(layout.titleGap),
           ],
-          _input(0),
-          if (_create) _help(0, 48) else gap(27),
-          _input(1),
-          if (_create) ...[
-            _help(1, 48),
-            _input(2),
-            _help(2, keyboard ? 42 : 36),
+          if (!_create && !keyboard) ...[
+            label(
+              'Введите данные аккаунта, созданного на этом телефоне.',
+              size: 16,
+            ),
+            gap(46),
           ],
-          _feedback(keyboard && !_create ? 40 : layout.feedback),
+          for (int i = 0; i < (_create ? 3 : 2); i++) ...[
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: label(
+                _names[i],
+                size: 15,
+                color: AppColors.text,
+                bold: true,
+              ),
+            ),
+            gap(7),
+            _input(i),
+            if (_create)
+              _help(
+                i,
+                keyboard
+                    ? 32
+                    : i == 2
+                    ? 38
+                    : 55,
+              )
+            else if (i == 0)
+              gap(keyboard ? 14 : 35),
+          ],
+          _feedback(keyboard ? 6 : layout.feedback),
           _submitButton(),
-          if (!_busy && !keyboard) ...[gap(16), _switch()],
+          if (!_busy && !keyboard) ...[gap(24), _switch()],
         ],
       ),
     );
@@ -482,14 +499,14 @@ class _AccessFormState extends State<_AccessForm> {
               child: SingleChildScrollView(
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(
-                  18,
+                  16,
                   _level
                       ? (_levelTop(layout, height) - header).clamp(
                           0,
                           double.infinity,
                         )
                       : height - header - layout.overlap,
-                  18,
+                  16,
                   keyboard ? 18 : padding.bottom + 20,
                 ),
                 child: _level ? _levelFields(layout) : _fields(layout),
@@ -551,11 +568,10 @@ class _AccessFormState extends State<_AccessForm> {
   );
 }
 
-// Measurements in logical pixels from R02, R15, R20 and R21.
 enum _Layout {
-  register(252 / 402, 7, 34, 49),
-  login(302 / 402, 1, 39, 94),
-  narrow(211 / 360, 5, 26, 35),
+  register(252 / 402, 14, 30, 4),
+  login(252 / 402, 14, 20, 98),
+  narrow(211 / 360, 10, 26, 4),
   keyboard(90 / 360, -10, 0, 0);
 
   const _Layout(this.ratio, this.overlap, this.titleGap, this.feedback);

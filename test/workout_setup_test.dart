@@ -138,12 +138,12 @@ void main() {
       ),
     );
     expect(find.text('09:15'), findsOneWidget);
-    await _tap(t, find.text('Запланировать'));
+    await _tap(t, find.text('Запланировать').last);
     expect(seeds.single.toJson(), booked.toJson());
-    await _tap(t, find.text('Выполнение'));
+    await _tap(t, find.text('Начать'));
     await _tap(t, find.text('Начать тренировку'));
     expect(seeds.last.minute, isNull);
-    await _tap(t, find.text('Внесение'));
+    await _tap(t, find.text('Внести'));
     await _tap(t, find.text('Внести тренировку'));
     expect(seeds.last.minute, inInclusiveRange(0, 1439));
     expect(requests, [

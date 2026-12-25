@@ -155,14 +155,15 @@ void main() {
       expect(w.moves.first.settings.work, 45);
       expect(w.moves.first.settings.finish, 100);
       await tap(find.text(catalog.first.name));
-      await tap(find.byTooltip('Настройки упражнения'));
+      await tap(find.byTooltip('Действия с упражнением'));
+      await tap(find.text('Настройки упражнения'));
       expect(find.byType(WorkoutOptions), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await tap(find.byKey(const ValueKey('suggest-3')));
       expect(find.byType(WorkoutEntry), findsOneWidget);
       expect(w.work, isEmpty);
-      await tap(find.text('Добавить в упражнение'));
+      await tap(find.text('Добавить подход'));
       expect(w.work.single.g, 50000);
       expect(w.work.single.effort, Effort.high);
       expect(w.restEnd, isNotNull);
@@ -191,7 +192,7 @@ void main() {
       store.data = Journal();
       store.refresh();
       Future<void> tap(String title) async {
-        await t.tap(find.text(title));
+        await t.tap(find.text(title).last);
         await t.pumpAndSettle();
       }
 
@@ -199,7 +200,7 @@ void main() {
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
       await tap('Начать тренировку');
-      await tap('Планирование');
+      await tap('Запланировать');
       await t.enterText(find.byType(TextField).first, 'Круговая');
       await tap('Запланировать');
       expect(diary.bookings[today()]!.name, 'Круговая');
@@ -235,7 +236,7 @@ void main() {
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
       await tap('Начать тренировку');
-      await tap('Внесение');
+      await tap('Внести');
       await tap('Внести тренировку');
       expect(diary.draft!.logged, isTrue);
       expect(find.byTooltip('Запустить отдых'), findsNothing);
@@ -245,7 +246,7 @@ void main() {
       await tap('Добавить подход');
       await t.enterText(find.byType(TextField).at(0), '40');
       await t.enterText(find.byType(TextField).at(1), '4');
-      await tap('Добавить в упражнение');
+      await tap('Добавить подход');
       expect(diary.draft!.restEnd, isNull);
       await tap('Завершить упражнение');
       await tap('Завершить тренировку');

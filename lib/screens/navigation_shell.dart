@@ -120,7 +120,8 @@ class _NavigationShellState extends State<NavigationShell> {
             child: Builder(
               builder: (context) {
                 final media = MediaQuery.of(context);
-                final bottom = media.padding.bottom + 9;
+                final bottom = media.padding.bottom + 8;
+                final height = LiquidDock.extent(context);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -134,14 +135,11 @@ class _NavigationShellState extends State<NavigationShell> {
                         child: MediaQuery(
                           data: media.copyWith(
                             padding: media.padding.copyWith(
-                              bottom: bottom + LiquidDock.height + 8,
+                              bottom: bottom + height + 8,
                             ),
                           ),
                           child: AppSurface(
-                            dockInset:
-                                bottom +
-                                (_compact ? 50 : LiquidDock.height) +
-                                4,
+                            dockInset: bottom + (_compact ? 50 : height) + 4,
                             child: PageView(
                               key: const ValueKey('navigation-pages'),
                               controller: _pagesController,
@@ -186,7 +184,9 @@ class _NavigationShellState extends State<NavigationShell> {
                       child: IgnorePointer(
                         child: AnimatedContainer(
                           duration: Duration(milliseconds: reduced ? 0 : 280),
-                          height: bottom + (_compact || _searching ? 72 : 135),
+                          height:
+                              bottom +
+                              (_compact || _searching ? 72 : height + 5),
                           decoration: const BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
@@ -206,8 +206,8 @@ class _NavigationShellState extends State<NavigationShell> {
                     ),
                     Positioned(
                       bottom: bottom,
-                      left: 14,
-                      right: 14,
+                      left: _searching ? 16 : 14,
+                      right: _searching ? 16 : 14,
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 465),

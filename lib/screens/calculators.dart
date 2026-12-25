@@ -146,38 +146,32 @@ enum _Tool {
 class Calculators extends StatelessWidget {
   const Calculators({super.key});
 
-  Widget _group(BuildContext context, Iterable<_Tool> tools) => GlassPanel(
-    child: Column(
-      children: [
-        for (final (i, tool) in tools.indexed) ...[
-          if (i > 0) const Divider(height: 1, indent: 50, endIndent: 16),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-            horizontalTitleGap: 12,
-            minTileHeight: 58,
-            leading: Icon(tool.icon, color: orange, size: 22),
-            minLeadingWidth: 24,
-            title: Text(
-              tool.title,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-            trailing: const Icon(
-              Icons.chevron_right_rounded,
-              color: muted,
-              size: 20,
-            ),
-            onTap: () => push(context, _Calculator(tool)),
-          ),
-        ],
-      ],
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => page('Калькуляторы', [
-    _group(context, _Tool.values.take(_Tool.discs.index)),
-    section('Инструменты зала'),
-    _group(context, _Tool.values.skip(_Tool.discs.index)),
+    for (final (name, tools) in const [
+      ('В зале', [_Tool.max, _Tool.discs, _Tool.units]),
+      (
+        'Параметры тела',
+        [_Tool.frame, _Tool.proportions, _Tool.fat, _Tool.step],
+      ),
+      (
+        'Пульс и энергозатраты',
+        [_Tool.pulse, _Tool.metabolism, _Tool.calories],
+      ),
+    ]) ...[
+      gap(name == 'В зале' ? 4 : 24),
+      Padding(padding: const EdgeInsets.only(left: 4), child: title(name)),
+      gap(13),
+      groupRows([
+        for (final tool in tools)
+          actionRow(
+            tool.title,
+            () => push(context, _Calculator(tool)),
+            leading: Icon(tool.icon, color: orange, size: 21),
+            height: 54,
+          ),
+      ], indent: 56),
+    ],
   ]);
 }
 

@@ -2,6 +2,7 @@ import '../ui.dart';
 import '../widgets/exercise_photo.dart';
 import '../widgets/muscle_badge.dart';
 import 'statistics_screen.dart';
+import 'workout_options.dart';
 
 List<Exercise> get allExercises => [...catalog, ...diary.custom];
 Future<Exercise?> chooseExercise(BuildContext c) =>
@@ -28,7 +29,13 @@ class _LibraryState extends State<Library> {
 
   Future<void> select(Exercise e) async {
     if (!widget.pick) {
-      details(e);
+      await push(
+        context,
+        WorkoutExerciseDetails(
+          e,
+          edit: diary.custom.contains(e) ? () => edit(e) : null,
+        ),
+      );
     } else if (widget.configure == null) {
       close(context, e);
     } else if (await widget.configure!(e) && mounted) {
@@ -207,6 +214,15 @@ class _LibraryState extends State<Library> {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
+    final large = MediaQuery.textScalerOf(context).scale(16) >= 27;
+    final caption = Text(
+      name,
+      style: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        height: 1.23,
+      ),
+    );
     return Semantics(
       expanded: open,
       child: InkWell(
@@ -232,32 +248,29 @@ class _LibraryState extends State<Library> {
         },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AnimatedRotation(
-                turns: open ? .5 : 0,
-                duration: duration,
-                child: Icon(
-                  Icons.expand_more_rounded,
-                  size: 23,
-                  color: open ? orange : muted,
-                ),
-              ),
-              gap(9),
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    height: 1.23,
+              Row(
+                children: [
+                  MuscleBadge(name),
+                  gap(9),
+                  if (large) const Spacer() else Expanded(child: caption),
+                  gap(6),
+                  label('$count', size: 14, color: open ? orange : muted),
+                  gap(10),
+                  AnimatedRotation(
+                    turns: open ? .5 : 0,
+                    duration: duration,
+                    child: Icon(
+                      Icons.expand_more_rounded,
+                      size: 23,
+                      color: open ? orange : muted,
+                    ),
                   ),
-                ),
+                ],
               ),
-              gap(6),
-              label('$count', size: 14, color: open ? orange : muted),
-              gap(10),
-              MuscleBadge(name),
+              if (large) ...[gap(4), caption],
             ],
           ),
         ),
@@ -345,107 +358,148 @@ class _LibraryState extends State<Library> {
     final grouped = query.isEmpty && muscle.isEmpty && !favorite && !archive;
 
     final filtered = muscle.isNotEmpty || gear.isNotEmpty;
+    final large = MediaQuery.textScalerOf(context).scale(14) > 16;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final compact = MediaQuery.sizeOf(context).width < 365;
+    final filterStyle = TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(0, 48),
+      textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+        fontSize: compact ? 13 : 14,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    Widget filterBar(List<Widget> buttons) => large
+        ? SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
+              children: buttons,
+            ),
+          )
+        : Row(children: [for (final b in buttons) Expanded(child: b)]);
+
     return PeakScaffold(
       appBar: AppBar(
         title: const Text('Упражнения'),
-        actions: [
-          IconButton(
-            onPressed: () => edit(),
-            icon: const Icon(Icons.add),
-            tooltip: 'Новое упражнение',
-          ),
-        ],
+        actions: [toolbarButton('Новое упражнение', Icons.add, () => edit())],
       ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(
             children: [
-              gap(8),
-              field(
-                search,
-                'Поиск по названию или мышце',
-                onChange: (s) => setState(
+              gap(11),
+              TextField(
+                controller: search,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Название или группа мышц',
+                  hintMaxLines: 2,
+                  hintStyle: TextStyle(color: muted, fontSize: 15),
+                  contentPadding: EdgeInsets.symmetric(vertical: 15),
+                ),
+                onChanged: (s) => setState(
                   () => query = s.trim().toLowerCase().replaceAll('ё', 'е'),
                 ),
               ),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Избранное',
-                    isSelected: favorite,
-                    onPressed: () => setState(() => favorite = !favorite),
-                    icon: Icon(
-                      favorite
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      color: favorite ? orange : muted,
+              gap(keyboard ? 4 : 16),
+              if (!keyboard || !large)
+                filterBar([
+                  Tooltip(
+                    message: 'Избранное',
+                    child: TextButton.icon(
+                      style: filterStyle.copyWith(
+                        foregroundColor: WidgetStatePropertyAll(
+                          favorite ? orange : AppColors.text,
+                        ),
+                      ),
+                      onPressed: () => setState(() => favorite = !favorite),
+                      icon: Icon(
+                        favorite
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        size: 19,
+                      ),
+                      label: const Text('Избранное'),
                     ),
                   ),
-                  Expanded(
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        foregroundColor: filtered ? orange : Colors.white,
-                      ),
-                      onPressed: () => sheet<void>(
-                        context,
-                        'Фильтры',
-                        (c, update) => [
-                          label('Мышцы'),
-                          choices(
-                            {
-                              '': 'Все',
-                              for (final e in list) e.muscle: e.muscle,
-                            },
-                            muscle,
-                            (s) {
-                              setState(() => muscle = s);
-                              update();
-                            },
-                          ),
-                          gap(),
-                          label('Оборудование'),
-                          choices(
-                            {'': 'Все', for (final e in list) e.gear: e.gear},
-                            gear,
-                            (s) {
-                              setState(() => gear = s);
-                              update();
-                            },
-                          ),
-                          gap(),
-                          action('Показать', () => close(c)),
-                        ],
-                      ),
-                      label: Text(
-                        !filtered
-                            ? 'Фильтры · ${results.length}'
-                            : '${muscle.isEmpty ? gear : muscle} · ${results.length}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  TextButton.icon(
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    style: filterStyle.copyWith(
+                      foregroundColor: WidgetStatePropertyAll(
+                        filtered ? orange : Colors.white,
                       ),
                     ),
+                    onPressed: () => sheet<void>(
+                      context,
+                      'Фильтры',
+                      (c, update) => [
+                        label('Мышцы'),
+                        choices(
+                          {'': 'Все', for (final e in list) e.muscle: e.muscle},
+                          muscle,
+                          (s) {
+                            setState(() => muscle = s);
+                            update();
+                          },
+                        ),
+                        gap(),
+                        label('Оборудование'),
+                        choices(
+                          {'': 'Все', for (final e in list) e.gear: e.gear},
+                          gear,
+                          (s) {
+                            setState(() => gear = s);
+                            update();
+                          },
+                        ),
+                        gap(),
+                        action('Показать', () => close(c)),
+                      ],
+                    ),
+                    label: Text(filtered ? 'Фильтры ✓' : 'Фильтры'),
                   ),
                   if (!widget.pick)
-                    TextButton(
+                    TextButton.icon(
+                      style: filterStyle.copyWith(
+                        foregroundColor: WidgetStatePropertyAll(
+                          archive ? orange : AppColors.text,
+                        ),
+                      ),
                       onPressed: () => setState(() => archive = !archive),
-                      child: Text(archive ? 'Каталог' : 'Архив'),
+                      icon: const Icon(Icons.archive_outlined, size: 19),
+                      label: Text(archive ? 'Каталог' : 'Архив'),
                     ),
-                ],
-              ),
-              gap(4),
+                ]),
+              if (!keyboard)
+                heading(
+                  grouped ? 'Группы мышц' : 'Результаты',
+                  '${results.length} ${plural(results.length, 'упражнение', 'упражнения', 'упражнений')}',
+                ),
               if (results.isEmpty)
                 Flexible(
                   child: SingleChildScrollView(
-                    child: label(
-                      'Ничего не найдено. Измените фильтры или добавьте упражнение.',
+                    child: Column(
+                      children: [
+                        label(
+                          'Ничего не найдено. Измените фильтры или добавьте упражнение.',
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            search.clear();
+                            query = muscle = gear = '';
+                            favorite = archive = false;
+                          }),
+                          child: const Text('Сбросить фильтры'),
+                        ),
+                      ],
                     ),
                   ),
                 )
               else
-                Expanded(child: GlassPanel(child: rows(results, grouped))),
+                Expanded(child: box(rows(results, grouped), padding: 0)),
               gap(12),
             ],
           ),

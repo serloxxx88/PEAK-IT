@@ -24,7 +24,17 @@ Widget _submit(String text, VoidCallback? save, String? error) => Column(
 Widget markerPicker(Marker selected, ValueChanged<Marker> onChanged) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
-    section('Визуальная метка'),
+    heading(
+      'Цветовая метка',
+      const [
+        'Без метки',
+        'Серебристая',
+        'Зелёная',
+        'Жёлтая',
+        'Оранжевая',
+        'Красная',
+      ][selected.index],
+    ),
     Row(
       children: [
         for (final m in Marker.values)

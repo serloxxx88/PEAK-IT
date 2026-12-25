@@ -59,7 +59,7 @@ class _SplashScreenState extends State<SplashScreen> {
               'design/assets/tog.png',
               key: const ValueKey('splash-artwork'),
               semanticLabel: 'PEAK-IT',
-              width: double.infinity,
+              width: (MediaQuery.sizeOf(context).width - 32).clamp(0, 370),
               fit: BoxFit.fitWidth,
             ),
           ),

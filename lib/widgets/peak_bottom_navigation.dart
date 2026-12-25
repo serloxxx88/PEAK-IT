@@ -27,7 +27,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     ('home', 'main', 'Главная'),
     ('profile', 'prof', 'Профиль'),
   ];
-  static const _inset = 3.0;
+  static const _inset = 4.0;
   late final _lift = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 135),
@@ -77,7 +77,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
   Widget build(BuildContext context) {
     final t = widget.fold;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final radius = 31 - 6 * t;
+    final radius = 32 - 7 * t;
     final compact = t > .8;
     final caption = (1 - 2.8 * t).clamp(0.0, 1.0);
     return GlassPanel(
@@ -216,53 +216,61 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                                               : 1,
                                           child: FittedBox(
                                             fit: BoxFit.scaleDown,
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                SvgPicture.asset(
-                                                  'design/assets/buttons/${button.$2}.svg',
-                                                  width: 25,
-                                                  height: 24,
-                                                  colorFilter: ColorFilter.mode(
-                                                    index == preview
-                                                        ? Colors.white
-                                                        : const Color(
-                                                            0xFFC1C1C5,
-                                                          ),
-                                                    BlendMode.srcIn,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 3,
                                                   ),
-                                                ),
-                                                if (caption > 0)
-                                                  Align(
-                                                    heightFactor: caption,
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.only(
-                                                            top: 3,
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SvgPicture.asset(
+                                                    'design/assets/buttons/${button.$2}.svg',
+                                                    width: 25,
+                                                    height: 24,
+                                                    colorFilter:
+                                                        ColorFilter.mode(
+                                                          index == preview
+                                                              ? Colors.white
+                                                              : const Color(
+                                                                  0xFFC1C1C5,
+                                                                ),
+                                                          BlendMode.srcIn,
+                                                        ),
+                                                  ),
+                                                  if (caption > 0)
+                                                    Align(
+                                                      heightFactor: caption,
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                              top: 3,
+                                                            ),
+                                                        child: Text(
+                                                          button.$3,
+                                                          style: TextStyle(
+                                                            height: 1.1,
+                                                            fontSize: 13,
+                                                            color:
+                                                                (index ==
+                                                                            preview
+                                                                        ? Colors
+                                                                              .white
+                                                                        : const Color(
+                                                                            0xFFC1C1C5,
+                                                                          ))
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          caption,
+                                                                    ),
+                                                            fontWeight:
+                                                                FontWeight.w600,
                                                           ),
-                                                      child: Text(
-                                                        button.$3,
-                                                        style: TextStyle(
-                                                          height: 1.1,
-                                                          fontSize: 10.5,
-                                                          color:
-                                                              (index == preview
-                                                                      ? Colors
-                                                                            .white
-                                                                      : const Color(
-                                                                          0xFFC1C1C5,
-                                                                        ))
-                                                                  .withValues(
-                                                                    alpha:
-                                                                        caption,
-                                                                  ),
-                                                          fontWeight:
-                                                              FontWeight.w600,
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),

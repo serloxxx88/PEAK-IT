@@ -10,7 +10,15 @@ class Trend extends StatelessWidget {
   final List<Point> values;
   final String name;
   final Color color;
-  const Trend(this.name, this.values, this.color, {super.key});
+  const Trend(
+    this.name,
+    this.values,
+    this.color, {
+    super.key,
+    this.mini = false,
+    this.measurement = false,
+  });
+  final bool mini, measurement;
 
   @override
   Widget build(BuildContext context) {
@@ -25,69 +33,139 @@ class Trend extends StatelessWidget {
     final step = (maxValue - minValue) / 4;
     final showTicks =
         step >= .01 && MediaQuery.textScalerOf(context).scale(11) <= 17;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: GlassPanel(
-        radius: 14,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        onTap: latest == null
-            ? null
-            : () => push(
-                context,
-                page(name, [
-                  for (final p in values.reversed)
-                    stat(stamp(p.day), numText(p.value), color: color),
-                ]),
+    final parts = name.split(' · ');
+    final unit = parts.length == 1 ? '' : parts.last;
+    String show(double v) =>
+        '${numText(v).split(',').first.length > 3 ? numText(v).replaceFirstMapped(RegExp(r'^\d+'), (m) => grouped(int.parse(m[0]!))) : numText(v)} $unit'
+            .trim();
+    final before = values.length < 2
+        ? null
+        : measurement
+        ? values.first
+        : values[values.length - 2];
+    final delta = before == null ? null : latest!.value - before.value;
+    void table() => push(
+      context,
+      page(name, [
+        for (final p in values.reversed)
+          stat(stamp(p.day), show(p.value), color: color),
+      ]),
+    );
+    if (mini) {
+      return InkWell(
+        onTap: () =>
+            push(context, page(parts.first, [Trend(name, values, color)])),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 92),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: metricCell(
+                  parts.first,
+                  latest == null ? 'Нет данных' : show(latest.value),
+                ),
               ),
+              gap(6),
+              if (values.isNotEmpty &&
+                  MediaQuery.textScalerOf(context).scale(14) < 21)
+                SizedBox(
+                  width: MediaQuery.sizeOf(context).width < 360 ? 72 : 120,
+                  height: 56,
+                  child: CustomPaint(
+                    painter: _Curve(
+                      values,
+                      measurement ? green : color,
+                      minValue,
+                      maxValue,
+                    ),
+                  ),
+                ),
+              gap(8),
+              const Icon(Icons.chevron_right_rounded, size: 20, color: muted),
+            ],
+          ),
+        ),
+      );
+    }
+    return box(
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: latest == null
+              ? 90
+              : measurement
+              ? 223
+              : 241,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 10,
+            Row(
               children: [
-                label(name, size: 14, bold: true, align: TextAlign.center),
+                Expanded(
+                  child: metric(
+                    measurement && latest != null
+                        ? show(latest.value)
+                        : parts.first,
+                    size: measurement ? 29 : 17,
+                  ),
+                ),
                 if (latest != null)
-                  label(numText(latest.value), color: color, bold: true),
+                  TextButton.icon(
+                    onPressed: table,
+                    icon: const Icon(Icons.table_chart_outlined, size: 17),
+                    label: const Text('Таблица'),
+                  ),
               ],
             ),
-            gap(4),
             if (latest == null)
-              label('Нет данных за период', size: 13, align: TextAlign.center)
+              label('Нет данных за период')
             else ...[
+              if (!measurement)
+                metric(show(latest.value), size: 29, color: color),
+              gap(5),
+              label(
+                [
+                  stamp(latest.day),
+                  if (delta != null)
+                    '${delta > 0 ? '+' : ''}${show(delta)} ${measurement ? 'за период' : 'к ${stamp(before!.day)}'}',
+                ].join('   ·   '),
+              ),
+              gap(14),
               SizedBox(
-                height: values.length == 1 ? 64 : 144,
+                height: measurement ? 110 : 97,
                 child: Row(
                   children: [
                     if (maxValue != minValue) ...[
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 56),
+                        constraints: const BoxConstraints(maxWidth: 58),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             for (final v in [
                               maxValue,
-                              if (showTicks) ...[
-                                maxValue - step,
-                                maxValue - 2 * step,
-                                maxValue - 3 * step,
-                              ],
+                              if (showTicks) maxValue - 2 * step,
                               minValue,
                             ])
                               FittedBox(
                                 fit: BoxFit.scaleDown,
-                                child: label(numText(v), size: 11),
+                                child: label(numText(v), size: 12),
                               ),
                           ],
                         ),
                       ),
-                      gap(8),
+                      gap(9),
                     ],
                     Expanded(
                       child: RepaintBoundary(
                         child: CustomPaint(
-                          painter: _Curve(values, color, minValue, maxValue),
+                          painter: _Curve(
+                            values,
+                            measurement ? green : color,
+                            minValue,
+                            maxValue,
+                          ),
                           size: Size.infinite,
                         ),
                       ),
@@ -100,9 +178,9 @@ class Trend extends StatelessWidget {
                     ? MainAxisAlignment.center
                     : MainAxisAlignment.spaceBetween,
                 children: [
-                  Flexible(child: label(stamp(values.first.day), size: 11)),
+                  Flexible(child: label(stamp(values.first.day), size: 12)),
                   if (span > 0)
-                    Flexible(child: label(stamp(latest.day), size: 11)),
+                    Flexible(child: label(stamp(latest.day), size: 12)),
                 ],
               ),
             ],
@@ -139,6 +217,7 @@ class _Curve extends CustomPainter {
     }
     final span = points.last.day - points.first.day;
     final path = Path();
+    final dots = <Offset>[];
     for (final (index, point) in points.indexed) {
       final x = span == 0
           ? size.width / 2
@@ -147,11 +226,26 @@ class _Curve extends CustomPainter {
       final y = low == high
           ? size.height / 2
           : inset + (bottom - inset) * (high - point.value) / (high - low);
+      dots.add(Offset(x, y));
       if (index == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
+    }
+    canvas.drawPath(
+      Path.from(path)
+        ..lineTo(dots.last.dx, bottom)
+        ..lineTo(dots.first.dx, bottom)
+        ..close(),
+      Paint()..color = color.withValues(alpha: .085),
+    );
+    for (final dot in dots) {
+      canvas.drawCircle(
+        dot,
+        dot == dots.last ? 4 : 2.5,
+        Paint()..color = color,
+      );
     }
     canvas.drawPath(
       path,
@@ -222,29 +316,21 @@ class _StatisticsState extends State<StatisticsScreen> {
     String value,
     VoidCallback onTap, {
     VoidCallback? clear,
-  }) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-    minTileHeight: 64,
-    title: label(name, size: 13, bold: true),
-    subtitle: Padding(
-      padding: const EdgeInsets.only(top: 5),
-      child: Text(
-        value,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15, color: AppColors.silver),
-      ),
+  }) => Semantics(
+    label: name,
+    child: actionRow(
+      value,
+      onTap,
+      height: 52,
+      trailing: clear == null
+          ? const Icon(Icons.expand_more, size: 18, color: muted)
+          : IconButton(
+              tooltip: 'Сбросить упражнение',
+              onPressed: clear,
+              icon: const Icon(Icons.close, size: 18, color: muted),
+            ),
     ),
-    onTap: onTap,
-    trailing: clear == null
-        ? const Icon(Icons.expand_more, size: 18, color: muted)
-        : IconButton(
-            tooltip: 'Сбросить упражнение',
-            onPressed: clear,
-            icon: const Icon(Icons.close, size: 18, color: muted),
-          ),
   );
-
   Widget _noData() {
     final filtered = program != null || exercise != null || period != 0;
     return GlassPanel(
@@ -319,7 +405,13 @@ class _StatisticsState extends State<StatisticsScreen> {
         final value = metric(v);
         if (value != null) rows.add((day: day, value: value));
       });
-      return Trend(name, rows, color);
+      rows.sort((a, b) => a.day.compareTo(b.day));
+      return Trend(
+        name,
+        rows,
+        color,
+        mini: name.startsWith("Длительность") || name.startsWith("Плотность"),
+      );
     }
 
     var done = 0, miss = 0;
@@ -357,42 +449,52 @@ class _StatisticsState extends State<StatisticsScreen> {
     final selected = sources.where((p) => p.id == program).firstOrNull;
     const divider = Divider(height: 1, indent: 14, endIndent: 14, color: line);
     final content = <Widget>[
-      GlassPanel(
-        radius: 14,
-        raised: true,
-        child: Column(
+      box(
+        Column(
           children: [
-            _filter(
-              'Период',
-              period == -1
-                  ? '${stamp(begin)} — ${stamp(end)}'
-                  : periods[period]!,
-              periodPicker,
-            ),
-            divider,
-            _filter(
-              'Программа',
-              selected?.name ?? 'Все программы',
-              () => sheet<void>(
-                context,
-                'Программа',
-                (c, _) => [
-                  item('Все программы', () {
-                    setState(() => program = null);
-                    close(c);
-                  }),
-                  for (final p in sources)
-                    item(
-                      diary.deletedPlans.contains(p.id)
-                          ? '${p.name} · удалена'
-                          : diary.plans.contains(p)
-                          ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
-                          : p.name,
-                      () {
-                        setState(() => program = p.id);
-                        close(c);
-                      },
+            IntrinsicHeight(
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 44,
+                    child: _filter(
+                      'Период',
+                      period == -1
+                          ? '${stamp(begin)} — ${stamp(end)}'
+                          : periods[period]!,
+                      periodPicker,
                     ),
+                  ),
+                  const VerticalDivider(indent: 12, endIndent: 12),
+                  Expanded(
+                    flex: 56,
+                    child: _filter(
+                      'Программа',
+                      selected?.name ?? 'Все программы',
+                      () => sheet<void>(
+                        context,
+                        'Программа',
+                        (c, _) => [
+                          item('Все программы', () {
+                            setState(() => program = null);
+                            close(c);
+                          }),
+                          for (final p in sources)
+                            item(
+                              diary.deletedPlans.contains(p.id)
+                                  ? '${p.name} · удалена'
+                                  : diary.plans.contains(p)
+                                  ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
+                                  : p.name,
+                              () {
+                                setState(() => program = p.id);
+                                close(c);
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -410,8 +512,9 @@ class _StatisticsState extends State<StatisticsScreen> {
             ),
           ],
         ),
+        padding: 0,
       ),
-      gap(12),
+      gap(14),
       if (t.workouts == 0)
         _noData()
       else ...[
@@ -420,16 +523,16 @@ class _StatisticsState extends State<StatisticsScreen> {
           green,
           (v) => v.weighted == 0 ? null : v.volume / factor,
         ),
-        graph(
-          'Длительность занятий · мин',
-          AppColors.silver,
-          (v) => v.elapsed / 60,
-        ),
-        graph(
-          'Плотность нагрузки · $unit/мин',
-          AppColors.orange,
-          (v) => v.density == null ? null : v.density! * 1000 / factor,
-        ),
+        gap(14),
+        groupRows([
+          graph('Длительность · мин', AppColors.silver, (v) => v.elapsed / 60),
+          graph(
+            'Плотность нагрузки · $unit/мин',
+            AppColors.orange,
+            (v) => v.density == null ? null : v.density! * 1000 / factor,
+          ),
+        ]),
+        gap(32),
         if (exercise?.kind == Format.weight) ...[
           graph(
             'Расчётный 1ПМ · $unit',
@@ -460,10 +563,8 @@ class _StatisticsState extends State<StatisticsScreen> {
       ],
       if (t.workouts > 0 || (exercise == null && done + miss > 0)) ...[
         if (exercise == null) gap(12),
-        GlassPanel(
-          radius: 14,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
+        box(
+          Column(
             children: [
               stat('Тренировок', '${t.workouts}'),
               stat('Упражнений', '${t.moves}'),

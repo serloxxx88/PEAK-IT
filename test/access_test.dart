@@ -141,6 +141,8 @@ Future<_Accounts> _start(
 }
 
 Future<void> _tap(WidgetTester t, String label) async {
+  await t.ensureVisible(find.text(label));
+  await t.pump();
   await t.tap(find.text(label));
   await t.pumpAndSettle();
 }
@@ -151,16 +153,22 @@ Future<void> _fill(WidgetTester t, {bool create = true}) async {
   await t.enterText(_field(1), create ? _pass : 'old');
   if (create) await t.enterText(_field(2), _pass);
   await t.pumpAndSettle();
+  if (!create) {
+    await t.ensureVisible(find.text('Войти'));
+    await t.pump();
+  }
 }
 
 Finder get _startButton => find.byKey(const ValueKey('bench-start'));
 Finder get _weight => find.byKey(const ValueKey('registration-weight'));
 Future<void> _level(WidgetTester t) async {
-  await _tap(t, 'Далее');
+  await _tap(t, 'Перейти к выбору категории');
   await t.enterText(_weight, '78,5');
   await t.pump();
   await _tap(t, 'Мужской');
   await _tap(t, 'Мне есть 18 лет');
+  await t.ensureVisible(find.text('Создать аккаунт'));
+  await t.pump();
 }
 
 void main() {
@@ -209,7 +217,7 @@ void main() {
     (t) async {
       final auth = await _start(t);
       await _fill(t);
-      await _tap(t, 'Далее');
+      await _tap(t, 'Перейти к выбору категории');
       expect(auth.attempts, 0);
       expect(find.text('Шаг 2 из 2'), findsOneWidget);
       expect(find.text('Ваш уровень'), findsOneWidget);
@@ -229,7 +237,7 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(t.widget<TextField>(_field(1)).controller!.text, _pass);
-      await _tap(t, 'Далее');
+      await _tap(t, 'Перейти к выбору категории');
       expect(t.widget<TextField>(_weight).controller!.text, '80,1');
       auth.failSave = true;
       await _tap(t, 'Создать аккаунт');
@@ -340,7 +348,7 @@ void main() {
       (t) async {
         await _start(t, width: width, height: height);
         await _fill(t);
-        await _tap(t, 'Далее');
+        await _tap(t, 'Перейти к выбору категории');
         t.view.padding = t.view.viewPadding = FakeViewPadding(
           top: top,
           bottom: bottom,
@@ -355,15 +363,14 @@ void main() {
         if (scale == 1) {
           expect(
             t.getTopLeft(find.text('Ваш уровень')).dy,
-            closeTo(width == 360 ? 201 : 234, 1),
+            closeTo(width == 360 ? 201 : 238, 1),
           );
-          // The test font wraps this caption to two lines. Keep spacing
-          // relative to the last line even when the real font fits in one.
-          final caption = find.text('Зарабатывайте ELO за тренировки');
+          final caption = find.textContaining('Масса тела определяет');
           expect(
-            t.getTopLeft(_weight).dy - t.getBottomLeft(caption).dy,
-            width == 360 ? 14 : 22,
+            t.getTopLeft(_weight).dy,
+            greaterThan(t.getBottomLeft(caption).dy),
           );
+          expect(find.text('Масса тела'), findsOneWidget);
         }
         await t.enterText(_weight, '80');
         t.view.viewInsets = const FakeViewPadding(bottom: 345);
@@ -383,17 +390,14 @@ void main() {
         expect(button.height, greaterThanOrEqualTo(48));
         expect(button.bottom, lessThanOrEqualTo(height - bottom));
         final quote = find.text('Майк Ментцер');
-        final author = t.element(quote);
-        final position = t.getRect(quote);
-        expect(position.top, greaterThan(top));
-        expect(
-          position.bottom,
-          lessThan(t.getTopLeft(find.text('Главная').first).dy),
-        );
+        expect(quote, findsOneWidget);
+        final rating = find.byKey(const ValueKey('rating-glass'));
+        final position = t.getRect(rating);
+        expect(t.getBottomLeft(quote).dy, lessThan(button.top));
         await t.tap(_startButton);
         await t.pumpAndSettle();
-        expect(identical(t.element(quote), author), isTrue);
-        expect(t.getRect(quote), position);
+        expect(quote, findsNothing);
+        expect(t.getRect(rating), position);
         expect(find.byType(NavigationShell), findsOneWidget);
         expect(t.takeException(), isNull);
       },
@@ -571,10 +575,10 @@ void main() {
     t,
   ) async {
     final auth = await _start(t);
-    expect(t.getRect(_dawn), const Rect.fromLTWH(0, 80, 402, 376));
+    expect(t.getRect(_dawn), const Rect.fromLTWH(0, 76, 402, 376));
     await _fill(t);
-    expect(t.getTopLeft(_field(0)).dy, closeTo(311, 2));
-    expect(t.getTopLeft(_field(2)).dy, closeTo(519, 3));
+    expect(t.getTopLeft(_field(0)).dy, closeTo(331, 2));
+    expect(t.getTopLeft(_field(2)).dy, closeTo(609, 3));
     expect(find.text('Пароли совпадают'), findsOneWidget);
     await _level(t);
     auth.wait = Completer<void>();
@@ -740,7 +744,7 @@ void main() {
     (t) async {
       final auth = await _start(t, width: 360, height: 780);
       await _tap(t, 'Создать аккаунт');
-      expect(t.getTopLeft(_field(0)).dy, closeTo(264, 2));
+      expect(t.getTopLeft(_field(0)).dy, closeTo(288, 2));
       await t.enterText(_field(0), 'bad name');
       expect(find.text('Уберите пробел в логине'), findsNothing);
       await t.enterText(_field(1), _pass);
@@ -771,7 +775,7 @@ void main() {
       await _tap(t, 'Взять test_2');
       expect(t.widget<TextField>(_field(0)).controller!.text, 'test_2');
       auth.failure = const AccessFailure(AccessProblem.offline);
-      await _tap(t, 'Далее');
+      await _tap(t, 'Перейти к выбору категории');
       await _tap(t, 'Создать аккаунт');
       expect(find.textContaining('Нет подключения'), findsOneWidget);
       expect(auth.commits, 0);
@@ -819,7 +823,7 @@ void main() {
     );
     t.view.viewInsets = FakeViewPadding.zero;
     await t.pumpAndSettle();
-    expect(t.getTopLeft(_field(0)).dy, closeTo(264, 2));
+    expect(t.getTopLeft(_field(0)).dy, closeTo(288, 2));
   });
 
   testWidgets('Reduced motion immediately shows the end and skips login wait', (

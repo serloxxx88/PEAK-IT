@@ -144,72 +144,154 @@ class QuickSearch extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => AppSurface(
-    dockInset: MediaQuery.paddingOf(context).bottom + 69,
-    child: live(() {
-      // Build the local index only on the first query and reuse it while typing.
-      late final index = [..._sections, ..._journalResults()];
-      return ValueListenableBuilder<TextEditingValue>(
-        valueListenable: controller,
-        builder: (context, value, _) {
-          final query = _normalize(value.text);
-          final words = query.split(RegExp(r'\s+'));
-          final results = query.isEmpty
-              ? _sections
-              : index.where((r) => words.every(r.searchable.contains)).toList();
-          if (results.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: label(
-                  'Ничего не найдено',
-                  size: 16,
-                  align: TextAlign.center,
-                ),
-              ),
-            );
-          }
-          return ListView.builder(
-            key: ValueKey(query),
-            primary: false,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
-            itemCount: results.length,
-            itemBuilder: (context, i) {
-              final result = results[i];
-              final first = i == 0 || results[i - 1].group != result.group;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (first && query.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 14, 10, 4),
-                      child: Semantics(
-                        header: true,
-                        child: label(result.group, size: 13, bold: true),
+  Widget build(BuildContext context) => Column(
+    children: [
+      Container(
+        color: AppColors.navigationBackground,
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Row(
+          children: [
+            const Spacer(),
+            Expanded(
+              flex: 2,
+              child: metric('Поиск', size: 20, align: TextAlign.center),
+            ),
+            TextButton(onPressed: onClose, child: const Text('Закрыть')),
+          ],
+        ),
+      ),
+      Expanded(
+        child: AppSurface(
+          rounded: true,
+          dockInset: MediaQuery.paddingOf(context).bottom + 69,
+          child: live(() {
+            // Build the local index only on the first query and reuse it while typing.
+            late final index = [..._sections, ..._journalResults()];
+            return ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final query = _normalize(value.text);
+                final words = query.split(RegExp(r'\s+'));
+                final results = query.isEmpty
+                    ? _sections
+                    : index
+                          .where((r) => words.every(r.searchable.contains))
+                          .toList();
+                if (results.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: label(
+                        'Ничего не найдено',
+                        size: 16,
+                        align: TextAlign.center,
                       ),
-                    )
-                  else if (!first)
-                    const Divider(
-                      height: 1,
-                      indent: 10,
-                      endIndent: 10,
-                      color: line,
                     ),
-                  item(
-                    result.title,
-                    () => _open(context, result.destination),
-                    leading: result.exercise == null
-                        ? null
-                        : ExercisePhoto(result.exercise!, size: 42),
-                    sub: result.subtitle,
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      );
-    }),
+                  );
+                }
+                return ListView.builder(
+                  key: ValueKey(query),
+                  primary: false,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(16, 5, 16, 110),
+                  itemCount: results.length,
+                  itemBuilder: (context, i) {
+                    final result = results[i];
+                    final first =
+                        i == 0 || results[i - 1].group != result.group;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (first)
+                          Semantics(header: true, child: section(result.group)),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.field,
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(first ? 15 : 0),
+                              bottom: Radius.circular(
+                                i == results.length - 1 ||
+                                        results[i + 1].group != result.group
+                                    ? 15
+                                    : 0,
+                              ),
+                            ),
+                          ),
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Column(
+                              children: [
+                                if (!first)
+                                  Divider(
+                                    indent: result.exercise == null ? 16 : 76,
+                                    endIndent: 16,
+                                  ),
+                                ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 5,
+                                  ),
+                                  onTap: () =>
+                                      _open(context, result.destination),
+                                  leading: result.exercise == null
+                                      ? null
+                                      : ExercisePhoto(
+                                          result.exercise!,
+                                          size: 48,
+                                        ),
+                                  title: _match(result.title, words),
+                                  subtitle: result.subtitle == null
+                                      ? null
+                                      : label(result.subtitle!),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 19,
+                                    color: muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          }),
+        ),
+      ),
+    ],
   );
+  Widget _match(String name, List<String> words) {
+    final value = _normalize(name);
+    final pattern = words
+        .where((s) => s.isNotEmpty)
+        .map(RegExp.escape)
+        .join('|');
+    if (pattern.isEmpty) return Text(name);
+    final parts = <InlineSpan>[];
+    int at = 0;
+    for (final m in RegExp(pattern).allMatches(value)) {
+      if (m.start > at) parts.add(TextSpan(text: name.substring(at, m.start)));
+      parts.add(
+        TextSpan(
+          text: name.substring(m.start, m.end),
+          style: const TextStyle(color: orange, fontWeight: FontWeight.bold),
+        ),
+      );
+      at = m.end;
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          ...parts,
+          TextSpan(text: name.substring(at)),
+        ],
+      ),
+      style: const TextStyle(fontWeight: FontWeight.w500),
+    );
+  }
 }

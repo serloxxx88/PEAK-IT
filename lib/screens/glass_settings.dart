@@ -128,23 +128,26 @@ class _GlassSettingsState extends State<GlassSettings> {
 
   Widget control(String name, int value, ValueChanged<int> update) => Column(
     children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
+      SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 6,
+          children: [
+            Text(
               name,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
             ),
-          ),
-          Text(
-            '$value %',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-              fontFeatures: [FontFeature.tabularFigures()],
+            Text(
+              '$value %',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       Semantics(
         label: name,
@@ -167,6 +170,7 @@ class _GlassSettingsState extends State<GlassSettings> {
     final (:brightness, :transparency, :blur) = draft;
     return _AppearanceEditor(
       title: 'Liquid Glass',
+      showPreviewFirst: true,
       background: AppBackground.mountain,
       glass: draft,
       onSave: draft == diary.glass ? null : (journal) => journal.glass = draft,
@@ -180,10 +184,8 @@ class _GlassSettingsState extends State<GlassSettings> {
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
             overlayColor: const Color(0x22FFFFFF),
           ),
-          child: GlassPanel(
-            radius: 20,
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
-            child: Column(
+          child: box(
+            Column(
               children: [
                 control(
                   'Яркость',
@@ -216,23 +218,23 @@ class _GlassSettingsState extends State<GlassSettings> {
                 ),
               ],
             ),
+            padding: 18,
           ),
         ),
-        gap(8),
+        gap(16),
+        label(
+          contrast
+              ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
+              : 'Размытие меняет фон панели и всплывающих окон. Выберите 0 %, чтобы его отключить.',
+          size: 14,
+        ),
+        gap(18),
         TextButton.icon(
           onPressed: draft == defaultGlass
               ? null
               : () => setState(() => draft = defaultGlass),
           icon: const Icon(Icons.refresh_rounded, size: 19),
           label: const Text('По умолчанию'),
-        ),
-        gap(8),
-        label(
-          contrast
-              ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
-              : 'Размытие действует на нижнюю панель и всплывающие окна. Установите 0 %, чтобы отключить фильтр.',
-          size: 14,
-          align: TextAlign.center,
         ),
       ],
     );
@@ -247,6 +249,7 @@ class _AppearanceEditor extends StatefulWidget {
     required this.glass,
     required this.onSave,
     required this.controls,
+    this.showPreviewFirst = false,
   });
 
   final String title;
@@ -254,6 +257,7 @@ class _AppearanceEditor extends StatefulWidget {
   final GlassPreferences glass;
   final void Function(Journal)? onSave;
   final List<Widget> controls;
+  final bool showPreviewFirst;
 
   @override
   State<_AppearanceEditor> createState() => _AppearanceEditorState();
@@ -287,7 +291,9 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
     child: PeakScaffold(
-      previewBackground: widget.background,
+      previewBackground: widget.showPreviewFirst
+          ? AppBackground.black
+          : widget.background,
       appBar: AppBar(
         title: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.title)),
         actions: [
@@ -302,6 +308,56 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
         child: LayoutBuilder(
           builder: (context, bounds) {
             final bottom = MediaQuery.paddingOf(context).bottom;
+            if (widget.showPreviewFirst) {
+              return AbsorbPointer(
+                absorbing: saving,
+                child: ListView(
+                  padding: EdgeInsets.only(bottom: bottom + 18),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
+                      child: title('Предпросмотр'),
+                    ),
+                    SizedBox(
+                      height:
+                          286 + LiquidDock.extent(context) - LiquidDock.height,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const MountainScene(),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.transparent, Colors.black],
+                                stops: [.82, 1],
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 18),
+                            child: MediaQuery.removePadding(
+                              context: context,
+                              removeBottom: true,
+                              child: GlassStyle(
+                                values: widget.glass,
+                                child: const _GlassPreview(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (final child in widget.controls)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: child,
+                      ),
+                  ],
+                ),
+              );
+            }
             return Column(
               children: [
                 Expanded(
@@ -337,7 +393,7 @@ class _GlassPreview extends StatefulWidget {
 }
 
 class _GlassPreviewState extends State<_GlassPreview> {
-  final page = PageController();
+  final page = PageController(initialPage: 1);
   final query = TextEditingController();
 
   @override
@@ -356,12 +412,13 @@ class _GlassPreviewState extends State<_GlassPreview> {
           Positioned(
             left: 14,
             right: 14,
-            bottom: MediaQuery.paddingOf(context).bottom + 9,
+            bottom: MediaQuery.paddingOf(context).bottom + 8,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 465),
                 child: LiquidDock(
                   currentIndex: 1,
+                  preview: true,
                   controller: page,
                   onSelected: (_) {},
                   compact: false,

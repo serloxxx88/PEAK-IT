@@ -15,6 +15,7 @@ String _restHint(Move move) {
   final work = settings.work ?? (diary.auto ? diary.rest : 0);
   final warm = settings.warm ?? 0;
   final finish = settings.finish ?? (diary.auto ? diary.rest : 0);
+  if (warm == 0 && work == finish) return 'Отдых ${rest(work)}';
   return 'Отдых  ${rest(warm)} / ${rest(work)} / ${rest(finish)}';
 }
 
@@ -270,6 +271,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
 
   Widget tableRow(int number, Entry a, {String? suggestionId}) {
     final suggested = suggestionId != null;
+    final stacked = MediaQuery.textScalerOf(context).scale(15) > 18;
     final color = suggested ? muted : Colors.white;
     final band = a.warm
         ? warmUpColor
@@ -316,7 +318,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 38,
+                    width: 28,
                     child: Text(
                       '$number',
                       semanticsLabel: effort == null
@@ -324,14 +326,42 @@ class _ExerciseViewState extends State<_ExerciseView> {
                           : 'Подход $number, $effort',
                     ),
                   ),
-                  if (ex.kind != Format.time)
-                    Expanded(child: Text(load, textAlign: TextAlign.center)),
-                  Expanded(
-                    child: Text(
-                      ex.kind.timed ? '${a.seconds}' : '${a.reps}',
-                      textAlign: TextAlign.center,
+                  if (stacked)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(setText(ex, a)),
+                          label(effort ?? '—', color: color),
+                        ],
+                      ),
+                    )
+                  else if (suggested)
+                    Expanded(flex: 5, child: Text(setText(ex, a)))
+                  else ...[
+                    if (ex.kind != Format.time)
+                      Expanded(
+                        flex: 3,
+                        child: Text(load, textAlign: TextAlign.center),
+                      ),
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        ex.kind.timed ? '${a.seconds}' : '${a.reps}',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                  ),
+                  ],
+                  if (!stacked)
+                    Expanded(
+                      flex: 5,
+                      child: label(
+                        effort ?? '—',
+                        size: 15,
+                        color: color,
+                        align: TextAlign.center,
+                      ),
+                    ),
                   Icon(
                     suggested ? Icons.add_rounded : Icons.edit_outlined,
                     semanticLabel: suggested
@@ -361,58 +391,71 @@ class _ExerciseViewState extends State<_ExerciseView> {
   Widget sets(_Previous? previous) {
     final m = move, kind = m.ex.kind;
     final hints = suggestions(previous).toList();
-    return GlassPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
-            child: Row(
-              children: [
-                SizedBox(width: 38, child: label('№', size: 13)),
-                if (kind != Format.time)
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        heading(
+          session.day == today() ? 'Сегодня' : stamp(session.day),
+          m.target > 0
+              ? '${m.work.length} из ${m.target}'
+              : workingSets(m.work.length),
+        ),
+        groupRows([
+          if (MediaQuery.textScalerOf(context).scale(15) <= 18)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
+              child: Row(
+                children: [
+                  SizedBox(width: 28, child: label('№', size: 13)),
+                  if (kind != Format.time)
+                    Expanded(
+                      flex: 3,
+                      child: label(
+                        '${kind == Format.assist
+                            ? 'Помощь'
+                            : kind == Format.body
+                            ? 'Доп. вес'
+                            : 'Вес'}, ${diary.unit}',
+                        size: 13,
+                        align: TextAlign.center,
+                      ),
+                    ),
                   Expanded(
+                    flex: 5,
                     child: label(
-                      '${kind == Format.assist
-                          ? "Помощь"
-                          : kind == Format.body
-                          ? "Доп. вес"
-                          : "Вес"}, ${diary.unit}',
+                      kind.timed ? 'Время, с' : 'Повторения',
                       size: 13,
                       align: TextAlign.center,
                     ),
                   ),
-                Expanded(
-                  child: label(
-                    kind.timed ? 'Время, с' : 'Повторения',
-                    size: 13,
-                    align: TextAlign.center,
+                  Expanded(
+                    flex: 5,
+                    child: label('Усилие', size: 13, align: TextAlign.center),
                   ),
-                ),
-                const SizedBox(width: 19),
-              ],
-            ),
-          ),
-          const Divider(),
-          for (final (i, a) in m.sets.indexed) tableRow(i + 1, a),
-          if (hints.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 14, 5),
-              child: label(
-                'Из истории · ${stamp(previous!.session.day)}',
-                size: 12,
+                  const SizedBox(width: 19),
+                ],
               ),
             ),
-            for (final hint in hints)
-              tableRow(hint.number, hint.entry, suggestionId: hint.id),
-          ],
-          if (hints.isEmpty && m.sets.isEmpty)
+          for (final (i, a) in m.sets.indexed) tableRow(i + 1, a),
+          if (m.sets.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               child: label('Здесь появятся записанные подходы.'),
             ),
+        ]),
+        if (hints.isNotEmpty) ...[
+          InkWell(
+            onTap: choosePrevious,
+            child: heading('Из истории', stamp(previous!.session.day)),
+          ),
+          groupRows([
+            for (final hint in hints)
+              tableRow(hint.number, hint.entry, suggestionId: hint.id),
+          ]),
+          gap(10),
+          label('Нажмите «+», чтобы проверить вес и повторения.'),
         ],
-      ),
+      ],
     );
   }
 
@@ -436,28 +479,21 @@ class _ExerciseViewState extends State<_ExerciseView> {
           fit: BoxFit.scaleDown,
           child: Text('Упражнение'),
         ),
-        centerTitle: false,
-        titleSpacing: 4,
+        centerTitle: true,
         actions: [
-          if (!m.finished)
-            IconButton(
-              tooltip: finishLabel,
-              icon: const Icon(Icons.flag_outlined, color: orange),
-              onPressed: done,
-            ),
-          IconButton(
-            tooltip: 'Динамика упражнения',
-            icon: const Icon(Icons.trending_up_rounded),
-            onPressed: () => push(
+          overflowActions('Действия с упражнением', {
+            'Настройки упражнения': options,
+            'Динамика упражнения': () => push(
               context,
               StatisticsScreen(exercise: m.ex, standalone: true),
             ),
-          ),
-          IconButton(
-            tooltip: 'Настройки упражнения',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: options,
-          ),
+            'Комментарий': () => _editNote(
+              context,
+              m.note,
+              'Об упражнении',
+              (text) => change(() => move.note = text),
+            ),
+          }),
         ],
       ),
       body: SafeArea(
@@ -472,11 +508,11 @@ class _ExerciseViewState extends State<_ExerciseView> {
                     onTap: options,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
-                      vertical: 16,
+                      vertical: 11,
                     ),
                     child: Row(
                       children: [
-                        ExercisePhoto(m.ex, size: 48),
+                        ExercisePhoto(m.ex, size: 64),
                         gap(10),
                         Expanded(
                           child: Column(
@@ -484,28 +520,22 @@ class _ExerciseViewState extends State<_ExerciseView> {
                             children: [
                               title(m.ex.name),
                               gap(5),
-                              label(_restHint(m), size: 13),
-                              if (m.target > 0)
-                                label(
-                                  m.goal > 0
-                                      ? 'Цель · ${m.prescription}'
-                                      : 'Цель · ${workingSets(m.target)}',
-                                  color: orange,
-                                ),
-                              gap(4),
-                              label(
-                                m.finished
-                                    ? m.sets.isEmpty
-                                          ? 'Пропущено'
-                                          : 'Завершено'
-                                    : m.sets.isEmpty
-                                    ? 'Не выполнялось'
-                                    : 'Выполняется',
-                                size: 13,
-                                color: m.finished && m.sets.isNotEmpty
-                                    ? green
-                                    : muted,
+                              Wrap(
+                                spacing: 12,
+                                children: [
+                                  if (m.target > 0)
+                                    label(
+                                      'Цель ${m.prescription}',
+                                      color: orange,
+                                    ),
+                                  label(_restHint(m), size: 13),
+                                ],
                               ),
+                              if (m.finished)
+                                label(
+                                  m.sets.isEmpty ? 'Пропущено' : 'Завершено',
+                                  color: green,
+                                ),
                             ],
                           ),
                         ),
@@ -513,7 +543,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
                       ],
                     ),
                   ),
-                  section('Подходы'),
+
                   sets(prior),
                   section('Статистика'),
                   GlassPanel(
@@ -591,8 +621,13 @@ class _ExerciseViewState extends State<_ExerciseView> {
                 ],
               ),
             ),
+            if (widget.liveSession)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: _WorkoutClock(widget.now, slim: true),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -603,16 +638,12 @@ class _ExerciseViewState extends State<_ExerciseView> {
                       suggestionId: extra?.id,
                     ),
                     icon: Icons.add,
+                    accent: true,
                   ),
                   TextButton(onPressed: done, child: Text(finishLabel)),
                 ],
               ),
             ),
-            if (widget.liveSession)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: _WorkoutClock(widget.now, slim: true),
-              ),
           ],
         ),
       ),

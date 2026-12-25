@@ -96,7 +96,7 @@ class AppSurface extends StatelessWidget {
               // Keep text out of the glass even when blur is set to zero.
               // Clipping instead of resizing keeps the calendar still.
               TweenAnimationBuilder<double>(
-                tween: Tween(end: mountain ? dockInset : 0.0),
+                tween: Tween(end: dockInset),
                 curve: Curves.easeOutCubic,
                 duration: Duration(
                   milliseconds: MediaQuery.disableAnimationsOf(context)

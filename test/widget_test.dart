@@ -52,13 +52,13 @@ void main() {
       final bounds = tester.getRect(panel);
       final active = tester.getRect(indicator);
       expect(active, rectMoreOrLessEquals(tester.getRect(button)));
-      expect(active.top - bounds.top, closeTo(3, .01));
-      expect(bounds.bottom - active.bottom, closeTo(3, .01));
-      if (selected == 0) expect(active.left - bounds.left, closeTo(3, .01));
-      if (selected == 2) expect(bounds.right - active.right, closeTo(3, .01));
+      expect(active.top - bounds.top, closeTo(4, .01));
+      expect(bounds.bottom - active.bottom, closeTo(4, .01));
+      if (selected == 0) expect(active.left - bounds.left, closeTo(4, .01));
+      if (selected == 2) expect(bounds.right - active.right, closeTo(4, .01));
       expect(
         tester.widget<GlassPanel>(indicator).radius,
-        tester.widget<GlassPanel>(panel).radius - 3,
+        tester.widget<GlassPanel>(panel).radius - 4,
       );
 
       final icons = tester.widgetList<SvgPicture>(
@@ -82,7 +82,7 @@ void main() {
     checkSelection(1);
     final navigation = find.byKey(const ValueKey('navigation-glass'));
     final bar = tester.widget<GlassPanel>(navigation);
-    expect(bar.radius, 31);
+    expect(bar.radius, 32);
     expect(bar.raised, isTrue);
     expect(find.byType(BackdropFilter), findsOneWidget);
     expect(
@@ -203,7 +203,7 @@ void main() {
 
     await returnHome();
     await t.timedDragFrom(
-      t.getCenter(find.text('СБ')),
+      t.getCenter(find.text('Сб')),
       const Offset(-240, 0),
       const Duration(milliseconds: 140),
     );
@@ -255,7 +255,7 @@ void main() {
         expect(tabs.page, 1);
         expect(months.page, startMonth - direction);
         expect(find.byType(BottomSheet), findsNothing);
-        await t.tap(find.textContaining(RegExp(r'\d{4} г$')));
+        await t.tap(find.textContaining(RegExp(r'\d{4}$')));
         await t.pumpAndSettle();
         expect(months.page, startMonth);
       }
@@ -275,14 +275,14 @@ void main() {
         final now = DateTime.now();
         Finder caption(int offset) {
           final m = DateTime.utc(now.year, now.month + offset);
-          return find.text('${months[m.month - 1].toUpperCase()} ${m.year} г');
+          return find.text('${months[m.month - 1]} ${m.year}');
         }
 
         final rect = t.getRect(calendar);
         final fixed = {
           for (final finder in [
-            find.text('ПН'),
-            find.text('ВС'),
+            find.text('Пн'),
+            find.text('Вс'),
             find.byTooltip('Предыдущий месяц'),
             find.byTooltip('Следующий месяц'),
           ])
@@ -298,19 +298,13 @@ void main() {
           matching: find.byType(CalendarLens),
         );
         final originalLens = t.state(lens);
-        final overlays = find.descendant(
-          of: calendar,
-          matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.foregroundPainter != null,
-            description: 'fixed glass overlay',
-          ),
-        );
+        final frame = t.getRect(lens);
         void expectFixedFrame() {
           expect(calendar, findsOneWidget);
           expect(t.getRect(calendar), rect);
           expect(lens, findsOneWidget);
           expect(t.state(lens), same(originalLens));
-          expect(t.getRect(lens), rect);
+          expect(t.getRect(lens), frame);
           expect(
             find.descendant(of: lens, matching: find.byType(Table)),
             findsNWidgets(grids.evaluate().length),
@@ -319,32 +313,24 @@ void main() {
             expect(entry.key, findsOneWidget);
             expect(t.getRect(entry.key), entry.value);
           }
-          final label = find.textContaining(RegExp(r'\d{4} г$'));
+          final label = find.textContaining(RegExp(r'\d{4}$'));
           expect(label, findsOneWidget);
           expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
-          expect(overlays, findsWidgets);
-          for (final overlay in t.widgetList<CustomPaint>(overlays)) {
-            expect(t.getRect(find.byWidget(overlay)), rect);
-          }
           // Straight borders follow the real cell bounds on both pages.
           for (final table in t.widgetList<Table>(grids)) {
             final border = table.border;
             expect(border, isNotNull);
             expect(border!.borderRadius, BorderRadius.zero);
             expect(border.horizontalInside.style, BorderStyle.solid);
-            expect(border.verticalInside, border.horizontalInside);
-            expect(
-              border.left.width + border.right.width,
-              closeTo(border.verticalInside.width, .001),
-            );
+            expect(border.verticalInside, BorderSide.none);
             final bounds = t.getRect(find.byWidget(table));
             for (final (row, cells) in table.children.indexed) {
               for (final (column, cell) in cells.children.indexed) {
                 final expected = Rect.fromLTWH(
-                  bounds.left + column * rect.width / 7,
-                  bounds.top + row * rect.height / 6,
-                  rect.width / 7,
-                  rect.height / 6,
+                  bounds.left + column * frame.width / 7,
+                  bounds.top + row * frame.height / 6,
+                  frame.width / 7,
+                  frame.height / 6,
                 );
                 expect(
                   t.getRect(find.byWidget(cell)),
@@ -416,7 +402,7 @@ void main() {
 
         // The labels and arrow buttons are outside the swipeable date grid.
         for (final (target, direction) in [
-          (find.text('ВС'), -1),
+          (find.text('Вс'), -1),
           (caption(0), 1),
           (find.byTooltip('Следующий месяц'), -1),
           (find.byTooltip('Предыдущий месяц'), 1),
@@ -434,63 +420,7 @@ void main() {
     );
   }
 
-  testWidgets(
-    'Pixso sheet uses one glass calendar and month changes stay local',
-    (t) async {
-      t.view.physicalSize = const Size(804, 1748);
-      t.view.devicePixelRatio = 2;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(const PeakItApp());
-      await t.pump(const Duration(seconds: 2));
-      await t.pumpAndSettle();
-      final title = t.widget<Container>(
-        find.byKey(const ValueKey('sheet-Главная')),
-      );
-      final sheet = title.decoration! as BoxDecoration;
-      expect(sheet.color, Colors.black);
-      expect(
-        sheet.borderRadius,
-        const BorderRadius.vertical(top: Radius.circular(15)),
-      );
-      final scaffold = t.widget<Scaffold>(find.byType(Scaffold));
-      expect(scaffold.backgroundColor, const Color(0xFF0F1014));
-      final calendar = find.byKey(const ValueKey('calendar-glass'));
-      final rating = find.byKey(const ValueKey('rating-glass'));
-      final originalRating = t.widget<GlassPanel>(rating);
-      expect(originalRating.raised, isTrue);
-      expect(t.widget<GlassPanel>(calendar).interactive, isTrue);
-      expect(
-        find.descendant(of: calendar, matching: find.byType(GlassPanel)),
-        findsNothing,
-      );
-      final table = find.descendant(of: calendar, matching: find.byType(Table));
-      final rows = t.widget<Table>(table).children;
-      expect(rows, hasLength(6));
-      expect(rows.every((r) => r.children.length == 7), isTrue);
-      expect(find.byType(BackdropFilter), findsOneWidget);
-      expect(
-        find.descendant(of: calendar, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
-      expect(find.byType(ImageFiltered), findsNothing);
-      await t.tap(find.byTooltip('Следующий месяц'));
-      await t.pumpAndSettle();
-      expect(t.widget<GlassPanel>(rating), same(originalRating));
-      final beforeScroll = t.getTopLeft(calendar).dy;
-      final gesture = await t.startGesture(t.getCenter(calendar));
-      await t.pump(const Duration(milliseconds: 90));
-      await gesture.moveBy(const Offset(0, -95));
-      await gesture.moveBy(const Offset(0, -30));
-      await t.pump();
-      await gesture.up();
-      await t.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(t.getTopLeft(calendar).dy, lessThan(beforeScroll));
-      expect(t.hasRunningAnimations, isFalse);
-    },
-  );
-
-  testWidgets('Soft calendar glass lights only the rim and respects contrast', (
+  testWidgets('Compact B uses one calendar and month changes stay local', (
     t,
   ) async {
     t.view.physicalSize = const Size(804, 1748);
@@ -499,44 +429,62 @@ void main() {
     await t.pumpWidget(const PeakItApp());
     await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
-
+    expect(find.text('Майк Ментцер'), findsNothing);
     final calendar = find.byKey(const ValueKey('calendar-glass'));
-    // Sample the rim against a clear patch of the same cell, away from dates
-    // and grid lines. The glass should stop affecting the image within 8 dp.
-    Future<List<int>?> rim() => t.runAsync(() async {
-      final image = await captureImage(t.element(calendar));
-      try {
-        final pixels = (await image.toByteData())!;
-        int red(int x, int y) => pixels.getUint8(4 * (y * image.width + x));
-        final w = image.width, h = image.height;
-        return [
-          red(157, 3) - red(157, 9),
-          red(2, 64) - red(9, 64),
-          red(w - 3, 64) - red(w - 10, 64),
-          red(157, h - 4) - red(157, h - 10),
-          red(157, 8) - red(157, 12),
-        ];
-      } finally {
-        image.dispose();
-      }
-    });
+    final rating = find.byKey(const ValueKey('rating-glass'));
+    final originalRating = t.element(rating);
+    expect(find.text('Сегодня'), findsOneWidget);
+    expect(find.text('По плану'), findsOneWidget);
+    expect(find.text('Выполнено'), findsOneWidget);
+    final table = find.descendant(of: calendar, matching: find.byType(Table));
+    final rows = t.widget<Table>(table).children;
+    expect(rows, hasLength(6));
+    expect(rows.every((r) => r.children.length == 7), isTrue);
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(
+      find.descendant(of: calendar, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    expect(find.byType(ImageFiltered), findsNothing);
+    await t.tap(find.byTooltip('Следующий месяц'));
+    await t.pumpAndSettle();
+    expect(t.element(rating), same(originalRating));
+    final beforeScroll = t.getTopLeft(calendar).dy;
+    final gesture = await t.startGesture(t.getCenter(calendar));
+    await t.pump(const Duration(milliseconds: 90));
+    await gesture.moveBy(const Offset(0, -95));
+    await gesture.moveBy(const Offset(0, -30));
+    await t.pump();
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(t.getTopLeft(calendar).dy, lessThan(beforeScroll));
+    expect(t.hasRunningAnimations, isFalse);
+  });
 
-    expect(await rim(), [
-      inInclusiveRange(9, 19),
-      inInclusiveRange(6, 14),
-      inInclusiveRange(4, 12),
-      inInclusiveRange(-10, -2),
-      0,
-    ]);
+  testWidgets('Graphite calendar keeps grid and legend in high contrast', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(402, 874);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(const PeakItApp());
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    final grid = find.byKey(const ValueKey('calendar-grid'));
+    final rect = t.getRect(grid);
+    expect(rect.width, 364);
+    expect(rect.height, 288);
     t.binding.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(highContrast: true);
     addTearDown(
       t.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
     );
     await t.pumpAndSettle();
-    expect(await rim(), [0, 0, 0, 0, 0]);
+    expect(t.getRect(grid), rect);
+    expect(find.text('Сегодня'), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
   });
-
   testWidgets('Compact home keeps the start action above the fixed bar', (
     t,
   ) async {
@@ -556,9 +504,7 @@ void main() {
     expect(t.getBottomLeft(action).dy, lessThan(t.getTopLeft(bar).dy));
     expect(start.hitTestable(), findsOneWidget);
     final now = DateTime.now();
-    final month = find.text(
-      '${months[now.month - 1].toUpperCase()} ${now.year} г',
-    );
+    final month = find.text('${months[now.month - 1]} ${now.year}');
     await t.tap(find.byTooltip('Следующий месяц'));
     await t.pumpAndSettle();
     expect(month, findsNothing);

@@ -72,12 +72,12 @@ Widget label(
   style: TextStyle(
     fontSize: size,
     color: color,
-    fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
   ),
 );
-Widget title(String s) => label(s, size: 18, color: Colors.white, bold: true);
+Widget title(String s) => label(s, size: 19, color: AppColors.text, bold: true);
 Widget section(String text) => Padding(
-  padding: const EdgeInsets.only(top: 21, bottom: 10),
+  padding: const EdgeInsets.only(left: 4, top: 18, bottom: 9),
   child: title(text),
 );
 Widget logo({double width = 100}) => SvgPicture.asset(
@@ -127,47 +127,200 @@ Widget levelIcon(int rank, {double size = 60}) {
   );
 }
 
+String grouped(int value) => value.toString().replaceAllMapped(
+  RegExp(r'(\d)(?=(\d{3})+$)'),
+  (m) => '${m[1]} ',
+);
+String plural(int n, String one, String few, String many) =>
+    n % 100 >= 11 && n % 100 <= 14
+    ? many
+    : switch (n % 10) {
+        1 => one,
+        2 || 3 || 4 => few,
+        _ => many,
+      };
+String sessionsText(int n) =>
+    '$n ${plural(n, 'занятие', 'занятия', 'занятий')}';
+String durationText(int seconds) {
+  final h = seconds ~/ 3600, m = seconds ~/ 60 % 60;
+  return [
+    if (h > 0) '$h ч',
+    if (m > 0 || seconds == 0) '$m мин',
+    if (seconds > 0 && seconds < 60) '$seconds с',
+  ].join(' ');
+}
+
+const digits = [FontFeature.tabularFigures()];
+Widget metric(
+  String value, {
+  double size = 22,
+  Color color = AppColors.text,
+  TextAlign? align,
+}) => Text(
+  value,
+  textAlign: align,
+  style: TextStyle(
+    fontSize: size,
+    fontWeight: FontWeight.w700,
+    fontFeatures: digits,
+    color: color,
+  ),
+);
+Widget gauge(double progress, {double height = 6, Color? color}) => ClipRRect(
+  borderRadius: BorderRadius.circular(height / 2),
+  child: Container(
+    height: height,
+    color: const Color(0xff45454b),
+    alignment: Alignment.centerLeft,
+    child: FractionallySizedBox(
+      widthFactor: progress.clamp(0, 1),
+      heightFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(height / 2),
+          gradient: LinearGradient(
+            colors: color == null
+                ? const [Color(0xFFFF873C), Color(0xFFFF620E)]
+                : [color, color],
+          ),
+        ),
+      ),
+    ),
+  ),
+);
 Widget box(
   Widget child, {
+  Key? key,
   VoidCallback? tap,
   Color? color,
   double padding = 16,
-}) => GlassPanel(
-  onTap: tap,
-  tint: color,
-  padding: EdgeInsets.all(padding),
-  child: child,
+  double radius = 15,
+  List<Color> colors = AppColors.graphite,
+}) => Builder(
+  key: key,
+  builder: (c) {
+    final contrast = MediaQuery.highContrastOf(c);
+    final shape = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: contrast
+              ? const [Colors.black, Colors.black]
+              : color == null
+              ? colors
+              : [color, color],
+        ),
+      ),
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: shape,
+          border: Border.all(
+            width: .7,
+            color: contrast ? Colors.white70 : const Color(0x42CCCCD5),
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: tap,
+            child: Padding(padding: EdgeInsets.all(padding), child: child),
+          ),
+        ),
+      ),
+    );
+  },
 );
-
+Widget groupRows(List<Widget> rows, {double indent = 16}) => box(
+  Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, row) in rows.indexed) ...[
+        if (i > 0) Divider(indent: indent, endIndent: 16),
+        row,
+      ],
+    ],
+  ),
+  padding: 0,
+);
+Widget dockAction(Widget child) => SafeArea(
+  top: false,
+  child: Padding(
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+    child: child,
+  ),
+);
+Widget actionRow(
+  String name,
+  VoidCallback? onTap, {
+  Widget? leading,
+  Widget? trailing,
+  String? sub,
+  double height = 55,
+  Color? color,
+}) => InkWell(
+  onTap: onTap,
+  child: Container(
+    constraints: BoxConstraints(minHeight: height),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: Row(
+      children: [
+        if (leading != null) ...[leading, gap(16)],
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: color ?? AppColors.text,
+                ),
+              ),
+              if (sub != null) label(sub),
+            ],
+          ),
+        ),
+        gap(5),
+        trailing ??
+            const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+      ],
+    ),
+  ),
+);
 Widget action(
   String s,
   VoidCallback? tap, {
   IconData? icon,
   bool primary = true,
-  bool warm = false,
-  bool forward = false,
+  bool accent = false,
   bool busy = false,
-  double height = 50,
+  double height = 56,
+  double? radius,
 }) {
-  final lit = warm && primary && tap != null;
+  final rounding = radius ?? (primary ? height / 2 : 15.0);
   final button = FilledButton(
     style: FilledButton.styleFrom(
       minimumSize: Size(0, height),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       backgroundColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
-      foregroundColor: !primary
-          ? Colors.white
-          : forward
-          ? const Color(0xFFFF9858)
-          : const Color(0xFFFF8B4A),
+      foregroundColor: accent ? orange : AppColors.text,
       disabledForegroundColor: busy
           ? AppColors.navigationIcon
-          : warm
-          ? const Color(0xFF89898F)
-          : null,
+          : const Color(0xffa4a4ab),
       disabledBackgroundColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(rounding),
+      ),
     ),
     onPressed: tap,
     child: Row(
@@ -187,47 +340,34 @@ Widget action(
           child: Text(
             s,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: warm && height == 52 ? 17 : 16,
-              fontWeight: FontWeight.w600,
-            ),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
         ),
-        if (forward) ...[
-          gap(8),
-          const Icon(Icons.arrow_forward_rounded, size: 21),
-        ],
       ],
     ),
   );
   return GlassPanel(
-    radius: 16,
+    radius: rounding,
     raised: primary && tap != null,
     interactive: tap != null,
-    tint: warm
-        ? const Color(0xFF141418)
-        : primary && tap != null
-        ? const Color(0x882A2A2D)
-        : const Color(0x66242428),
-    child: lit
-        ? DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0x99D66019), width: .8),
-              gradient: const LinearGradient(
+    tint: tap == null
+        ? const Color(0xff1d1d21)
+        : accent
+        ? const Color(0xff291b15)
+        : const Color(0x882A2A2D),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(rounding),
+        gradient: tap == null
+            ? null
+            : const LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFF48281D),
-                  Color(0xFF321D16),
-                  Color(0xFF251710),
-                ],
-                stops: [0, .52, 1],
+                colors: [Color(0x12ffffff), Color(0x08000000)],
               ),
-            ),
-            child: button,
-          )
-        : button,
+      ),
+      child: button,
+    ),
   );
 }
 
@@ -262,6 +402,112 @@ Widget item(
           : const Icon(Icons.chevron_right_rounded, color: muted, size: 21)),
 );
 
+Widget metricCell(
+  String name,
+  String value, {
+  Color color = AppColors.text,
+  double size = 21,
+}) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    label(name),
+    gap(4),
+    metric(value, size: size, color: color),
+  ],
+);
+Widget split(Widget left, Widget right, {double space = 14}) => IntrinsicHeight(
+  child: Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        child: Center(
+          child: Align(alignment: Alignment.centerLeft, child: left),
+        ),
+      ),
+      VerticalDivider(width: space * 2),
+      Expanded(
+        child: Center(
+          child: Align(alignment: Alignment.centerLeft, child: right),
+        ),
+      ),
+    ],
+  ),
+);
+Widget heading(String text, String detail) => SizedBox(
+  width: double.infinity,
+  child: Padding(
+    padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        title(text),
+        label(detail, align: TextAlign.right),
+      ],
+    ),
+  ),
+);
+
+Widget overflowActions(
+  String label,
+  Map<String, VoidCallback> actions, {
+  String? destructive,
+}) => Padding(
+  padding: const EdgeInsets.only(right: 6),
+  child: PopupMenuButton<String>(
+    tooltip: label,
+    padding: EdgeInsets.zero,
+    icon: const GlassPanel(
+      radius: 21,
+      raised: true,
+      child: SizedBox.square(dimension: 42, child: Icon(Icons.more_horiz)),
+    ),
+    onSelected: (name) => actions[name]!(),
+    itemBuilder: (_) => [
+      for (final name in actions.keys)
+        PopupMenuItem(
+          value: name,
+          child: Text(
+            name,
+            style: TextStyle(color: name == destructive ? red : AppColors.text),
+          ),
+        ),
+    ],
+  ),
+);
+
+Widget toolbarButton(String tooltip, IconData icon, VoidCallback onPressed) =>
+    Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        padding: EdgeInsets.zero,
+        icon: GlassPanel(
+          radius: 21,
+          raised: true,
+          child: SizedBox.square(dimension: 42, child: Icon(icon, size: 22)),
+        ),
+      ),
+    );
+
+Widget divisions(int total, int done, {double width = 130}) => SizedBox(
+  width: width,
+  height: 4,
+  child: Row(
+    children: [
+      for (int i = 0; i < total.clamp(1, 16); i++)
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: gauge(((done / total) * total.clamp(1, 16) - i).clamp(0, 1)),
+          ),
+        ),
+    ],
+  ),
+);
 Widget stat(String name, String value, {Color? color}) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 4),
   child: Row(
@@ -357,61 +603,49 @@ Widget page(
   Widget? floating,
   Key? key,
 }) => PeakScaffold(
-  appBar: AppBar(title: Text(name), actions: actions),
+  appBar: AppBar(
+    title: FittedBox(fit: BoxFit.scaleDown, child: Text(name)),
+    actions: actions,
+  ),
   floatingActionButton: floating,
-  bottomNavigationBar: bottom == null
-      ? null
-      : SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
-            child: bottom,
-          ),
-        ),
+  bottomNavigationBar: bottom == null ? null : dockAction(bottom),
   body: SafeArea(
     child: ListView(
       key: key,
-      padding: EdgeInsets.fromLTRB(18, 10, 18, floating == null ? 32 : 96),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, floating == null ? 32 : 96),
       children: children,
     ),
   ),
 );
-Widget screenTitle(String name, {double height = 48}) => ColoredBox(
+Widget screenTitle(String name, {double height = 41}) => ColoredBox(
   color: AppColors.navigationBackground,
   child: Container(
     key: ValueKey('sheet-$name'),
-    height: height,
-    alignment: Alignment.center,
+    constraints: BoxConstraints(minHeight: height),
     decoration: const BoxDecoration(
       color: AppColors.background,
       borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
     ),
     child: Column(
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        Expanded(
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                name,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 20,
+              color: AppColors.text,
             ),
           ),
         ),
-        const SizedBox(
-          height: 2,
-          width: double.infinity,
-          child: ColoredBox(color: AppColors.navigationBackground),
-        ),
+        const Divider(indent: 20, endIndent: 20),
       ],
     ),
   ),
 );
-
 Widget tab(
   String name,
   List<Widget> children, {
@@ -424,14 +658,15 @@ Widget tab(
     children: [
       Container(
         color: AppColors.navigationBackground,
-        padding: const EdgeInsets.fromLTRB(19, 12, 19, 15),
+        height: 26,
+        padding: const EdgeInsets.only(left: 18),
         child: Align(alignment: Alignment.centerLeft, child: logo(width: 101)),
       ),
       screenTitle(name),
-      gap(16),
+      gap(11),
       for (final child in children)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: child,
         ),
       ?footer,

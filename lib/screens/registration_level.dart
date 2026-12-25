@@ -3,7 +3,7 @@ part of 'access.dart';
 double _levelTop(_Layout layout, double height) => switch (layout) {
   _Layout.keyboard => height + 16,
   _Layout.narrow => height - 10,
-  _ => height - 18,
+  _ => height - 14,
 };
 
 class _LevelFields extends StatelessWidget {
@@ -32,25 +32,27 @@ class _LevelFields extends StatelessWidget {
       child: Semantics(
         selected: active,
         inMutuallyExclusiveGroup: true,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            color: active ? null : nightColor.withValues(alpha: .25),
-            border: active
-                ? Border.all(color: const Color(0xFFFF893F), width: .85)
-                : null,
+        child: OutlinedButton(
+          onPressed: () {
+            FocusScope.of(context).unfocus();
+            onChange(code, adult);
+          },
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 54),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            foregroundColor: active ? orange : AppColors.text,
+            backgroundColor: active ? const Color(0xff3d2418) : AppColors.field,
+            side: BorderSide(color: active ? orange : line),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
           ),
-          child: action(
-            text,
-            () {
-              FocusScope.of(context).unfocus();
-              onChange(code, adult);
-            },
-            warm: true,
-            primary: active,
-            height: 48,
-            icon: active ? Icons.check_rounded : null,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (active) ...[const Icon(Icons.check_rounded), gap(8)],
+              Flexible(child: Text(text, style: const TextStyle(fontSize: 16))),
+            ],
           ),
         ),
       ),
@@ -82,14 +84,15 @@ class _LevelFields extends StatelessWidget {
       children: [
         if (!keyboard) ...[
           const _Heading('Ваш уровень', form: true),
-          gap(9),
+          gap(14),
           label(
-            'Зарабатывайте ELO за тренировки',
-            size: 15,
-            align: TextAlign.center,
+            'Масса тела определяет весовую категорию.\nПол нужен для сравнения результатов.',
+            size: 16,
           ),
-          gap(narrow ? 14 : 22),
+          gap(narrow ? 18 : 35),
         ],
+        label('Масса тела', size: 15, color: AppColors.text, bold: true),
+        gap(8),
         TextField(
           key: const ValueKey('registration-weight'),
           controller: weight,
@@ -98,17 +101,10 @@ class _LevelFields extends StatelessWidget {
           textInputAction: TextInputAction.done,
           onTapOutside: (_) => FocusScope.of(context).unfocus(),
           onChanged: (_) => onChange(group, adult),
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           decoration: InputDecoration(
-            labelText: 'Масса тела',
             hintText: 'Введите вес',
-            floatingLabelStyle: weight.text.isEmpty || invalid
-                ? TextStyle(
-                    color: invalid ? red : orange,
-                    fontWeight: FontWeight.w500,
-                  )
-                : null,
-            floatingLabelBehavior: FloatingLabelBehavior.always,
+            constraints: const BoxConstraints(minHeight: 62),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 15,
@@ -151,6 +147,7 @@ class _LevelFields extends StatelessWidget {
                     color: invalid ? red : muted,
                   )
                 : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
                     spacing: 8,
                     children: [
                       label('Весовая категория', size: 14),
@@ -166,7 +163,7 @@ class _LevelFields extends StatelessWidget {
                   ),
           ),
         ),
-        gap(narrow ? 11 : 18),
+        gap(narrow ? 18 : 42),
         const Text(
           'Пол',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -179,7 +176,7 @@ class _LevelFields extends StatelessWidget {
             _choice(context, 'F', 'Женский'),
           ],
         ),
-        gap(16),
+        gap(30),
         MergeSemantics(
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
@@ -223,8 +220,8 @@ class _LevelFields extends StatelessWidget {
         ),
         ?error,
         if (!keyboard) ...[
-          gap(narrow ? 24 : 32),
-          action('Создать аккаунт', submit, warm: true),
+          gap(narrow ? 32 : 97),
+          action('Создать аккаунт', submit, accent: submit != null),
         ],
       ],
     );

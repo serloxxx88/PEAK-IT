@@ -21,8 +21,11 @@ void main() {
       await t.pumpAndSettle();
       final timer = find.byKey(const ValueKey('exercise-clock'));
       final bounds = t.getRect(timer);
-      expect(bounds.height, 48);
-      expect(bounds.bottom, greaterThan(t.view.physicalSize.height - 32));
+      expect(bounds.height, 56);
+      expect(
+        bounds.bottom,
+        lessThan(t.getTopLeft(find.text('Добавить подход')).dy),
+      );
       Finder inside(Finder target) =>
           find.descendant(of: timer, matching: target);
       Future<void> tap(Finder target) async {
@@ -77,9 +80,9 @@ void main() {
       }
 
       void expectClocks(int elapsed, int remaining) {
-        expect(find.text(clock(elapsed)), findsOneWidget);
-        final rest = remaining == 0 ? '30 с' : clock(remaining);
-        expect(find.text('Отдых · $rest'), findsOneWidget);
+        expect(find.text(clock(elapsed).substring(3)), findsOneWidget);
+        final rest = clock(remaining == 0 ? 30 : remaining).substring(3);
+        expect(find.text(rest), findsOneWidget);
       }
 
       final toggleRest = find.byTooltip('Пауза или продолжение');
@@ -104,11 +107,11 @@ void main() {
       await tap(toggleRest);
 
       await tap(toggleWorkout);
-      expect(find.text('Таймер занятия на паузе'), findsOneWidget);
+      expect(find.text('На паузе'), findsOneWidget);
       await t.pump(const Duration(seconds: 5));
       expectClocks(7, 52);
       await tap(find.byTooltip('Возобновить занятие'));
-      expect(find.text('Таймер занятия на паузе'), findsNothing);
+      expect(find.text('На паузе'), findsNothing);
       await t.pump(const Duration(seconds: 2));
       expectClocks(9, 50);
 

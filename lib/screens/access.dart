@@ -103,7 +103,8 @@ class _AccessScreenState extends State<AccessScreen>
     super.didChangeDependencies();
     if (!_success || _started) return;
     _started = true;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context)) {
       _dawn.value = 1;
       if (!widget.created) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _open());
@@ -203,38 +204,35 @@ class _AccessScreenState extends State<AccessScreen>
 
   List<Widget> _welcome(double factor) => [
     const _Heading('Дневник тренировок'),
-    gap(20 * factor),
-    const Text(
-      'Создайте аккаунт для отдельного\nдневника на этом телефоне.',
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 16, height: 23 / 16, color: muted),
-    ),
-    gap(53 * factor),
-    action(
-      'Создать аккаунт',
-      _busy ? null : () => _form(true),
-      warm: true,
-      forward: true,
-      height: 52,
-    ),
-    gap(),
-    action(
-      'Войти',
-      _busy ? null : () => _form(false),
-      warm: true,
-      primary: false,
-      height: 52,
-    ),
     gap(24 * factor),
+    const Text(
+      'Записи хранятся на этом телефоне.\nДля отдельного дневника создайте аккаунт.',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 16, height: 1.55, color: muted),
+    ),
+    gap(63 * factor),
+    action('Создать аккаунт', _busy ? null : () => _form(true), accent: true),
+    gap(13),
+    action(
+      'Продолжить без аккаунта',
+      _busy ? null : _guest,
+      radius: 28,
+      primary: false,
+      busy: _busy,
+    ),
+    gap(28 * factor),
     TextButton(
-      onPressed: _busy ? null : _guest,
-      style: TextButton.styleFrom(
-        foregroundColor: muted,
-        minimumSize: const Size(0, 50),
-      ),
-      child: const Text(
-        'Продолжить без аккаунта',
-        style: TextStyle(fontSize: 15),
+      onPressed: _busy ? null : () => _form(false),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 10,
+        children: [
+          label('Уже есть аккаунт?', size: 15),
+          const Text(
+            'Войти',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ],
       ),
     ),
   ];
@@ -291,7 +289,7 @@ class _AccessScreenState extends State<AccessScreen>
             final factor = ((box.maxHeight - 560) / 314).clamp(.45, 1.0);
             final width = math.min(box.maxWidth, 480.0);
             final height = width * 376 / 402;
-            final top = math.max(80 * factor, padding.top + 26);
+            final top = math.max(76 * factor, padding.top + 26);
             return SingleChildScrollView(
               child: Center(
                 child: SizedBox(
@@ -318,9 +316,9 @@ class _AccessScreenState extends State<AccessScreen>
                       ),
                       Padding(
                         padding: EdgeInsets.fromLTRB(
-                          18,
-                          top + height - 7,
-                          18,
+                          16,
+                          top + height - 22,
+                          16,
                           padding.bottom + 18,
                         ),
                         child: Column(
@@ -348,18 +346,23 @@ class _Heading extends StatelessWidget {
   final bool form;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(
+  Widget build(BuildContext context) {
+    final heading = Text(
       title,
       textAlign: TextAlign.center,
       style: TextStyle(
-        fontSize: form ? 27 : 29,
+        fontSize: 28,
         height: form ? 32 / 27 : 34 / 29,
         fontWeight: FontWeight.w700,
         letterSpacing: -.55,
         color: Colors.white,
       ),
-    ),
-  );
+    );
+    return Semantics(
+      header: true,
+      child: form && !title.contains(' ')
+          ? FittedBox(fit: BoxFit.scaleDown, child: heading)
+          : heading,
+    );
+  }
 }

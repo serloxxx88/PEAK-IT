@@ -49,6 +49,13 @@ class Score {
   int manual = 0;
   int get r => rating(s, d, manual);
   int get rank => level(r);
+  int get lower => levels[rank - 1];
+  int get upper => rank == levels.length ? maxElo : levels[rank];
+  double get fraction => ((r - lower) / (upper - lower)).clamp(0, 1);
+  String get caption => rank == levels.length
+      ? 'Высший уровень'
+      : 'До уровня ${rank + 1} ещё ${upper - r} ELO';
+
   Score(this.period, Json group) {
     for (final lift in lifts.keys) {
       final values = group[lift] as List;

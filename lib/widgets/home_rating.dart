@@ -3,7 +3,22 @@ import 'dart:ui' as ui;
 import 'package:flutter_svg/flutter_svg.dart';
 import '../ui.dart';
 
-/// Layer positions follow the 402-unit grid from 02_home.svg.
+/// The intro can measure both painted targets after the responsive layout.
+class RatingAnchors extends InheritedWidget {
+  const RatingAnchors({
+    required this.plate,
+    required this.disc,
+    required super.child,
+    super.key,
+  });
+  final GlobalKey plate, disc;
+  static RatingAnchors? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RatingAnchors>();
+  @override
+  bool updateShouldNotify(RatingAnchors old) =>
+      plate != old.plate || disc != old.disc;
+}
+
 class HomeRating extends StatelessWidget {
   const HomeRating({
     required this.score,
@@ -11,189 +26,191 @@ class HomeRating extends StatelessWidget {
     required this.onStats,
     super.key,
   });
-  static const double height = 96;
   final Score? score;
   final VoidCallback onOpen, onStats;
-
   @override
-  Widget build(BuildContext context) {
-    final current = score;
-    final rank = current?.rank ?? 1;
-    final value = current?.r ?? 0;
-    final low = levels[rank - 1];
-    final high = rank == levels.length ? maxElo : levels[rank];
-    final delta = current?.log.lastOrNull?.delta ?? 0;
-    final fraction = (value - low) / (high - low);
-    final caption = current == null
-        ? 'Укажите массу и группу'
-        : rank == levels.length
-        ? 'Высший уровень'
-        : '+${high - value} до уровня ${rank + 1}';
-    return AspectRatio(
-      aspectRatio: 402 / height,
-      child: FittedBox(
-        fit: BoxFit.contain,
-        child: SizedBox(
-          width: 402,
-          height: height,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: Semantics(
-                  button: true,
-                  label: current == null
-                      ? 'Включить рейтинг'
-                      : 'Рейтинг $value ELO, уровень $rank. $caption',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onOpen,
-                    child: ExcludeSemantics(
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned(
-                            left: 23,
-                            right: 23,
-                            top: 0,
-                            bottom: 0,
-                            child: const GlassPanel(
-                              key: ValueKey('rating-glass'),
-                              radius: 17,
-                              raised: true,
-                              tint: Color(0x852D2D31),
-                              interactive: true,
-                              child: SizedBox.expand(),
-                            ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (c, boxSize) {
+      final w = boxSize.maxWidth;
+      final current = score;
+      final amount = current == null
+          ? 'Включить рейтинг'
+          : '${grouped(current.r)} ELO';
+      final caption = current?.caption ?? 'Укажите массу и группу';
+      final delta = current?.log.lastOrNull?.delta ?? 0;
+      final scaler = MediaQuery.textScalerOf(c);
+      TextStyle style(double size, {bool bold = false}) => TextStyle(
+        fontSize: size,
+        fontFamily: 'Roboto',
+        height: 1.24,
+        color: bold ? AppColors.text : muted,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+        fontFeatures: digits,
+      );
+      Size measure(
+        String text,
+        TextStyle font, [
+        double max = double.infinity,
+      ]) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: font),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+        )..layout(maxWidth: max);
+        final size = painter.size;
+        painter.dispose();
+        return size;
+      }
+
+      final m = w <= 340 ? 10.0 : 16.0;
+      final right = m + 18;
+      final normal = style(current == null ? 15 : 25, bold: true);
+      final normalCap = style(14);
+      final arrow = delta == 0 ? 0 : 22;
+      final narrow =
+          w < 378 ||
+          measure(amount, normal).width + arrow > w - m - 244 ||
+          measure(caption, normalCap).width > w - right - 188 ||
+          scaler.scale(14) > 18;
+      final font = narrow
+          ? style(current == null ? 15 : 21, bold: true)
+          : normal;
+      final separate =
+          narrow && measure(amount, font).width + arrow > w - m - 196;
+      final start = separate
+          ? m + 16
+          : narrow
+          ? 184.0
+          : 188.0;
+      final maxWidth = w - start - (narrow ? m + 9 : m + 56) - arrow;
+      final valueSize = measure(amount, font, math.max(1, maxWidth));
+      final axis = narrow ? 47.0 : 54.0;
+      final valueY = separate
+          ? 93.0
+          : narrow
+          ? axis - valueSize.height / 2
+          : 15.0;
+      final capStyle = narrow ? style(15) : normalCap;
+      final capX = narrow ? m + 16 : 188.0;
+      final capW = w - capX - (narrow ? m + 64 : right);
+      final capY = narrow
+          ? math.max(99.0, valueY + valueSize.height + 6)
+          : math.max(49.0, valueY + valueSize.height);
+      final capH = measure(caption, capStyle, math.max(1, capW)).height;
+      final barY = math.max(narrow ? 126.0 : 80.0, capY + capH + 7);
+      final h = barY + (narrow ? 22 : 28);
+      final anchors = RatingAnchors.of(c);
+      return SizedBox(
+        height: h,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Semantics(
+                button: true,
+                label: current == null
+                    ? '$amount. $caption'
+                    : 'Рейтинг $amount, уровень ${current.rank}. $caption${delta == 0 ? '' : '. Изменение ${signed(delta)} ELO'}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onOpen,
+                  child: ExcludeSemantics(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          left: m,
+                          right: m,
+                          child: box(
+                            const SizedBox.expand(),
+                            key: const ValueKey('rating-glass'),
+                            padding: 0,
+                            colors: AppColors.elevated,
+                            radius: 20,
                           ),
-                          Positioned(
-                            left: 0,
-                            top: 14.5,
-                            child: Barbell(rank: current == null ? 0 : rank),
+                        ),
+                        Positioned(
+                          left: 0,
+                          top: axis - 33.5,
+                          child: ClipRect(
+                            clipper: _BarEntry(m),
+                            child: Barbell(rank: current?.rank ?? 0),
                           ),
-                          Positioned(
-                            left: 125.765,
-                            top: 14.602,
+                        ),
+                        Positioned(
+                          left: 124,
+                          top: axis - 25,
+                          child: SizedBox.square(
+                            key: anchors?.disc,
+                            dimension: 50,
                             child: current == null
                                 ? const CircleAvatar(
-                                    radius: 25,
                                     backgroundColor: panel,
                                     child: Icon(Icons.add, color: orange),
                                   )
-                                : levelIcon(rank, size: 50.281),
+                                : levelIcon(current.rank, size: 50),
                           ),
-                          Positioned(
-                            left: 187,
-                            top: 22,
-                            width: 132,
-                            height: 35,
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      current == null
-                                          ? 'Включить рейтинг'
-                                          : '$value',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: current == null ? 15 : 20,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (delta != 0) ...[
-                                  gap(5),
-                                  Tooltip(
-                                    message: '${signed(delta)} ELO',
-                                    child: _Momentum(delta),
-                                  ),
-                                ],
-                              ],
-                            ),
+                        ),
+                        Positioned(
+                          left: start,
+                          top: valueY,
+                          width: maxWidth + arrow,
+                          child: Row(
+                            children: [
+                              Flexible(child: Text(amount, style: font)),
+                              if (delta != 0) ...[gap(4), _Momentum(delta)],
+                            ],
                           ),
-                          Positioned(
-                            left: 125.765,
-                            top: 68.925,
-                            width: 231.887,
-                            height: 5.057,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: orange.withValues(alpha: .5),
-                                ),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                              child: FractionallySizedBox(
-                                alignment: Alignment.centerLeft,
-                                widthFactor: fraction.clamp(0, 1),
-                                child: const DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: orange,
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(2),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 126,
-                            top: 75,
-                            width: 232,
-                            height: 17,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: SizedBox(
-                                width: 232,
-                                child: Row(
-                                  children: [
-                                    label('$low', size: 11),
-                                    Expanded(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: label(
-                                          caption,
-                                          size: 11,
-                                          align: TextAlign.center,
-                                        ),
-                                      ),
-                                    ),
-                                    label('$high', size: 11),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        Positioned(
+                          left: capX,
+                          top: capY,
+                          width: capW,
+                          child: Text(caption, style: capStyle),
+                        ),
+                        Positioned(
+                          left: capX,
+                          top: barY,
+                          right: narrow ? m + 16 : right,
+                          child: gauge(current?.fraction ?? 0),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              Positioned(
-                left: 326,
-                top: 16,
+            ),
+            Positioned(
+              right: narrow ? m + 10 : m + 8,
+              top: narrow ? capY - 15 : 5,
+              child: SizedBox.square(
+                dimension: 48,
                 child: IconButton(
                   tooltip: 'Статистика',
                   onPressed: onStats,
                   icon: SvgPicture.asset(
                     'design/assets/home/stats.svg',
-                    width: 15,
-                    height: 15,
+                    width: 16,
+                    height: 16,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
+}
+
+/// Clip only the entrance of the shaft. The rotated fifth plate can extend
+/// below the unrotated 67 dp box, so the remaining edges stay unobstructed.
+class _BarEntry extends CustomClipper<Rect> {
+  const _BarEntry(this.x);
+  final double x;
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(x, -14, size.width + 14, size.height + 14);
+  @override
+  bool shouldReclip(_BarEntry old) => x != old.x;
 }
 
 class _Momentum extends StatelessWidget {
@@ -260,7 +277,7 @@ class _BarbellState extends State<Barbell> {
               ? Duration.zero
               : const Duration(milliseconds: 440),
           curve: Curves.easeInOutSine,
-          child: _load(count),
+          child: _load(count, RatingAnchors.of(context)?.plate),
           builder: (_, tilt, load) {
             final bent = tilt > .001;
             return CustomPaint(
@@ -285,6 +302,7 @@ class _BarbellState extends State<Barbell> {
                                 : 1,
                             child: SvgPicture.asset(
                               'design/assets/home/bar.svg',
+                              key: const ValueKey('bar-shaft'),
                               width: _width,
                               height: 9,
                             ),
@@ -307,7 +325,7 @@ class _BarbellState extends State<Barbell> {
   static const _plateWidth = 10.184;
   // The sleeve, plates and collar move together. Reuse this subtree throughout
   // the bend instead of rebuilding its SVGs for each tick.
-  Widget _load(int count) => Stack(
+  Widget _load(int count, GlobalKey? anchor) => Stack(
     clipBehavior: Clip.none,
     children: [
       for (int i = 0; i < count; i++)
@@ -316,9 +334,12 @@ class _BarbellState extends State<Barbell> {
           top: 0,
           width: _plateWidth,
           height: 67,
-          child: SvgPicture.asset(
-            'design/assets/home/plate-${i + 1}.svg',
-            key: ValueKey('plate-${i + 1}'),
+          child: KeyedSubtree(
+            key: i == 0 ? anchor : null,
+            child: SvgPicture.asset(
+              'design/assets/home/plate-${i + 1}.svg',
+              key: ValueKey('plate-${i + 1}'),
+            ),
           ),
         ),
       Positioned(
@@ -326,7 +347,10 @@ class _BarbellState extends State<Barbell> {
         top: 29,
         width: 9,
         height: 20,
-        child: SvgPicture.asset('design/assets/home/clip.svg'),
+        child: SvgPicture.asset(
+          'design/assets/home/clip.svg',
+          key: const ValueKey('bar-clip'),
+        ),
       ),
     ],
   );

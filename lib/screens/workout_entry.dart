@@ -32,6 +32,21 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   bool busy = false, warm = false, assisted = false, control = false;
   Effort? effort;
   String? error;
+  TextEditingController? _invalid;
+  final _message = GlobalKey();
+
+  void _reportInputError(TextEditingController field, String message) {
+    setState(() {
+      _invalid = field;
+      error = message;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _message.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(target, alignment: .5);
+      }
+    });
+  }
 
   // Only working sets count towards a per-set target. For an edit, ignore
   // later rows and the row being edited.
@@ -104,7 +119,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     if (value == lb) return;
     final g = load;
     if (g == null) {
-      setState(() => error = 'Проверьте вес перед сменой единицы');
+      _reportInputError(weight, 'Проверьте вес перед сменой единицы');
       return;
     }
     setState(() {
@@ -119,18 +134,19 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     FocusScope.of(context).unfocus();
     final entry = readEntry();
     if (!remove && !entry.valid(format)) {
-      setState(() {
-        error = control
+      final invalidWeight =
+          load == null ||
+          (entry.g == 0 && format != Format.body && format != Format.time);
+      _reportInputError(
+        invalidWeight ? weight : count,
+        control
             ? 'Для контроля нужны вес и 1–10 повторов'
-            : load == null ||
-                  (entry.g == 0 &&
-                      format != Format.body &&
-                      format != Format.time)
+            : invalidWeight
             ? 'Проверьте вес. Максимум — ${display(2000000)}'
             : format.timed
             ? 'Введите от 1 до 86 400 целых секунд'
-            : 'Введите от 1 до 10 000 целых повторов';
-      });
+            : 'Введите от 1 до 10 000 целых повторов',
+      );
       return;
     }
     if (remove) {
@@ -148,6 +164,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     } else {
       setState(() {
         busy = false;
+        _invalid = null;
         error = 'Не удалось сохранить изменения. Повторите попытку.';
       });
     }
@@ -204,6 +221,10 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             IconButton(
               tooltip: 'Уменьшить · $caption',
               onPressed: () => adjust(-1),
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.panel,
+                minimumSize: const Size.square(48),
+              ),
               icon: const Icon(Icons.remove_rounded),
             ),
             Expanded(
@@ -216,8 +237,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 29,
+                    fontWeight: FontWeight.w700,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                   onTap: () => edit.selection = TextSelection(
@@ -229,6 +250,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                       : TextInputAction.done,
                   onChanged: (_) => setState(() => error = null),
                   decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 6),
                     hintText: '0',
                     filled: false,
                     border: InputBorder.none,
@@ -242,10 +265,20 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
               tooltip: 'Увеличить · $caption',
               onPressed: () => adjust(1),
               color: orange,
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.panel,
+                minimumSize: const Size.square(48),
+              ),
               icon: const Icon(Icons.add_rounded),
             ),
           ],
         ),
+        if (_invalid == edit && error != null)
+          Semantics(
+            key: _message,
+            liveRegion: true,
+            child: label(error!, color: red),
+          ),
       ],
     );
   }
@@ -275,84 +308,86 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                 : Effort.values[index];
             error = null;
           }),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              name,
-              style: const TextStyle(
-                fontFamily: 'Roboto',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (active) ...[const Icon(Icons.check_rounded), gap(5)],
+              Flexible(
+                child: Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       );
     }
 
-    return GlassPanel(
-      padding: const EdgeInsets.all(3),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final small =
-              bounds.maxWidth < 320 ||
-              MediaQuery.textScalerOf(context).scale(13) > 15;
-          return Column(
-            children: [
-              if (small)
-                SizedBox(width: double.infinity, child: option(-1, 'Разминка')),
-              Row(
-                children: [
-                  if (!small) Expanded(flex: 12, child: option(-1, 'Разминка')),
-                  for (final e in Effort.values)
-                    Expanded(
-                      flex: 10,
-                      child: option(
-                        e.index,
-                        e == Effort.maximum ? 'Макс.' : e.title,
-                      ),
-                    ),
-                ],
+    final vertical = MediaQuery.textScalerOf(context).scale(16) > 20;
+    return box(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          option(-1, 'Разминка'),
+          const Divider(),
+          if (vertical)
+            for (final e in Effort.values) option(e.index, e.title)
+          else
+            for (int r = 0; r < 2; r++) ...[
+              if (r > 0) const Divider(),
+              IntrinsicHeight(
+                child: Row(
+                  children: [
+                    for (final e in Effort.values.skip(2 * r).take(2)) ...[
+                      if (e.index.isOdd) const VerticalDivider(width: 6),
+                      Expanded(child: option(e.index, e.title)),
+                    ],
+                  ],
+                ),
               ),
             ],
-          );
-        },
+        ],
       ),
+      padding: 5,
     );
   }
 
   Widget metrics(Entry entry) {
     final valid = entry.valid(format);
-    final target = goal;
     final best = entry.best;
     return box(
-      Column(
-        children: [
-          if (format == Format.weight) ...[
-            stat(
-              'Тоннаж',
-              valid && !warm ? display(entry.g * entry.reps) : '—',
+      format == Format.weight
+          ? split(
+              metricCell(
+                'Тоннаж',
+                valid && !warm ? display(entry.g * entry.reps) : '—',
+              ),
+              metricCell(
+                'Расчётный 1ПМ',
+                valid && best != null ? display(best) : '—',
+              ),
+            )
+          : metricCell(
+              format.timed ? 'Время' : 'Повторения',
+              !valid
+                  ? '—'
+                  : format.timed
+                  ? clock(entry.seconds)
+                  : '${entry.reps}',
             ),
-            stat('Расчётный 1ПМ', valid && best != null ? display(best) : '—'),
-          ] else if (format.timed)
-            stat('Время', valid ? clock(entry.seconds) : '—')
-          else
-            stat('Повторения', valid ? '${entry.reps}' : '—'),
-          if (target > 0 && !warm)
-            stat(
-              'Цель подхода',
-              '${valid ? quantity : "—"} / $target${format.timed ? " с" : ""}',
-              color: valid && quantity >= target ? green : null,
-            ),
-        ],
-      ),
+      padding: 13,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final exercise = widget.move.ex;
-    final caption = widget.editing ? 'Сохранить' : 'Добавить в упражнение';
+    final caption = widget.editing ? 'Сохранить' : 'Добавить подход';
     return PopScope(
       canPop: !busy,
       child: AbsorbPointer(
@@ -360,65 +395,89 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         child: page(
           'Подход',
           [
-            title(exercise.name),
-            if (exercise.info.isNotEmpty) ...[
-              gap(4),
-              label(exercise.info, size: 13),
-            ],
-            gap(),
-            box(
-              Column(
-                children: [
-                  if (format != Format.time) ...[
-                    number(weight, switch (format) {
-                      Format.body => 'Доп. вес',
-                      Format.assist => 'Помощь',
-                      _ => 'Вес',
-                    }),
-                    const Divider(height: 18),
+            // Keep the numeric fields mounted so an error can scroll back
+            // to them even when the comment is focused on a small phone.
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                metric(exercise.name, size: 22),
+                gap(3),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  children: [
+                    label(
+                      [
+                        'Подход ${widget.editing ? widget.move.sets.indexOf(widget.initial!) + 1 : widget.move.sets.length + 1}${widget.move.target > 0 ? ' из ${widget.move.target}' : ''}',
+                        if (goal > 0)
+                          'Цель $goal ${format.timed ? 'с' : 'повт.'}',
+                      ].join('  ·  '),
+                    ),
+                    if (goal > 0 && !warm)
+                      label(
+                        '${readEntry().valid(format) ? quantity : '—'} / $goal${format.timed ? ' с' : ''}',
+                        color: quantity >= goal ? green : muted,
+                      ),
                   ],
-                  number(count, format.timed ? 'Секунды' : 'Повторы'),
-                ],
-              ),
-              padding: 14,
+                ),
+                gap(16),
+                box(
+                  Column(
+                    children: [
+                      if (format != Format.time) ...[
+                        number(weight, switch (format) {
+                          Format.body => 'Доп. вес',
+                          Format.assist => 'Помощь',
+                          _ => 'Вес',
+                        }),
+                        const Divider(height: 12),
+                      ],
+                      number(count, format.timed ? 'Секунды' : 'Повторы'),
+                    ],
+                  ),
+                  padding: 9,
+                ),
+                heading('Усилие', 'Один вариант'),
+                effortSelector(),
+                if (!format.timed && format != Format.assist)
+                  CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('С помощью или неполный'),
+                    value: assisted,
+                    onChanged: (v) => setState(() {
+                      assisted = v!;
+                      if (assisted) control = false;
+                      error = null;
+                    }),
+                  ),
+                if (widget.editing &&
+                    widget.initial!.legacyStrength &&
+                    lifts.containsKey(exercise.id) &&
+                    !warm &&
+                    !assisted)
+                  CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Контрольный подход'),
+                    subtitle: const Text('Сопоставим с прошлой проверкой силы'),
+                    value: control,
+                    onChanged: (v) => setState(() {
+                      control = v!;
+                      error = null;
+                    }),
+                  ),
+
+                metrics(readEntry()),
+                gap(18),
+                field(note, 'Комментарий'),
+                if (widget.editing && widget.onDelete != null)
+                  TextButton(
+                    onPressed: busy ? null : () => commit(remove: true),
+                    child: label('Удалить подход', color: red),
+                  ),
+              ],
             ),
-            section('Усилие'),
-            effortSelector(),
-            if (!format.timed && format != Format.assist)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('С помощью или неполный'),
-                value: assisted,
-                onChanged: (v) => setState(() {
-                  assisted = v!;
-                  if (assisted) control = false;
-                  error = null;
-                }),
-              ),
-            if (widget.editing &&
-                widget.initial!.legacyStrength &&
-                lifts.containsKey(exercise.id) &&
-                !warm &&
-                !assisted)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Контрольный подход'),
-                subtitle: const Text('Сопоставим с прошлой проверкой силы'),
-                value: control,
-                onChanged: (v) => setState(() {
-                  control = v!;
-                  error = null;
-                }),
-              ),
-            section('Статистика'),
-            metrics(readEntry()),
-            gap(18),
-            field(note, 'Комментарий', lines: 2),
-            if (widget.editing && widget.onDelete != null)
-              TextButton(
-                onPressed: busy ? null : () => commit(remove: true),
-                child: label('Удалить подход', color: red),
-              ),
           ],
           actions: [
             IconButton(
@@ -430,8 +489,16 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
           bottom: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (error != null) ...[label(error!, color: red), gap(6)],
-              action(caption, busy ? null : commit),
+              if (_invalid == null && error != null) ...[
+                Semantics(liveRegion: true, child: label(error!, color: red)),
+                gap(6),
+              ],
+              action(
+                caption,
+                busy ? null : commit,
+                accent: true,
+                icon: Icons.check,
+              ),
             ],
           ),
         ),

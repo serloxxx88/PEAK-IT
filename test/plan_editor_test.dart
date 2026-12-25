@@ -165,6 +165,8 @@ void main() {
     store.refresh();
     final template = templates.first;
     await t.pumpWidget(MaterialApp(home: PlanEditor(template)));
+    await t.ensureVisible(find.byTooltip('Добавить день'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Добавить день'));
     await t.pumpAndSettle();
     await t.tap(find.text('Добавить в программу'));
@@ -235,11 +237,13 @@ void main() {
       expect(selectedWeekdays, findsNWidgets(2));
       await tap(find.text('Подтвердить'));
       expect(diary.visiblePlans.single.id, p.id);
-      final delete = find.byTooltip('Удалить программу');
+      final delete = find.byTooltip('Действия · Цикл');
       await tap(delete);
+      await tap(find.text('Удалить программу'));
       await tap(find.text('Отмена'));
       expect(diary.visiblePlans.single.id, p.id);
       await tap(delete);
+      await tap(find.text('Удалить программу'));
       await tap(find.text('Удалить'));
       expect(find.text('Цикл'), findsNothing);
       expect(delete, findsNothing);
@@ -274,7 +278,7 @@ void main() {
       await t.pumpAndSettle();
       await tap(find.byKey(const ValueKey('profile-navigation-button')));
       await text('Программы');
-      await text('Своя программа');
+      await text('Создать программу');
       await t.enterText(find.byType(TextField).first, 'Цикл');
       await text('Цель');
       await text('Сила и объём');
@@ -309,7 +313,7 @@ void main() {
       expect(find.text(catalog.first.name), findsOneWidget);
       await tap(find.byTooltip('К программе'));
       await tap(find.byType(BackButton));
-      expect(find.text('Черновики'), findsOneWidget);
+      expect(find.textContaining('Черновик ·'), findsOneWidget);
       await text('Цикл');
       await text('Активировать');
       expect(diary.active(today()), isNull);

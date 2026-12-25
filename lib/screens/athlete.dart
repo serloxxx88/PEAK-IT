@@ -1,4 +1,5 @@
 import '../ui.dart';
+import '../widgets/exercise_photo.dart';
 import 'statistics_screen.dart';
 import 'workout.dart';
 
@@ -99,7 +100,32 @@ class _MeasurementsState extends State<Measurements> {
     return page(
       'Замеры',
       [
-        choices(measures.asMap(), type, (v) => setState(() => type = v)),
+        box(
+          actionRow(
+            measures[type],
+            () => sheet<void>(
+              context,
+              'Показатель',
+              (c, _) => [
+                for (final (i, name) in measures.indexed)
+                  item(
+                    name,
+                    () {
+                      setState(() => type = i);
+                      close(c);
+                    },
+                    tail: i == type
+                        ? const Icon(Icons.check, color: orange)
+                        : null,
+                  ),
+              ],
+            ),
+            height: 58,
+            leading: const Icon(Icons.straighten, color: orange),
+            trailing: const Icon(Icons.expand_more),
+          ),
+          padding: 0,
+        ),
         if (type == 0 &&
             diary.current != null &&
             evidence.isNotEmpty &&
@@ -110,20 +136,53 @@ class _MeasurementsState extends State<Measurements> {
             sub: categoryText(category(evidence.last.value)),
             icon: Icons.balance,
           ),
-        gap(),
-        Trend('${measures[type]} · $unit', [
-          for (final m in list) (day: m.day, value: m.value / factor),
-        ], green),
-        for (final m in list.reversed)
-          item(
-            '${numText(m.value / factor)} $unit',
-            () => measure(context, type, m),
-            sub: stamp(m.day),
+        gap(17),
+        if (list.isEmpty)
+          label('Запишите первый замер, чтобы увидеть динамику.')
+        else ...[
+          Trend(
+            '${measures[type]} · $unit',
+            [for (final m in list) (day: m.day, value: m.value / factor)],
+            AppColors.text,
+            measurement: true,
           ),
+          gap(8),
+          heading(
+            'История замеров',
+            '${list.length} ${plural(list.length, 'запись', 'записи', 'записей')}',
+          ),
+          groupRows([
+            for (final m in list.reversed)
+              actionRow(
+                stamp(m.day),
+                () => measure(context, type, m),
+                height: 52,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: label(
+                        '${numText(m.value / factor)} $unit',
+                        color: AppColors.text,
+                        bold: true,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 19,
+                      color: muted,
+                    ),
+                  ],
+                ),
+              ),
+          ]),
+        ],
       ],
       bottom: action(
         'Записать замер',
         () => measure(context, type),
+        accent: true,
         icon: Icons.add,
       ),
     );
@@ -353,91 +412,158 @@ class RatingPage extends StatelessWidget {
           primary: false,
         ),
       ] else ...[
+        gap(2),
         box(
-          Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              levelIcon(score.rank, size: 70),
-              gap(),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    title('${score.r} ELO · Уровень ${score.rank}'),
-                    label(
-                      '${period!.group == "M" ? "Мужская" : "Женская"} · ${categoryText(period.kg)}',
+              Row(
+                children: [
+                  gap(9),
+                  levelIcon(score.rank, size: 56),
+                  gap(30),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        label('Уровень ${score.rank}', size: 16, bold: true),
+                        gap(3),
+                        metric('${grouped(score.r)} ELO', size: 29),
+                      ],
                     ),
-                    if (score.rank < 10)
-                      label(
-                        'До следующего · ${levels[score.rank] - score.r} ELO',
-                        color: orange,
-                      )
-                    else
-                      label('Высший уровень', color: green),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+              gap(16),
+              gauge(score.fraction, height: 7),
+              gap(8),
+              Row(
+                children: [
+                  label(grouped(score.lower)),
+                  gap(5),
+                  Expanded(
+                    child: label(
+                      score.caption,
+                      align: TextAlign.center,
+                      color: AppColors.text,
+                    ),
+                  ),
+                  gap(5),
+                  label(grouped(score.upper)),
+                ],
+              ),
+              gap(8),
+              label(
+                '${period!.group == "M" ? "Мужская" : "Женская"} категория ${categoryText(period.kg)}',
               ),
             ],
           ),
-        ),
-        gap(),
-        stat('Сила', '${score.s}'),
-        stat('Дисциплина', signed(score.d)),
-        if (score.manual != 0)
-          stat('Вручную', signed(score.manual), color: orange),
-        stat('Серия', signed(score.streak)),
-        gap(),
-        action(
-          score.r == maxElo ? 'Достигнут максимум ELO' : 'Добавить ELO',
-          score.r == maxElo ? null : () => adjustElo(context),
-          icon: Icons.add,
+          colors: AppColors.elevated,
+          padding: 20,
         ),
         gap(8),
-        action(
-          'Убрать ELO',
-          score.r == 0 ? null : () => adjustElo(context, subtract: true),
-          icon: Icons.remove,
-          primary: false,
+        section('Состав рейтинга'),
+        groupRows([
+          for (final (name, value) in [
+            ('Сила', '${score.s}'),
+            ('Дисциплина', signed(score.d)),
+            ('Вручную', signed(score.manual)),
+            ('Серия', signed(score.streak)),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: stat(
+                name,
+                value,
+                color: name == 'Вручную' ? orange : AppColors.text,
+              ),
+            ),
+        ]),
+        gap(16),
+        Row(
+          children: [
+            Expanded(
+              child: action(
+                'Добавить ELO',
+                score.r == maxElo ? null : () => adjustElo(context),
+                icon: Icons.add,
+                height: 52,
+                primary: false,
+              ),
+            ),
+            gap(10),
+            Expanded(
+              child: action(
+                'Убрать ELO',
+                score.r == 0 ? null : () => adjustElo(context, subtract: true),
+                icon: Icons.remove,
+                primary: false,
+                height: 52,
+              ),
+            ),
+          ],
         ),
-        if (period.credits.isNotEmpty) ...[
-          gap(8),
-          label(
-            'Чтобы отменить начисление или списание, нажмите на запись в истории.',
-            size: 13,
-          ),
-        ],
+        gap(15),
+        label('Операцию можно отменить в истории рейтинга.'),
+        gap(22),
         if (evidence.isNotEmpty &&
             category(evidence.last.value) != period.kg) ...[
           gap(),
           action('Подтвердить новую категорию', () => configureRating(context)),
         ],
-        item(
-          'Группа и категория',
-          () => configureRating(context),
-          icon: Icons.balance,
-        ),
       ],
-      section('Правила PEAK-IT'),
-      label(
-        'Рейтинг можно изменить вручную в пределах от 0 до $maxElo ELO. Смена категории или группы начинает новый период с нуля.',
-      ),
-      gap(),
-      label(
-        'За новые подходы силовые очки пока не начисляются. Для прежних результатов действуют прежние сроки подтверждения.',
-      ),
-      gap(),
-      label(
-        'Дисциплина · от −300 до +300. Зачёт от 60% плана. Серии дают +10…20 или −10…30, лимит ±60 в неделю. Оформленная пауза замораживает сроки и очки.',
-      ),
-      gap(),
-      label(
-        'Для перехода нужны три замера новой категории в разные дни за 14 дней с интервалом от недели между крайними и запасом 0,5 кг за границей. Смена только по подтверждению.',
-      ),
-      item(
-        'Замеры',
-        () => push(context, const Measurements()),
-        icon: Icons.straighten,
-      ),
-      if (store.scores.isNotEmpty) section('История рейтинга'),
+      groupRows([
+        if (score != null) ...[
+          actionRow(
+            'История рейтинга',
+            () => push(context, const _RatingHistory()),
+            leading: const Icon(Icons.history, color: muted),
+          ),
+          actionRow(
+            'Группа и категория',
+            () => configureRating(context),
+            leading: const Icon(Icons.person_outline, color: muted),
+          ),
+        ],
+        actionRow(
+          'Правила PEAK-IT',
+          () => push(
+            context,
+            page('Правила PEAK-IT', [
+              label(
+                'Рейтинг можно изменить вручную в пределах от 0 до $maxElo ELO. Смена категории или группы начинает новый период с нуля.',
+              ),
+              gap(),
+              label(
+                'За новые подходы силовые очки пока не начисляются. Для прежних результатов действуют прежние сроки подтверждения.',
+              ),
+              gap(),
+              label(
+                'Дисциплина · от −300 до +300. Зачёт от 60% плана. Серии дают +10…20 или −10…30, лимит ±60 в неделю. Оформленная пауза замораживает сроки и очки.',
+              ),
+              gap(),
+              label(
+                'Для перехода нужны три замера новой категории в разные дни за 14 дней с интервалом от недели между крайними и запасом 0,5 кг за границей. Смена только по подтверждению.',
+              ),
+              item(
+                'Замеры',
+                () => push(context, const Measurements()),
+                icon: Icons.straighten,
+              ),
+            ]),
+          ),
+          leading: const Icon(Icons.menu_book_outlined, color: muted),
+        ),
+      ], indent: 56),
+    ]);
+  });
+}
+
+class _RatingHistory extends StatelessWidget {
+  const _RatingHistory();
+  @override
+  Widget build(BuildContext context) => live(() {
+    return page('История рейтинга', [
       for (final s in store.scores.reversed) ...[
         section(
           '${s.period.group} · ${categoryText(s.period.kg)} · с ${stamp(s.period.day)}',
@@ -470,32 +596,138 @@ class Achievements extends StatelessWidget {
   @override
   Widget build(BuildContext context) => live(() {
     final peaks = records(diary.history);
-    return page('Рекорды и достижения', [
-      for (final (i, name) in awards.indexed)
-        item(
-          name,
-          null,
-          icon: store.earned.containsKey(i)
-              ? Icons.emoji_events
-              : Icons.lock_outline,
-          color: store.earned.containsKey(i) ? orange : muted,
-          sub: store.earned[i] == null
-              ? 'Пока не получено'
-              : stamp(store.earned[i]!),
+    final earned = store.earned.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final left = awards
+        .asMap()
+        .keys
+        .where((id) => !store.earned.containsKey(id))
+        .toList();
+    final count = left.where((id) => id < 4).firstOrNull;
+    final score = store.score;
+    final level = left.where((id) => id >= 8).firstOrNull;
+    final goals = <Widget>[];
+    Widget goal(String title, String detail, double? percent) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [metric(title, size: 16), label(detail, size: 15)],
+            ),
+          ),
+          if (percent != null) ...[gap(16), gauge(percent, height: 7), gap(8)],
+        ],
+      ),
+    );
+    if (count != null) {
+      final n = [1, 10, 50, 100][count];
+      left.remove(count);
+      goals.add(
+        goal(
+          awards[count],
+          '${diary.history.length} из $n',
+          diary.history.length / n,
         ),
+      );
+    }
+    if (level != null && score != null) {
+      final target = level == 8 ? 5 : 10;
+      final need = levels[target - 1] - score.r;
+      if (need > 0) {
+        left.remove(level);
+        goals.add(
+          goal(
+            'Уровень $target',
+            'Ещё $need ELO',
+            score.rank + 1 == target ? score.fraction : null,
+          ),
+        );
+      }
+    }
+    return page('Рекорды и достижения', [
+      heading('Получено', '${earned.length} из ${awards.length}'),
+      if (earned.isEmpty)
+        label('Здесь появятся заработанные награды.')
+      else
+        groupRows([
+          for (final e in earned)
+            actionRow(
+              e.key == 6 ? 'Личный рекорд улучшен' : awards[e.key],
+              null,
+              sub: stamp(e.value),
+              height: 72,
+              leading: CircleAvatar(
+                radius: 22,
+                backgroundColor: const Color(0xff3d311c),
+                child: Icon(
+                  e.key == 6
+                      ? Icons.workspace_premium_outlined
+                      : Icons.emoji_events_outlined,
+                  color: AppColors.yellow,
+                ),
+              ),
+              trailing: const SizedBox.shrink(),
+            ),
+        ]),
+      if (goals.isNotEmpty) ...[
+        gap(8),
+        section('Ближайшие цели'),
+        box(
+          Column(
+            children: [
+              for (final (i, g) in goals.indexed) ...[
+                if (i > 0) const Divider(),
+                g,
+              ],
+            ],
+          ),
+          padding: 14,
+        ),
+      ],
+      if (left.isNotEmpty) ...[
+        gap(12),
+        box(
+          actionRow(
+            'Ещё ${left.length} ${plural(left.length, 'достижение', 'достижения', 'достижений')}',
+            () => push(
+              context,
+              page('Цели', [
+                for (final id in left)
+                  item(
+                    awards[id],
+                    null,
+                    icon: Icons.lock_outline,
+                    sub: 'Пока не получено',
+                  ),
+              ]),
+            ),
+            leading: const Icon(Icons.lock_outline, color: muted),
+          ),
+          padding: 0,
+        ),
+      ],
       section('История рекордов'),
       if (peaks.isEmpty) label('Завершите тренировку с рабочим подходом.'),
-      for (final p in peaks.reversed)
-        item(
-          p.ex.name,
-          () => push(context, Summary(p.session.id)),
-          sub:
-              '${p.type} · ${stamp(p.session.day)}\n${p.improved ? "Улучшение" : "Первый результат"}',
-          tail: label(
-            p.unit == 'g' ? diary.weight(p.value) : '${p.value} ${p.unit}',
-            color: green,
-          ),
-        ),
+      if (peaks.isNotEmpty)
+        groupRows([
+          for (final p in peaks.reversed)
+            item(
+              p.ex.name,
+              () => push(context, Summary(p.session.id)),
+              leading: ExercisePhoto(p.ex, size: 44),
+              sub:
+                  '${p.type} · ${stamp(p.session.day)}\n${p.improved ? "Улучшение" : "Первый результат"}',
+              tail: label(
+                p.unit == 'g' ? diary.weight(p.value) : '${p.value} ${p.unit}',
+                color: green,
+              ),
+            ),
+        ]),
     ]);
   });
 }

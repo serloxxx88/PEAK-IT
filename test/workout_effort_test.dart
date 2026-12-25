@@ -55,10 +55,10 @@ void main() {
 
       expect(find.text('Повторения'), findsOneWidget);
       expect(find.text('Повторы'), findsNothing);
-      expect(find.text('Разминка'), findsNothing);
+      expect(find.text('Разминка'), findsOneWidget);
       expect(band(1), warmUpColor);
       for (final (i, effort) in Effort.values.indexed) {
-        expect(find.text(effort.title), findsNothing);
+        expect(find.text(effort.title), findsOneWidget);
         expect(band(i + 2), effortColor(effort));
       }
       expect({for (var i = 1; i <= 5; i++) band(i)}, hasLength(5));
@@ -66,7 +66,7 @@ void main() {
       await tap(find.text('Высокое').last);
       await tap(find.text('Сохранить'));
       expect(band(2), effortColor(Effort.high));
-      expect(find.text('Высокое'), findsNothing);
+      expect(find.text('Высокое'), findsWidgets);
       expect(current.sets[1].effort, Effort.high);
       await t.pumpWidget(const SizedBox());
     });

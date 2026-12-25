@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
+import 'package:peakit/widgets/home_rating.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/widgets/bench/bench_sequence.dart';
@@ -9,7 +9,7 @@ import 'package:peakit/widgets/bench/bench_sequence.dart';
 void main() {
   const channel = MethodChannel('peakit/bench31');
   const sceneKey = ValueKey('test-scene');
-  const quoteKey = ValueKey('test-quote');
+
   Finder getStart() => find.byKey(const ValueKey('bench-start'));
   Finder getLift() => find.byKey(const ValueKey('bench-press'));
   Future<void> mount(
@@ -46,19 +46,36 @@ void main() {
                 child: Column(
                   children: [
                     const SizedBox(height: 50),
-                    const BenchHomeQuote(
-                      background: Color(0xff0f1014),
-                      child: ColoredBox(
-                        key: quoteKey,
-                        color: Colors.white,
-                        child: SizedBox(width: 100, height: 20),
-                      ),
-                    ),
-                    const SizedBox(height: 55),
                     SizedBox(
                       key: key,
                       width: size.width,
-                      height: size.width * 96 / 402,
+                      height: 108,
+                      child: Builder(
+                        builder: (c) {
+                          final targets = RatingAnchors.of(c)!;
+                          return Stack(
+                            children: [
+                              Positioned(
+                                left: 45,
+                                top: 20.5,
+                                child: SizedBox(
+                                  key: targets.plate,
+                                  width: 10,
+                                  height: 67,
+                                ),
+                              ),
+                              Positioned(
+                                left: 124,
+                                top: 29,
+                                child: SizedBox.square(
+                                  key: targets.disc,
+                                  dimension: 50,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                     const Text('Главная'),
                   ],
@@ -226,38 +243,22 @@ void main() {
     final dock = t.getRect(video);
     // The white plate on the last video frame lands on HomeRating.
     expect(dock.left + 320.5, closeTo(50, .5));
-    expect(dock.top + 392, closeTo(125 + 48, .5));
-    final quote = find.byKey(quoteKey);
-    final original = t.element(quote);
-    // Sample the real overlay, including its mask, at the centre of the
-    // white stand-in for the home quote. A mounted but covered quote fails.
-    Future<int?> quoteBrightness() async {
-      final boundary = t.renderObject<RenderRepaintBoundary>(
-        find.byKey(sceneKey),
-      );
-      final point = t.getCenter(quote);
-      return t.runAsync(() async {
-        final image = await boundary.toImage();
-        try {
-          final data = await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
-          return data!.getUint8(
-            (image.width * point.dy.floor() + point.dx.floor()) * 4,
-          );
-        } finally {
-          image.dispose();
-        }
-      });
-    }
-
+    expect(dock.top + 392, closeTo(50 + 54, .5));
+    final quote = find.text('Майк Ментцер');
+    double reveal() => t
+        .widgetList<Opacity>(
+          find.ancestor(of: quote, matching: find.byType(Opacity)),
+        )
+        .map((w) => w.opacity)
+        .reduce((a, b) => a * b);
+    expect(quote, findsNothing);
     await t.pump(const Duration(milliseconds: 3100)); // 6650 ms
     expect(video, findsNothing);
-    expect(await quoteBrightness(), 0);
+    expect(reveal(), 0);
     await t.pump(const Duration(milliseconds: 405));
-    expect(await quoteBrightness(), inInclusiveRange(126, 129));
+    expect(reveal(), closeTo(.5, .01));
     await t.pump(const Duration(milliseconds: 1605));
-    expect(await quoteBrightness(), 255);
+    expect(reveal(), 1);
     expect(getStart(), findsOneWidget);
     expect(
       find.descendant(of: getStart(), matching: find.byType(Icon)),
@@ -269,10 +270,9 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await t.pump();
     await t.pump(const Duration(milliseconds: 900));
-    expect(await quoteBrightness(), 255);
+    expect(reveal(), 0);
     await t.pump(const Duration(seconds: 2));
-    expect(identical(t.element(quote), original), isTrue);
-    expect(await quoteBrightness(), 255);
+    expect(quote, findsNothing);
     expect(getStart(), findsNothing);
     expect(calls.last.method, 'close');
     expect(calls.where((m) => m.method == 'sound'), isEmpty);
