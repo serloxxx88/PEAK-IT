@@ -17,7 +17,7 @@ Widget _submit(String text, VoidCallback? save, String? error) => Column(
       Semantics(liveRegion: true, child: label(error, color: red)),
       gap(6),
     ],
-    action(text, save),
+    action(text, save, accent: true),
   ],
 );
 

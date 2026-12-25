@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../core/app_colors.dart';
 import '../domain/journal.dart';
 import '../store.dart';
@@ -50,6 +51,7 @@ class WallpaperScaffold extends StatelessWidget {
                   ? Colors.transparent
                   : AppColors.navigationBackground,
               appBar: appBar,
+              extendBody: bottomNavigationBar != null,
               bottomNavigationBar: bottomNavigationBar,
               floatingActionButton: floatingActionButton,
               body: content,
@@ -61,19 +63,22 @@ class WallpaperScaffold extends StatelessWidget {
   );
 }
 
-/// Clips foreground content and lets the wallpaper show through when selected.
+/// The wallpaper stays outside the scrolling content and its edge effect.
 class AppSurface extends StatelessWidget {
   const AppSurface({
     super.key,
     required this.child,
     this.rounded = false,
     this.dockInset,
+    this.hasBottomActions = false,
+    this.base = AppColors.background,
     this.preview,
   });
 
   final Widget child;
-  final bool rounded;
+  final bool rounded, hasBottomActions;
   final double? dockInset;
+  final Color base;
   final AppBackground? preview;
 
   @override
@@ -83,53 +88,138 @@ class AppSurface extends StatelessWidget {
     builder: (context, content) {
       final mountain =
           (preview ?? store.data.background) == AppBackground.mountain;
+      final inset = hasBottomActions
+          ? MediaQuery.paddingOf(context).bottom
+          : dockInset;
       return Material(
-        color: mountain ? Colors.transparent : AppColors.background,
+        color: mountain ? Colors.transparent : base,
         clipBehavior: rounded ? Clip.antiAlias : Clip.none,
         borderRadius: rounded
             ? const BorderRadius.vertical(top: Radius.circular(15))
             : null,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (dockInset != null)
-              // Keep text out of the glass even when blur is set to zero.
-              // Clipping instead of resizing keeps the calendar still.
-              TweenAnimationBuilder<double>(
-                tween: Tween(end: dockInset),
-                curve: Curves.easeOutCubic,
-                duration: Duration(
-                  milliseconds: MediaQuery.disableAnimationsOf(context)
-                      ? 0
-                      : 380,
+        child: inset == null
+            ? content
+            : TweenAnimationBuilder<double>(
+                tween: Tween(end: inset),
+                curve: const Cubic(.32, .08, .28, 1),
+                duration:
+                    hasBottomActions || MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 380),
+                builder: (_, extent, page) => ScrollEdge(
+                  inset: extent,
+                  background: mountain ? null : base,
+                  child: page!,
                 ),
-                builder: (_, inset, page) =>
-                    ClipRect(clipper: _AboveDock(inset), child: page),
                 child: content,
-              )
-            else
-              content!,
-          ],
-        ),
+              ),
       );
     },
   );
 }
 
-class _AboveDock extends CustomClipper<Rect> {
-  const _AboveDock(this.inset);
+/// Keep a full-height viewport, with the last rows scrollable above the controls.
+/// On a solid surface the fade paints only a narrow band. Over a photo mask the
+/// content instead, so that the photograph stays visible through the glass.
+class ScrollEdge extends SingleChildRenderObjectWidget {
+  const ScrollEdge({
+    super.key,
+    required this.inset,
+    required super.child,
+    this.background,
+  });
   final double inset;
+  final Color? background;
 
-  @override
-  Rect getClip(Size size) => Rect.fromLTWH(
-    0,
-    0,
-    size.width,
-    (size.height - inset).clamp(0, size.height),
+  _EdgeStyle _style(BuildContext context) => (
+    inset: inset,
+    base: background,
+    contrast: MediaQuery.highContrastOf(context),
   );
 
   @override
-  bool shouldReclip(_AboveDock oldClipper) => oldClipper.inset != inset;
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderScrollEdge(_style(context));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderScrollEdge).style = _style(context);
+  }
+}
+
+typedef _EdgeStyle = ({double inset, Color? base, bool contrast});
+
+/// Switching the wallpaper must not unmount the PageView or lose scroll state.
+class _RenderScrollEdge extends RenderProxyBox {
+  _RenderScrollEdge(this._style);
+  _EdgeStyle _style;
+  bool get _mask => _style.base == null && _style.inset > 0;
+  double get _edge => size.height - _style.inset;
+
+  set style(_EdgeStyle value) {
+    if (_style == value) return;
+    final wasMasked = _mask;
+    _style = value;
+    if (_mask != wasMasked) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _mask;
+
+  // A tap in the gap between the capsules must not activate a hidden row.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      position.dy < _edge && super.hitTest(result, position: position);
+
+  @override
+  Rect describeApproximatePaintClip(RenderObject child) =>
+      Rect.fromLTWH(0, 0, size.width, _edge.clamp(0, size.height));
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_style.inset <= 0 || size.isEmpty) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final above = _style.contrast ? 24.0 : 36.0;
+    final below = _style.contrast ? 0.0 : 4.0;
+    final band = Rect.fromLTWH(0, _edge - above, size.width, above + below);
+    final ink = _style.base ?? Colors.white;
+    final ramp = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        for (final a in const [0.0, .07, .39, .80, .98, 1.0])
+          ink.withValues(alpha: _mask ? 1 - a : a),
+      ],
+      stops: const [0, .18, .38, .62, .83, 1],
+    );
+    if (_mask) {
+      final mask = (layer as ShaderMaskLayer?) ?? ShaderMaskLayer();
+      mask
+        ..shader = ramp.createShader(band)
+        ..maskRect = offset & size
+        ..blendMode = BlendMode.dstIn;
+      layer = mask;
+      context.pushLayer(mask, super.paint, offset);
+    } else {
+      layer = null;
+      super.paint(context, offset);
+      final area = Rect.fromLTRB(
+        0,
+        band.top.clamp(0, size.height),
+        size.width,
+        size.height,
+      );
+      context.canvas.drawRect(
+        area.shift(offset),
+        Paint()..shader = ramp.createShader(band.shift(offset)),
+      );
+    }
+  }
 }
 
 class _MountainLayer extends StatelessWidget {

@@ -8,12 +8,14 @@ class GlassSegments<T extends Object> extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.disabled = const <Never>{},
+    this.accent = false,
   });
 
   final Map<T, String> options;
   final T? value;
   final ValueChanged<T> onChanged;
   final Set<T> disabled;
+  final bool accent;
 
   @override
   State<GlassSegments<T>> createState() => _GlassSegmentsState<T>();
@@ -42,6 +44,52 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
           .toDouble();
     }
 
+    final scaled = MediaQuery.textScalerOf(context).scale(14);
+    if (scaled > 17 &&
+        widget.options.values.any((label) => label.length > 6) &&
+        scaled * 22 > MediaQuery.sizeOf(context).width) {
+      return box(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final option in widget.options.entries)
+              Semantics(
+                selected: option.key == widget.value,
+                inMutuallyExclusiveGroup: true,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    backgroundColor: option.key == widget.value
+                        ? const Color(0xff3d2418)
+                        : null,
+                    foregroundColor: option.key == widget.value
+                        ? orange
+                        : AppColors.text,
+                  ),
+                  onPressed: widget.disabled.contains(option.key)
+                      ? null
+                      : () => widget.onChanged(option.key),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 26,
+                        child: option.key == widget.value
+                            ? const Icon(Icons.check_rounded, size: 18)
+                            : null,
+                      ),
+                      Expanded(child: Text(option.value)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+        padding: 4,
+      );
+    }
     return GlassPanel(
       // Flutter can report drag end even for a cancelled pointer.
       child: Listener(
@@ -113,18 +161,28 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
         horizontal: 3 - 2 * lift,
         vertical: 4 - 2 * lift,
       ),
-      child: GlassPanel(
-        key: const ValueKey('segment-lens'),
-        raised: true,
-        radius: 11,
-        selection: true,
-        tint: Color.lerp(
-          const Color(0x23FFFFFF),
-          const Color(0x54FFFFFF),
-          lift,
-        ),
-        child: const SizedBox.expand(),
-      ),
+      child: widget.accent
+          ? DecoratedBox(
+              key: const ValueKey('segment-lens'),
+              decoration: BoxDecoration(
+                color: const Color(0xff3d2418),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: orange, width: .8),
+              ),
+              child: const SizedBox.expand(),
+            )
+          : GlassPanel(
+              key: const ValueKey('segment-lens'),
+              raised: true,
+              radius: 11,
+              selection: true,
+              tint: Color.lerp(
+                const Color(0x23FFFFFF),
+                const Color(0x54FFFFFF),
+                lift,
+              ),
+              child: const SizedBox.expand(),
+            ),
     ),
   );
 
@@ -144,7 +202,9 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
                   borderRadius: BorderRadius.all(Radius.circular(8)),
                 ),
                 foregroundColor: option.key == widget.value
-                    ? Colors.white
+                    ? widget.accent
+                          ? orange
+                          : Colors.white
                     : muted,
                 disabledForegroundColor: Colors.white30,
               ),
@@ -153,9 +213,18 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
                   : () => widget.onChanged(option.key),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
-                  option.value,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.accent && option.key == widget.value) ...[
+                      const Icon(Icons.check_rounded, size: 16),
+                      gap(5),
+                    ],
+                    Text(
+                      option.value,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ),
               ),
             ),

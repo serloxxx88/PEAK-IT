@@ -382,7 +382,10 @@ class _LibraryState extends State<Library> {
 
     return PeakScaffold(
       appBar: AppBar(
-        title: const Text('Упражнения'),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('Каталог упражнений'),
+        ),
         actions: [toolbarButton('Новое упражнение', Icons.add, () => edit())],
       ),
       body: SafeArea(

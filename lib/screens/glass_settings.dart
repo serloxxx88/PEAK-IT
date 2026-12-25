@@ -358,24 +358,24 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
                 ),
               );
             }
-            return Column(
+            final inset = bottom + 8 + LiquidDock.extent(context);
+            return Stack(
+              fit: StackFit.expand,
               children: [
-                Expanded(
+                ScrollEdge(
+                  inset: inset,
+                  background: widget.background == AppBackground.black
+                      ? AppColors.background
+                      : null,
                   child: AbsorbPointer(
                     absorbing: saving,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(18, 24, 18, 8),
+                      padding: EdgeInsets.fromLTRB(18, 24, 18, inset + 32),
                       children: widget.controls,
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: MountainScene.height(bounds.maxHeight, bottom),
-                  child: GlassStyle(
-                    values: widget.glass,
-                    child: const _GlassPreview(),
-                  ),
-                ),
+                GlassStyle(values: widget.glass, child: const _GlassPreview()),
               ],
             );
           },

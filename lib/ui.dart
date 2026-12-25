@@ -5,6 +5,8 @@ import 'domain/journal.dart';
 import 'store.dart';
 import 'widgets/app_surface.dart';
 import 'widgets/glass.dart';
+import 'widgets/primary_action.dart';
+export 'widgets/primary_action.dart';
 export 'widgets/glass.dart';
 export 'core/app_colors.dart';
 export 'package:flutter/material.dart' hide Threshold;
@@ -252,8 +254,14 @@ Widget groupRows(List<Widget> rows, {double indent = 16}) => box(
 Widget dockAction(Widget child) => SafeArea(
   top: false,
   child: Padding(
-    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-    child: child,
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+    child: Align(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 465),
+        child: child,
+      ),
+    ),
   ),
 );
 Widget actionRow(
@@ -313,7 +321,7 @@ Widget action(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       backgroundColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
-      foregroundColor: accent ? orange : AppColors.text,
+      foregroundColor: accent ? AppColors.ink : AppColors.text,
       disabledForegroundColor: busy
           ? AppColors.navigationIcon
           : const Color(0xffa4a4ab),
@@ -346,15 +354,12 @@ Widget action(
       ],
     ),
   );
+  if (accent && tap != null) return PrimarySurface(child: button);
   return GlassPanel(
     radius: rounding,
     raised: primary && tap != null,
     interactive: tap != null,
-    tint: tap == null
-        ? const Color(0xff1d1d21)
-        : accent
-        ? const Color(0xff291b15)
-        : const Color(0x882A2A2D),
+    tint: tap == null ? const Color(0xff1d1d21) : const Color(0x882A2A2D),
     child: DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(rounding),
@@ -478,20 +483,27 @@ Widget overflowActions(
   ),
 );
 
-Widget toolbarButton(String tooltip, IconData icon, VoidCallback onPressed) =>
-    Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        padding: EdgeInsets.zero,
-        icon: GlassPanel(
-          radius: 21,
-          raised: true,
-          child: SizedBox.square(dimension: 42, child: Icon(icon, size: 22)),
-        ),
+Widget toolbarButton(
+  String tooltip,
+  IconData icon,
+  VoidCallback onPressed, {
+  Color? color,
+}) => Padding(
+  padding: const EdgeInsets.only(right: 6),
+  child: IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    padding: EdgeInsets.zero,
+    icon: GlassPanel(
+      radius: 21,
+      raised: true,
+      child: SizedBox.square(
+        dimension: 42,
+        child: Icon(icon, size: 22, color: color),
       ),
-    );
+    ),
+  ),
+);
 
 Widget divisions(int total, int done, {double width = 130}) => SizedBox(
   width: width,
@@ -591,7 +603,12 @@ class PeakScaffold extends StatelessWidget {
     appBar: appBar,
     floatingActionButton: floatingActionButton,
     bottomNavigationBar: bottomNavigationBar,
-    body: AppSurface(rounded: true, preview: previewBackground, child: body),
+    body: AppSurface(
+      rounded: true,
+      preview: previewBackground,
+      hasBottomActions: bottomNavigationBar != null,
+      child: body,
+    ),
   );
 }
 
@@ -610,40 +627,51 @@ Widget page(
   floatingActionButton: floating,
   bottomNavigationBar: bottom == null ? null : dockAction(bottom),
   body: SafeArea(
-    child: ListView(
-      key: key,
-      padding: EdgeInsets.fromLTRB(16, 12, 16, floating == null ? 32 : 96),
-      children: children,
+    bottom: bottom == null,
+    child: Builder(
+      builder: (context) => ListView(
+        key: key,
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          floating == null ? actionClearance(context) : 96,
+        ),
+        children: children,
+      ),
     ),
   ),
 );
-Widget screenTitle(String name, {double height = 41}) => ColoredBox(
-  color: AppColors.navigationBackground,
-  child: Container(
-    key: ValueKey('sheet-$name'),
-    constraints: BoxConstraints(minHeight: height),
-    decoration: const BoxDecoration(
-      color: AppColors.background,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
-    ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(
-            name,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 20,
-              color: AppColors.text,
-            ),
+
+/// Scaffold.extendBody reports the actual footer height (including safe area,
+/// wrapped labels and inline errors) to descendants through MediaQuery.
+double actionClearance(BuildContext context) =>
+    MediaQuery.paddingOf(context).bottom + 32;
+
+Widget tabTitle(String name, double width) => Container(
+  constraints: const BoxConstraints(minHeight: 72),
+  padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+  child: Row(
+    children: [
+      Expanded(
+        child: Semantics(
+          header: true,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: metric(name, size: 30),
           ),
         ),
-        const Divider(indent: 20, endIndent: 20),
-      ],
-    ),
+      ),
+      gap(6),
+      Builder(
+        builder: (c) => logo(
+          width: MediaQuery.textScalerOf(c).scale(30) > 40 && width < 380
+              ? 76
+              : 101,
+        ),
+      ),
+    ],
   ),
 );
 Widget tab(
@@ -656,14 +684,7 @@ Widget tab(
     key: key,
     padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 18),
     children: [
-      Container(
-        color: AppColors.navigationBackground,
-        height: 26,
-        padding: const EdgeInsets.only(left: 18),
-        child: Align(alignment: Alignment.centerLeft, child: logo(width: 101)),
-      ),
-      screenTitle(name),
-      gap(11),
+      LayoutBuilder(builder: (_, bounds) => tabTitle(name, bounds.maxWidth)),
       for (final child in children)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),

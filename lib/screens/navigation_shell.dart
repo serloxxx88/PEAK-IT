@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_colors.dart';
 import '../widgets/app_surface.dart';
 import '../widgets/liquid_dock.dart';
 import 'home_screen.dart';
@@ -139,7 +140,8 @@ class _NavigationShellState extends State<NavigationShell> {
                             ),
                           ),
                           child: AppSurface(
-                            dockInset: bottom + (_compact ? 50 : height) + 4,
+                            base: AppColors.home,
+                            dockInset: bottom + (_compact ? 50 : height),
                             child: PageView(
                               key: const ValueKey('navigation-pages'),
                               controller: _pagesController,
@@ -176,32 +178,6 @@ class _NavigationShellState extends State<NavigationShell> {
                                 onClose: () => _search(false),
                               )
                             : null,
-                      ),
-                    ),
-                    // Scroll-edge shading is independent of the clipped live glass.
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: IgnorePointer(
-                        child: AnimatedContainer(
-                          duration: Duration(milliseconds: reduced ? 0 : 280),
-                          height:
-                              bottom +
-                              (_compact || _searching ? 72 : height + 5),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Color(0x000F1014),
-                                Color(0x160F1014),
-                                Color(0x530F1014),
-                                Color(0xFF0F1014),
-                                Color(0xFF0F1014),
-                              ],
-                              stops: [0, .5, .78, .96, 1],
-                            ),
-                          ),
-                        ),
                       ),
                     ),
                     Positioned(

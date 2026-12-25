@@ -100,15 +100,16 @@ class Trend extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
-                Expanded(
-                  child: metric(
-                    measurement && latest != null
-                        ? show(latest.value)
-                        : parts.first,
-                    size: measurement ? 29 : 17,
-                  ),
+                metric(
+                  measurement && latest != null
+                      ? show(latest.value)
+                      : parts.first,
+                  size: measurement ? 29 : 17,
                 ),
                 if (latest != null)
                   TextButton.icon(
@@ -448,56 +449,60 @@ class _StatisticsState extends State<StatisticsScreen> {
     ];
     final selected = sources.where((p) => p.id == program).firstOrNull;
     const divider = Divider(height: 1, indent: 14, endIndent: 14, color: line);
+    final stackFilters =
+        MediaQuery.textScalerOf(context).scale(16) * 21 >
+            MediaQuery.sizeOf(context).width ||
+        period == -1 ||
+        (selected?.name.length ?? 0) > 18;
+    final periodFilter = _filter(
+      'Период',
+      period == -1 ? '${stamp(begin)} — ${stamp(end)}' : periods[period]!,
+      periodPicker,
+    );
+    final programFilter = _filter(
+      'Программа',
+      selected?.name ?? 'Все программы',
+      () => sheet<void>(
+        context,
+        'Программа',
+        (c, _) => [
+          item('Все программы', () {
+            setState(() => program = null);
+            close(c);
+          }),
+          for (final p in sources)
+            item(
+              diary.deletedPlans.contains(p.id)
+                  ? '${p.name} · удалена'
+                  : diary.plans.contains(p)
+                  ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
+                  : p.name,
+              () {
+                setState(() => program = p.id);
+                close(c);
+              },
+            ),
+        ],
+      ),
+    );
     final content = <Widget>[
       box(
         Column(
           children: [
-            IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 44,
-                    child: _filter(
-                      'Период',
-                      period == -1
-                          ? '${stamp(begin)} — ${stamp(end)}'
-                          : periods[period]!,
-                      periodPicker,
-                    ),
-                  ),
-                  const VerticalDivider(indent: 12, endIndent: 12),
-                  Expanded(
-                    flex: 56,
-                    child: _filter(
-                      'Программа',
-                      selected?.name ?? 'Все программы',
-                      () => sheet<void>(
-                        context,
-                        'Программа',
-                        (c, _) => [
-                          item('Все программы', () {
-                            setState(() => program = null);
-                            close(c);
-                          }),
-                          for (final p in sources)
-                            item(
-                              diary.deletedPlans.contains(p.id)
-                                  ? '${p.name} · удалена'
-                                  : diary.plans.contains(p)
-                                  ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
-                                  : p.name,
-                              () {
-                                setState(() => program = p.id);
-                                close(c);
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+            if (stackFilters) ...[
+              periodFilter,
+              divider,
+              programFilter,
+            ] else
+              IntrinsicHeight(
+                child: Row(
+                  children: [
+                    Expanded(flex: 44, child: periodFilter),
+                    const VerticalDivider(indent: 12, endIndent: 12),
+                    Expanded(flex: 56, child: programFilter),
+                  ],
+                ),
               ),
-            ),
             divider,
             _filter(
               'Упражнение',

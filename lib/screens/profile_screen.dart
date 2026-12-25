@@ -293,7 +293,7 @@ class ProfileScreen extends StatelessWidget {
             'Тренировки',
             [
               ('Программы', Icons.layers_outlined, Programs()),
-              ('Упражнения', Icons.fitness_center_rounded, Library()),
+              ('Каталог упражнений', Icons.fitness_center_rounded, Library()),
               ('История', Icons.history, History()),
             ],
           ),
@@ -322,43 +322,13 @@ class ProfileScreen extends StatelessWidget {
           ], indent: 55),
         ],
         gap(18),
-        box(
-          Row(
-            children: [
-              for (final (name, icon, screen) in const [
-                ('Справочник', Icons.menu_book_outlined, Guide()),
-                ('Калькуляторы', Icons.calculate_outlined, Calculators()),
-                ('Настройки', Icons.tune, Settings()),
-              ])
-                Expanded(
-                  child: InkWell(
-                    onTap: () => push(context, screen),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      child: Column(
-                        children: [
-                          Icon(icon, color: muted, size: 22),
-                          gap(5),
-                          label(
-                            name,
-                            size: 14,
-                            color: AppColors.text,
-                            align: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          padding: 0,
-        ),
+        const _ProfileTools(),
         gap(20),
         if (store.profile case final profile?) ...[
           gap(8),
-          GlassPanel(
-            child: item(
+          box(
+            padding: 0,
+            item(
               profile.login == null
                   ? 'Войти или создать аккаунт'
                   : 'Выйти из аккаунта',
@@ -379,6 +349,68 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
   });
+}
+
+class _ProfileTools extends StatelessWidget {
+  const _ProfileTools();
+
+  static const links = [
+    ('Справочник', Icons.menu_book_outlined, Guide()),
+    ('Калькуляторы', Icons.calculate_outlined, Calculators()),
+    ('Настройки', Icons.tune, Settings()),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14);
+    if (scale > 16 && scale * 24 > MediaQuery.sizeOf(context).width) {
+      return groupRows([
+        for (final (name, icon, screen) in links)
+          actionRow(
+            name,
+            () => push(context, screen),
+            leading: Icon(icon, size: 22, color: muted),
+          ),
+      ], indent: 55);
+    }
+    return box(
+      Row(
+        children: [
+          for (final (i, (name, icon, screen)) in links.indexed) ...[
+            if (i > 0)
+              const SizedBox(height: 40, child: VerticalDivider(width: 1)),
+            Expanded(
+              child: InkWell(
+                onTap: () => push(context, screen),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 9,
+                    horizontal: 3,
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(icon, color: muted, size: 22),
+                      gap(5),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: label(
+                          name,
+                          size: 14,
+                          color: AppColors.text,
+                          align: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      padding: 0,
+    );
+  }
 }
 
 class Settings extends StatelessWidget {

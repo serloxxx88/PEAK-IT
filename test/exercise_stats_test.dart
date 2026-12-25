@@ -74,8 +74,10 @@ void main() {
     final finish = find.text('Завершить упражнение');
     expect(t.getSize(add).width, greaterThanOrEqualTo(320));
     expect(t.getCenter(add).dx, closeTo(180, 1));
-    expect(t.getBottomRight(add).dy, lessThan(t.getTopLeft(finish).dy));
-    expect(t.getBottomRight(timer).dy, lessThan(t.getTopLeft(add).dy));
+    expect(t.getBottomRight(timer).dy, lessThan(t.getTopLeft(finish).dy));
+    expect(t.getBottomRight(finish).dy, lessThan(t.getTopLeft(add).dy));
+    expect(add.hitTestable(), findsOneWidget);
+    expect(finish.hitTestable(), findsOneWidget);
     await t.tap(find.text('Фильтр подходов'));
     await t.pumpAndSettle();
     expect(find.text('Текущие'), findsNothing);

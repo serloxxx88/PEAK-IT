@@ -36,7 +36,7 @@ final _sections = [
     keywords: 'программа план расписание шаблоны',
   ),
   _Result(
-    'Упражнения',
+    'Каталог упражнений',
     const Library(),
     keywords: 'каталог избранное оборудование',
   ),
@@ -146,24 +146,23 @@ class QuickSearch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Container(
-        color: AppColors.navigationBackground,
-        constraints: const BoxConstraints(minHeight: 58),
-        child: Row(
-          children: [
-            const Spacer(),
-            Expanded(
-              flex: 2,
-              child: metric('Поиск', size: 20, align: TextAlign.center),
-            ),
-            TextButton(onPressed: onClose, child: const Text('Закрыть')),
-          ],
+      SizedBox(
+        height: 58,
+        child: NavigationToolbar(
+          middle: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: metric('Быстрый поиск', size: 20),
+          ),
+          trailing: TextButton(
+            onPressed: onClose,
+            child: const Text('Закрыть'),
+          ),
         ),
       ),
       Expanded(
         child: AppSurface(
           rounded: true,
-          dockInset: MediaQuery.paddingOf(context).bottom + 69,
+          dockInset: MediaQuery.paddingOf(context).bottom + 68,
           child: live(() {
             // Build the local index only on the first query and reuse it while typing.
             late final index = [..._sections, ..._journalResults()];
@@ -194,7 +193,12 @@ class QuickSearch extends StatelessWidget {
                   primary: false,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(16, 5, 16, 110),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    5,
+                    16,
+                    MediaQuery.paddingOf(context).bottom + 100,
+                  ),
                   itemCount: results.length,
                   itemBuilder: (context, i) {
                     final result = results[i];

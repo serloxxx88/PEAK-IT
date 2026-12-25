@@ -188,61 +188,69 @@ class _ActivationState extends State<_Activation> {
     canPop: !saving,
     child: AbsorbPointer(
       absorbing: saving,
-      child: page('Расписание', [
-        title(widget.plan.name),
-        gap(),
-        GlassSegments<_Timing>(
-          options: const {
-            _Timing.weekly: 'Дни недели',
-            _Timing.cycle: 'Цикл',
-            _Timing.interval: 'Интервал',
-          },
-          value: timing,
-          onChanged: (v) => setState(() => timing = v),
-        ),
-        item(
-          'Начало программы',
-          chooseStart,
-          icon: Icons.calendar_today_outlined,
-          sub: _calendarDate(start),
-        ),
-        gap(6),
-        if (cycle case final pattern?)
-          ...cycleControls(pattern)
-        else ...[
-          label(
-            days.length == 1
-                ? 'Выберите день недели для тренировки.'
-                : 'Выберите день недели для каждой тренировки.',
+      child: page(
+        'Расписание',
+        [
+          title(widget.plan.name),
+          gap(),
+          GlassSegments<_Timing>(
+            options: const {
+              _Timing.weekly: 'Дни недели',
+              _Timing.cycle: 'Цикл',
+              _Timing.interval: 'Интервал',
+            },
+            value: timing,
+            onChanged: (v) => setState(() => timing = v),
           ),
-          for (final day in days) ...[
-            section(widget.plan.dayName(day)),
-            Text(
-              widget.plan.days[day]!.map((m) => m.ex.name).join(' · '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: muted, fontSize: 13),
-            ),
-            gap(8),
-            GlassSegments<int>(
-              key: ValueKey('schedule-day-$day'),
-              options: {for (final (i, name) in week.indexed) i + 1: name},
-              value: weekdays[day],
-              disabled: weekdays.containsKey(day)
-                  ? const {}
-                  : weekdays.values.toSet(),
-              onChanged: (value) => select(day, value),
-            ),
-          ],
-          if (weekdays.length > 1) ...[
-            gap(),
+          item(
+            'Начало программы',
+            chooseStart,
+            icon: Icons.calendar_today_outlined,
+            sub: _calendarDate(start),
+          ),
+          gap(6),
+          if (cycle case final pattern?)
+            ...cycleControls(pattern)
+          else ...[
             label(
-              'Выберите занятый день, чтобы поменять тренировки местами.',
-              size: 13,
+              days.length == 1
+                  ? 'Выберите день недели для тренировки.'
+                  : 'Выберите день недели для каждой тренировки.',
             ),
+            for (final day in days) ...[
+              section(widget.plan.dayName(day)),
+              Text(
+                widget.plan.days[day]!.map((m) => m.ex.name).join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: muted, fontSize: 13),
+              ),
+              gap(8),
+              GlassSegments<int>(
+                key: ValueKey('schedule-day-$day'),
+                options: {for (final (i, name) in week.indexed) i + 1: name},
+                value: weekdays[day],
+                disabled: weekdays.containsKey(day)
+                    ? const {}
+                    : weekdays.values.toSet(),
+                onChanged: (value) => select(day, value),
+              ),
+            ],
+            if (weekdays.length > 1) ...[
+              gap(),
+              label(
+                'Выберите занятый день, чтобы поменять тренировки местами.',
+                size: 13,
+              ),
+            ],
           ],
         ],
-      ], bottom: action('Подтвердить', ready ? confirmSchedule : null)),
+        bottom: action(
+          'Подтвердить',
+          ready ? confirmSchedule : null,
+          accent: true,
+        ),
+      ),
     ),
   );
 

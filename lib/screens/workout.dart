@@ -134,8 +134,7 @@ class History extends StatelessWidget {
           if (context.mounted) start(context, d, planned: plan, logged: true);
         },
         icon: Icons.calendar_month_outlined,
-        primary: false,
-        radius: 28,
+        accent: true,
       ),
     );
   });
@@ -602,106 +601,108 @@ class _WorkoutState extends State<Workout> {
           }, destructive: 'Отменить тренировку'),
         ],
       ),
+      bottomNavigationBar: dockAction(
+        action(finishLabel, finish, icon: Icons.flag_outlined, accent: true),
+      ),
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             if (liveSession) _WorkoutClock(widget.now),
             Expanded(
-              child: ReorderableListView.builder(
-                buildDefaultDragHandles: false,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                header: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        if (setup != null && setup.marker != Marker.none) ...[
-                          Icon(
-                            Icons.circle,
-                            size: 12,
-                            color: markerColor(setup.marker),
-                          ),
-                          gap(9),
+              child: Builder(
+                builder: (context) => ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    12,
+                    16,
+                    actionClearance(context),
+                  ),
+                  header: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          if (setup != null && setup.marker != Marker.none) ...[
+                            Icon(
+                              Icons.circle,
+                              size: 12,
+                              color: markerColor(setup.marker),
+                            ),
+                            gap(9),
+                          ],
+                          Expanded(child: metric(workoutName(w), size: 25)),
                         ],
-                        Expanded(child: metric(workoutName(w), size: 25)),
+                      ),
+                      gap(5),
+                      label(
+                        '${stamp(w.day)}  ·  ${two(when.hour)}:${two(when.minute)}${(setup?.goal.isNotEmpty ?? false) ? '  ·  ${setup!.goal}' : ''}',
+                      ),
+                      if (w.plan != null)
+                        label(
+                          'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
+                          color: orange,
+                        ),
+                      gap(12),
+                      heading(
+                        'Упражнения',
+                        '${stats.sets} ${plural(stats.sets, 'подход', 'подхода', 'подходов')}',
+                      ),
+                      gap(6),
+                      if (w.moves.isEmpty) ...[
+                        label(
+                          'Добавьте упражнение, чтобы записать первый подход.',
+                        ),
+                        gap(),
                       ],
-                    ),
-                    gap(5),
-                    label(
-                      '${stamp(w.day)}  ·  ${two(when.hour)}:${two(when.minute)}${(setup?.goal.isNotEmpty ?? false) ? '  ·  ${setup!.goal}' : ''}',
-                    ),
-                    if (w.plan != null)
-                      label(
-                        'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
-                        color: orange,
-                      ),
-                    gap(12),
-                    heading(
-                      'Упражнения',
-                      '${stats.sets} ${plural(stats.sets, 'подход', 'подхода', 'подходов')}',
-                    ),
-                    gap(6),
-                    if (w.moves.isEmpty) ...[
-                      label(
-                        'Добавьте упражнение, чтобы записать первый подход.',
-                      ),
-                      gap(),
                     ],
-                  ],
+                  ),
+                  itemCount: w.moves.length,
+                  itemBuilder: (_, index) => exercise(
+                    w.moves.indexOf(order[index]),
+                    order[index],
+                    index,
+                  ),
+                  onReorderItem: (from, to) {
+                    if (from >= active || active == 0) return;
+                    final next = to.clamp(0, active - 1);
+                    if (next != from) {
+                      modify(() {
+                        order.insert(next, order.removeAt(from));
+                        w.moves
+                          ..clear()
+                          ..addAll(order);
+                      });
+                    }
+                  },
+                  footer: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      action(
+                        'Добавить упражнение',
+                        add,
+                        icon: Icons.add,
+                        primary: false,
+                      ),
+                      gap(22),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        runSpacing: 10,
+                        spacing: 10,
+                        children: [
+                          if (stats.weighted > 0)
+                            metricCell('Тоннаж', diary.weight(stats.volume)),
+                          metricCell('Повторения', '${stats.reps}'),
+                          if (_averageEffort(w.work) case final effort?)
+                            metricCell('Усилие', effort),
+                        ],
+                      ),
+                      gap(20),
+                      if (w.note.isNotEmpty) label(w.note),
+                    ],
+                  ),
                 ),
-                itemCount: w.moves.length,
-                itemBuilder: (_, index) => exercise(
-                  w.moves.indexOf(order[index]),
-                  order[index],
-                  index,
-                ),
-                onReorderItem: (from, to) {
-                  if (from >= active || active == 0) return;
-                  final next = to.clamp(0, active - 1);
-                  if (next != from) {
-                    modify(() {
-                      order.insert(next, order.removeAt(from));
-                      w.moves
-                        ..clear()
-                        ..addAll(order);
-                    });
-                  }
-                },
-                footer: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    action(
-                      'Добавить упражнение',
-                      add,
-                      icon: Icons.add,
-                      primary: false,
-                    ),
-                    gap(22),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      runSpacing: 10,
-                      spacing: 10,
-                      children: [
-                        if (stats.weighted > 0)
-                          metricCell('Тоннаж', diary.weight(stats.volume)),
-                        metricCell('Повторения', '${stats.reps}'),
-                        if (_averageEffort(w.work) case final effort?)
-                          metricCell('Усилие', effort),
-                      ],
-                    ),
-                    gap(20),
-                    if (w.note.isNotEmpty) label(w.note),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-              child: action(
-                finishLabel,
-                finish,
-                icon: Icons.flag_outlined,
-                accent: true,
               ),
             ),
           ],

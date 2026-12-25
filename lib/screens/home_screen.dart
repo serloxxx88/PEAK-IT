@@ -7,7 +7,6 @@ import 'workout.dart';
 import 'plans.dart';
 import 'athlete.dart';
 import '../widgets/home_rating.dart';
-import '../widgets/calendar_lens.dart';
 import 'statistics_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -187,27 +186,7 @@ class _HomeState extends State<HomeScreen> {
                 width: width,
                 child: Column(
                   children: [
-                    Container(
-                      constraints: const BoxConstraints(minHeight: 72),
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: metric('Главная', size: 30),
-                            ),
-                          ),
-                          gap(6),
-                          logo(
-                            width: scale.scale(30) > 40 && width < 380
-                                ? 76
-                                : 101,
-                          ),
-                        ],
-                      ),
-                    ),
+                    tabTitle('Главная', width),
                     RepaintBoundary(
                       child: HomeRating(
                         key: widget.ratingKey,
@@ -240,10 +219,9 @@ class _HomeState extends State<HomeScreen> {
                             ),
                           ],
                           if (!widget.hasDock && diary.draft != null)
-                            action(
-                              'Продолжить тренировку',
-                              () => start(context, today()),
-                              icon: Icons.play_arrow_rounded,
+                            WorkoutButton(
+                              label: 'Продолжить тренировку',
+                              onPressed: () => start(context, today()),
                             ),
                           ...diaryActions(),
                         ],
@@ -270,15 +248,14 @@ class _HomeState extends State<HomeScreen> {
     );
     return [
       if (!widget.hasDock && draft == null)
-        action(
-          planned ? 'Начать по плану' : 'Начать тренировку',
-          () => start(
+        WorkoutButton(
+          label: planned ? 'Начать по плану' : 'Начать тренировку',
+          onPressed: () => start(
             context,
             day,
             planned: planned,
             initial: diary.bookings[day],
           ),
-          icon: Icons.add_rounded,
         ),
       if (!widget.hasDock) gap(14),
       InkWell(
@@ -581,12 +558,12 @@ class _CalendarState extends State<_Calendar>
     }
 
     return Table(
-      border: TableBorder(
+      border: _WeekDividers(
         horizontalInside: BorderSide(
-          width: .65,
+          width: 1,
           color: MediaQuery.highContrastOf(context)
               ? Colors.white70
-              : const Color(0xff39393e),
+              : const Color(0xff303136),
         ),
       ),
       children: [
@@ -684,12 +661,10 @@ class _CalendarState extends State<_Calendar>
                   child: SizedBox(
                     key: const ValueKey('calendar-grid'),
                     height: widget.rowHeight * 6,
-                    child: CalendarLens(
-                      child: PageView.builder(
-                        controller: _months,
-                        onPageChanged: (page) => _visiblePage.value = page,
-                        itemBuilder: _buildMonth,
-                      ),
+                    child: PageView.builder(
+                      controller: _months,
+                      onPageChanged: (page) => _visiblePage.value = page,
+                      itemBuilder: _buildMonth,
                     ),
                   ),
                 ),
@@ -720,6 +695,27 @@ class _CalendarState extends State<_Calendar>
       padding: 0,
       radius: _Calendar.radius,
       colors: const [Color(0xff1e1f24), Color(0xff17181b)],
+    );
+  }
+}
+
+/// The Pixso card has a 12 dp inset for the five separators, while the
+/// seven hit regions start 3 dp from the edge. Paint per moving month.
+class _WeekDividers extends TableBorder {
+  const _WeekDividers({required super.horizontalInside});
+
+  @override
+  void paint(
+    Canvas canvas,
+    Rect rect, {
+    required Iterable<double> rows,
+    required Iterable<double> columns,
+  }) {
+    super.paint(
+      canvas,
+      Rect.fromLTRB(rect.left + 9, rect.top, rect.right - 9, rect.bottom),
+      rows: rows,
+      columns: columns,
     );
   }
 }

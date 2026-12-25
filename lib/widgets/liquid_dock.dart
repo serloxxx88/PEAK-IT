@@ -18,8 +18,7 @@ class LiquidDock extends StatefulWidget {
     this.preview = false,
   });
   static const height = 130.0;
-  static double extent(BuildContext c) =>
-      height + (MediaQuery.textScalerOf(c).scale(17) - 17).clamp(0, 40) * 2.5;
+  static double extent(BuildContext c) => WorkoutButton.height(c) + 74;
   final bool preview;
   final int currentIndex;
   final PageController controller;
@@ -40,7 +39,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 350),
   );
-  late final motion = Listenable.merge([fold, search, widget.controller]);
+  late final motion = Listenable.merge([fold, search]);
   ui.FragmentProgram? _program;
   ui.FragmentShader? _shader;
   ui.ImageFilter? _filter;
@@ -195,20 +194,11 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
             ).transform(fold.value);
             final move = const Cubic(.32, .08, .28, 1).transform(fold.value);
             final q = Curves.easeInOutCubic.transform(search.value);
-            final controller = widget.controller;
-            final page =
-                controller.hasClients &&
-                    controller.position.hasContentDimensions
-                ? controller.page ?? widget.currentIndex.toDouble()
-                : widget.currentIndex.toDouble();
-            final home = widget.preview
-                ? 0.0
-                : (1 - (page - 1).abs()).clamp(0.0, 1.0);
             final diameter = ui.lerpDouble(64, 50, t)!;
             final tabWidth = ui.lerpDouble(w - diameter - gap, diameter, t)!;
             final tabs = Rect.fromLTWH(0, h - diameter, tabWidth, diameter);
             final workout = Rect.lerp(
-              Rect.fromLTWH(0, 4 * (1 - home), w, h - 74 - 4 * (1 - home)),
+              Rect.fromLTWH(0, 0, w, h - 74),
               Rect.fromLTWH(50 + gap, h - 50, w - 100 - gap * 2, 50),
               move,
             )!;
@@ -261,7 +251,6 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                               opacity: 1 - q,
                               child: _WorkoutStrip(
                                 compact: workout.width < 235,
-                                home: home,
                                 preview: widget.preview,
                               ),
                             ),
@@ -408,12 +397,7 @@ class _SearchField extends StatelessWidget {
 }
 
 class _WorkoutStrip extends StatelessWidget {
-  const _WorkoutStrip({
-    required this.compact,
-    required this.home,
-    required this.preview,
-  });
-  final double home;
+  const _WorkoutStrip({required this.compact, required this.preview});
   final bool preview;
   final bool compact;
   @override
@@ -426,112 +410,22 @@ class _WorkoutStrip extends StatelessWidget {
         diary.linked(day) == null &&
         !diary.stopped(day);
     final booking = diary.bookings[day];
-    final name = preview
-        ? "Начать тренировку"
-        : draft != null
+    final name = draft != null
         ? draft.logged
               ? 'Продолжить запись'
               : 'Продолжить тренировку'
-        : booking != null
-        ? 'Начать тренировку'
-        : planned
+        : !preview && booking == null && planned
         ? 'Начать по плану'
         : 'Начать тренировку';
     final paused = draft?.paused != null;
-    final ink = Color.lerp(Colors.white, AppColors.ink, home)!;
-    final active = draft != null && !draft.logged;
-    final large = MediaQuery.textScalerOf(context).scale(17) > 22 && !compact;
-    final roomy =
-        !large && MediaQuery.sizeOf(context).width >= 375 && draft == null;
-    final text = Text(
-      compact && draft != null ? 'Продолжить' : name,
-      textAlign: large ? TextAlign.center : TextAlign.start,
-      style: TextStyle(
-        fontSize: compact ? 15 : 16 + home,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-    return GlassPanel(
-      key: const ValueKey('workout-accessory'),
-      radius: 48,
-      raised: true,
-      interactive: true,
-      tint: const Color(0x4053575D),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              for (final color in AppColors.amber)
-                color.withValues(alpha: home),
-            ],
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: FilledButton(
-                onPressed: () =>
-                    start(context, day, planned: planned, initial: booking),
-                style: FilledButton.styleFrom(
-                  shape: const StadiumBorder(),
-                  minimumSize: const Size(0, 48),
-                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
-                  backgroundColor: Colors.transparent,
-                  foregroundColor: ink,
-                  splashFactory: NoSplash.splashFactory,
-                ),
-                child: Row(
-                  children: [
-                    if (!compact) ...[
-                      if (roomy) SizedBox(width: 54 * home),
-                      Icon(
-                        Icons.fitness_center_rounded,
-                        color: Color.lerp(orange, AppColors.ink, home),
-                        size: 21,
-                      ),
-                      gap(10),
-                    ],
-                    Expanded(
-                      child: Semantics(
-                        label: name,
-                        excludeSemantics: true,
-                        child: LayoutBuilder(
-                          builder: (_, constraints) => FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: roomy
-                                ? Alignment.centerLeft
-                                : Alignment.center,
-                            child: large
-                                ? SizedBox(
-                                    width: constraints.maxWidth,
-                                    child: text,
-                                  )
-                                : text,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (!active) const Icon(Icons.play_arrow_rounded, size: 25),
-                  ],
-                ),
-              ),
-            ),
-            if (active)
-              IconButton(
-                tooltip: paused ? 'Возобновить занятие' : 'Пауза занятия',
-                icon: Icon(
-                  paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                  color: ink,
-                ),
-                onPressed: () => store.change(
-                  (journal) => journal.draft?.togglePause(nowMs()),
-                ),
-              ),
-          ],
-        ),
-      ),
+    return WorkoutButton(
+      label: name,
+      onPressed: () => start(context, day, planned: planned, initial: booking),
+      compact: compact,
+      paused: paused,
+      onPause: draft != null && !draft.logged
+          ? () => store.change((journal) => journal.draft?.togglePause(nowMs()))
+          : null,
     );
   });
 }

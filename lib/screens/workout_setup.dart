@@ -239,6 +239,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
             ),
             gap(12),
             GlassSegments<WorkoutMode>(
+              accent: true,
               options: const {
                 WorkoutMode.logged: 'Внести',
                 WorkoutMode.live: 'Начать',
@@ -422,14 +423,15 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                 Semantics(liveRegion: true, child: label(error!, color: red)),
                 gap(6),
               ],
-              action(
-                start,
-                busy ? null : submit,
-                accent: true,
-                icon: mode == WorkoutMode.live
-                    ? Icons.play_arrow_rounded
-                    : Icons.check,
-              ),
+              if (mode == WorkoutMode.live)
+                WorkoutButton(onPressed: busy ? null : submit)
+              else
+                action(
+                  start,
+                  busy ? null : submit,
+                  accent: true,
+                  icon: Icons.check,
+                ),
             ],
           ),
         ),

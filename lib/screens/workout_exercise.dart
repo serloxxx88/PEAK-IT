@@ -496,155 +496,150 @@ class _ExerciseViewState extends State<_ExerciseView> {
           }),
         ],
       ),
-      body: SafeArea(
-        child: Column(
+      bottomNavigationBar: dockAction(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                children: [
-                  GlassPanel(
-                    raised: true,
-                    onTap: options,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    child: Row(
-                      children: [
-                        ExercisePhoto(m.ex, size: 64),
-                        gap(10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              title(m.ex.name),
-                              gap(5),
-                              Wrap(
-                                spacing: 12,
-                                children: [
-                                  if (m.target > 0)
-                                    label(
-                                      'Цель ${m.prescription}',
-                                      color: orange,
-                                    ),
-                                  label(_restHint(m), size: 13),
-                                ],
-                              ),
-                              if (m.finished)
-                                label(
-                                  m.sets.isEmpty ? 'Пропущено' : 'Завершено',
-                                  color: green,
-                                ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded, color: muted),
-                      ],
-                    ),
-                  ),
-
-                  sets(prior),
-                  section('Статистика'),
-                  GlassPanel(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _exerciseTotals(m),
-                        if (prior != null) ...[
-                          gap(6),
-                          _exerciseTotals(
-                            prior.move,
-                            previousDay: prior.session.day,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  gap(10),
-                  InkWell(
-                    onTap: () => setState(() => filtersOpen = !filtersOpen),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Row(
-                        children: [
-                          Expanded(child: title('Фильтр подходов')),
-                          Icon(
-                            filtersOpen ? Icons.expand_less : Icons.expand_more,
-                            color: muted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (filtersOpen) ...[
-                    GlassSegments<bool>(
-                      options: const {false: 'Текущие', true: '+ Предыдущие'},
-                      value: compare,
-                      onChanged: (v) => setState(() => compare = v),
-                    ),
-                    if (compare && session.source != null)
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Учитывать день программы'),
-                        value: sameDay,
-                        onChanged: (v) => setState(() {
-                          sameDay = v!;
-                          selected = null;
-                        }),
-                      ),
-                  ],
-                  if (compare)
-                    item(
-                      'Предыдущие результаты',
-                      choosePrevious,
-                      sub: prior == null
-                          ? 'Нет более ранних записей'
-                          : '${stamp(prior.session.day)} · ${workoutName(prior.session)}',
-                      icon: Icons.history,
-                    ),
-                  item(
-                    'Комментарий',
-                    () => _editNote(
-                      context,
-                      m.note,
-                      'Об упражнении',
-                      (text) => change(() => move.note = text),
-                    ),
-                    sub: m.note.nullIfEmpty,
-                    icon: Icons.edit_note_rounded,
-                  ),
-                ],
-              ),
+            if (widget.liveSession) ...[
+              _WorkoutClock(widget.now, slim: true),
+              gap(10),
+            ],
+            TextButton(
+              onPressed: done,
+              style: TextButton.styleFrom(foregroundColor: AppColors.text),
+              child: Text(finishLabel),
             ),
-            if (widget.liveSession)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: _WorkoutClock(widget.now, slim: true),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 5, 16, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  action(
-                    'Добавить подход',
-                    () => input(
-                      suggestion: extra?.entry,
-                      suggestionId: extra?.id,
-                    ),
-                    icon: Icons.add,
-                    accent: true,
-                  ),
-                  TextButton(onPressed: done, child: Text(finishLabel)),
-                ],
-              ),
+            gap(8),
+            action(
+              'Добавить подход',
+              () => input(suggestion: extra?.entry, suggestionId: extra?.id),
+              icon: Icons.add,
+              accent: true,
             ),
           ],
+        ),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: Builder(
+          builder: (context) => ListView(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, actionClearance(context)),
+            children: [
+              GlassPanel(
+                raised: true,
+                onTap: options,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    ExercisePhoto(m.ex, size: 64),
+                    gap(10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          title(m.ex.name),
+                          gap(5),
+                          Wrap(
+                            spacing: 12,
+                            children: [
+                              if (m.target > 0)
+                                label('Цель ${m.prescription}', color: orange),
+                              label(_restHint(m), size: 13),
+                            ],
+                          ),
+                          if (m.finished)
+                            label(
+                              m.sets.isEmpty ? 'Пропущено' : 'Завершено',
+                              color: green,
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: muted),
+                  ],
+                ),
+              ),
+
+              sets(prior),
+              section('Статистика'),
+              GlassPanel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _exerciseTotals(m),
+                    if (prior != null) ...[
+                      gap(6),
+                      _exerciseTotals(
+                        prior.move,
+                        previousDay: prior.session.day,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              gap(10),
+              InkWell(
+                onTap: () => setState(() => filtersOpen = !filtersOpen),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(
+                    children: [
+                      Expanded(child: title('Фильтр подходов')),
+                      Icon(
+                        filtersOpen ? Icons.expand_less : Icons.expand_more,
+                        color: muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (filtersOpen) ...[
+                GlassSegments<bool>(
+                  options: const {false: 'Текущие', true: '+ Предыдущие'},
+                  value: compare,
+                  onChanged: (v) => setState(() => compare = v),
+                ),
+                if (compare && session.source != null)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Учитывать день программы'),
+                    value: sameDay,
+                    onChanged: (v) => setState(() {
+                      sameDay = v!;
+                      selected = null;
+                    }),
+                  ),
+              ],
+              if (compare)
+                item(
+                  'Предыдущие результаты',
+                  choosePrevious,
+                  sub: prior == null
+                      ? 'Нет более ранних записей'
+                      : '${stamp(prior.session.day)} · ${workoutName(prior.session)}',
+                  icon: Icons.history,
+                ),
+              item(
+                'Комментарий',
+                () => _editNote(
+                  context,
+                  m.note,
+                  'Об упражнении',
+                  (text) => change(() => move.note = text),
+                ),
+                sub: m.note.nullIfEmpty,
+                icon: Icons.edit_note_rounded,
+              ),
+            ],
+          ),
         ),
       ),
     );

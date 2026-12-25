@@ -21,65 +21,112 @@ void main() {
   final search = find.byKey(const ValueKey('dock-search'));
   final input = find.byKey(const ValueKey('quick-search-input'));
 
-  testWidgets('The dark strip, tabs and search transmit the live backdrop', (
+  testWidgets('The workout button stays put across tabs and in setup', (
     t,
   ) async {
     store.data = Journal();
-    final page = PageController();
-    final query = TextEditingController();
-    addTearDown(page.dispose);
-    addTearDown(query.dispose);
-    final scene = GlobalKey();
+    await launch(t, width: 402);
+    final rect = t.getRect(strip);
+    final icon = find.byIcon(Icons.fitness_center_rounded);
+    final title = find.text('Начать тренировку');
+    final label = t.getRect(title);
+    final iconX = t.getCenter(find.descendant(of: strip, matching: icon)).dx;
+    void check(Finder button, {bool setup = false}) {
+      final frame = t.getRect(button);
+      if (!setup) expect(frame, rect);
+      expect(frame.size, rect.size);
+      expect(frame.left, rect.left);
+      expect(t.getRect(title).center.dx, closeTo(label.center.dx, .01));
+      expect(
+        t.getCenter(find.descendant(of: button, matching: icon)).dx,
+        closeTo(iconX, .01),
+      );
+      final ink = t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Начать тренировку'),
+          )
+          .style!
+          .foregroundColor!
+          .resolve({});
+      expect(ink, AppColors.ink);
+    }
 
-    Future<List<int>?> sample(Color background) async {
-      await t.pumpWidget(
-        MaterialApp(
-          home: Center(
-            child: RepaintBoundary(
-              key: scene,
-              child: SizedBox(
-                width: 390,
-                height: LiquidDock.height,
-                child: ColoredBox(
-                  color: background,
-                  child: LiquidDock(
-                    currentIndex: 0,
-                    controller: page,
-                    onSelected: (_) {},
-                    compact: false,
-                    onSearch: () {},
-                    searching: false,
-                    query: query,
+    for (final tab in ['statistics', 'profile', 'home']) {
+      await t.tap(find.byKey(ValueKey('$tab-navigation-button')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 95));
+      check(strip);
+      await t.pumpAndSettle();
+      check(strip);
+    }
+    await t.tap(title);
+    await t.pumpAndSettle();
+    expect(find.text('Подготовка'), findsOneWidget);
+    check(strip, setup: true);
+  });
+
+  testWidgets(
+    'Amber stays opaque while tabs and search transmit the live backdrop',
+    (t) async {
+      store.data = Journal();
+      final page = PageController();
+      final query = TextEditingController();
+      addTearDown(page.dispose);
+      addTearDown(query.dispose);
+      final scene = GlobalKey();
+
+      Future<List<int>?> sample(Color background) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: RepaintBoundary(
+                key: scene,
+                child: SizedBox(
+                  width: 390,
+                  height: LiquidDock.height,
+                  child: ColoredBox(
+                    color: background,
+                    child: LiquidDock(
+                      currentIndex: 0,
+                      controller: page,
+                      onSelected: (_) {},
+                      compact: false,
+                      onSearch: () {},
+                      searching: false,
+                      query: query,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await t.pumpAndSettle();
-      return t.runAsync(() async {
-        final image = await captureImage(scene.currentContext! as Element);
-        try {
-          final pixels = (await image.toByteData())!;
-          // Sample unlettered areas inside each of the three capsules.
-          return [
-            for (final (x, y) in [(299, 24), (26, 87), (340, 87)])
-              pixels.getUint8(4 * (y * image.width + x)) -
-                  pixels.getUint8(4 * (y * image.width + x) + 2),
-          ];
-        } finally {
-          image.dispose();
-        }
-      });
-    }
+        );
+        await t.pumpAndSettle();
+        return t.runAsync(() async {
+          final image = await captureImage(scene.currentContext! as Element);
+          try {
+            final pixels = (await image.toByteData())!;
+            // Sample unlettered areas inside each of the three capsules.
+            return [
+              for (final (x, y) in [(299, 24), (26, 87), (340, 87)])
+                pixels.getUint8(4 * (y * image.width + x)) -
+                    pixels.getUint8(4 * (y * image.width + x) + 2),
+            ];
+          } finally {
+            image.dispose();
+          }
+        });
+      }
 
-    expect(
-      await sample(const Color(0xFFFF0000)),
-      everyElement(greaterThan(35)),
-    );
-    expect(await sample(const Color(0xFF0000FF)), everyElement(lessThan(-35)));
-  });
+      expect(
+        await sample(const Color(0xFFFF0000)),
+        everyElement(greaterThan(35)),
+      );
+      final blue = await sample(const Color(0xFF0000FF));
+      expect(blue!.first, greaterThan(100));
+      expect(blue.skip(1), everyElement(lessThan(-35)));
+    },
+  );
 
   testWidgets('Drag the lens, minimize on scroll, and restore on reverse', (
     t,

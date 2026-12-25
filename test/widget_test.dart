@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/store.dart';
 import 'package:peakit/ui.dart' show months;
-import 'package:peakit/widgets/calendar_lens.dart';
 import 'package:peakit/widgets/glass.dart';
 import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/screens/splash_screen.dart';
@@ -293,20 +292,20 @@ void main() {
           of: calendar,
           matching: find.byType(Table),
         );
-        final lens = find.descendant(
-          of: calendar,
-          matching: find.byType(CalendarLens),
-        );
-        final originalLens = t.state(lens);
-        final frame = t.getRect(lens);
+        final viewport = find.byKey(const ValueKey('calendar-grid'));
+        final originalGrid = t.element(viewport);
+        final frame = t.getRect(viewport);
         void expectFixedFrame() {
           expect(calendar, findsOneWidget);
           expect(t.getRect(calendar), rect);
-          expect(lens, findsOneWidget);
-          expect(t.state(lens), same(originalLens));
-          expect(t.getRect(lens), frame);
+          expect(t.element(viewport), same(originalGrid));
+          expect(t.getRect(viewport), frame);
           expect(
-            find.descendant(of: lens, matching: find.byType(Table)),
+            find.descendant(of: calendar, matching: find.byType(ImageFiltered)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: viewport, matching: find.byType(Table)),
             findsNWidgets(grids.evaluate().length),
           );
           for (final entry in fixed.entries) {

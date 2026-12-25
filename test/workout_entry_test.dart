@@ -136,7 +136,7 @@ void main() {
       await tap(t, find.text('С помощью или неполный'));
       expect(find.text('48,6 кг'), findsOneWidget);
       expect(find.text('6 / 5'), findsOneWidget);
-      await tap(t, find.byTooltip('Увеличить · Повторы'));
+      await tap(t, find.byTooltip('Увеличить · Повторения'));
       await tap(t, find.byTooltip('Уменьшить · Вес'));
       await t.enterText(fields.at(2), 'Сегодня');
       await tap(t, find.text(add));

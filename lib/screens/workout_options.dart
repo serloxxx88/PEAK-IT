@@ -60,7 +60,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
         .take(3)
         .toList();
     return page(
-      'Упражнение',
+      'Техника упражнения',
       [
         metric(e.name, size: 25),
         gap(16),
@@ -146,19 +146,17 @@ class WorkoutExerciseDetails extends StatelessWidget {
         ],
       ],
       actions: [
-        IconButton(
-          tooltip: favorite ? 'Убрать из избранного' : 'Добавить в избранное',
-          icon: Icon(
-            favorite ? Icons.star_rounded : Icons.star_outline_rounded,
-            color: favorite ? orange : Colors.white,
-          ),
-          onPressed: () => store.change((j) {
+        toolbarButton(
+          favorite ? 'Убрать из избранного' : 'Добавить в избранное',
+          favorite ? Icons.star_rounded : Icons.star_outline_rounded,
+          () => store.change((j) {
             if (favorite) {
               j.favorites.remove(e.id);
             } else {
               j.favorites.add(e.id);
             }
           }),
+          color: favorite ? AppColors.yellow : Colors.white,
         ),
       ],
     );

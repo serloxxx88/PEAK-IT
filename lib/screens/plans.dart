@@ -416,7 +416,7 @@ class _PlanEditorState extends State<PlanEditor> {
     final p = draft.current;
     final days = p.days.keys.toList()..sort();
     return page(
-      'Программа',
+      'Редактор программы',
       [
         box(
           Column(

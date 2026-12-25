@@ -63,6 +63,13 @@ class PeakItApp extends StatelessWidget {
         outlineVariant: line,
         inversePrimary: orange,
       ),
+      switchTheme: SwitchThemeData(
+        thumbIcon: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? const Icon(Icons.check_rounded, size: 16)
+              : null,
+        ),
+      ),
       appBarTheme: const AppBarTheme(
         toolbarHeight: 58,
         backgroundColor: AppColors.navigationBackground,
