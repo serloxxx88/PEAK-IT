@@ -1,0 +1,813 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'core/app_colors.dart';
+import 'domain/journal.dart';
+import 'store.dart';
+import 'widgets/app_surface.dart';
+import 'widgets/glass.dart';
+import 'widgets/primary_action.dart';
+export 'widgets/primary_action.dart';
+export 'widgets/glass.dart';
+export 'core/app_colors.dart';
+export 'package:flutter/material.dart' hide Threshold;
+export 'store.dart';
+export 'domain/journal.dart';
+export 'domain/catalog.dart';
+export 'domain/progress.dart';
+
+const orange = AppColors.accent,
+    green = AppColors.green,
+    red = Color(0xFFFF7778),
+    muted = AppColors.caption,
+    panel = AppColors.field,
+    line = Color(0xFF303034);
+const months = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
+];
+const week = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const warmUpColor = Color(0xFF888888);
+Color effortColor(Effort effort) => switch (effort) {
+  Effort.low => const Color(0xFF5DCE78),
+  Effort.medium => const Color(0xFFF6C848),
+  Effort.high => const Color(0xFFEC8133),
+  Effort.maximum => const Color(0xFFEA2929),
+};
+
+Color markerColor(Marker marker) => switch (marker) {
+  Marker.none => muted,
+  Marker.silver => AppColors.silver,
+  Marker.green => green,
+  Marker.yellow => AppColors.yellow,
+  Marker.orange => AppColors.orange,
+  Marker.red => AppColors.red,
+};
+Journal get diary => store.data;
+Future<T?> push<T>(BuildContext c, Widget page) =>
+    Navigator.push<T>(c, MaterialPageRoute(builder: (_) => page));
+void close(BuildContext c, [dynamic result]) {
+  if (c.mounted) Navigator.pop(c, result);
+}
+
+Widget live(Widget Function() builder) =>
+    ListenableBuilder(listenable: store, builder: (_, _) => builder());
+Widget gap([double n = 12]) => SizedBox(height: n, width: n);
+Widget label(
+  String s, {
+  double size = 14,
+  Color color = muted,
+  bool bold = false,
+  TextAlign? align,
+}) => Text(
+  s,
+  textAlign: align,
+  style: TextStyle(
+    fontSize: size,
+    color: color,
+    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+  ),
+);
+Widget title(String s) => label(s, size: 19, color: AppColors.text, bold: true);
+Widget section(String text) => Padding(
+  padding: const EdgeInsets.only(left: 4, top: 18, bottom: 9),
+  child: title(text),
+);
+Widget logo({double width = 100}) => SvgPicture.asset(
+  'design/assets/logo.svg',
+  width: width,
+  semanticsLabel: 'PEAK-IT',
+);
+// The five 4× Pixso exports include all six glow layers and their transparent
+// margins. Keep the 50.281-unit vector badge independent of the glow bounds.
+const _levelGroups = [
+  (minimum: 1, pixels: 408),
+  (minimum: 2, pixels: 400),
+  (minimum: 4, pixels: 399),
+  (minimum: 8, pixels: 395),
+  (minimum: 10, pixels: 398),
+];
+int plateCount(int rank) =>
+    _levelGroups.where((group) => rank >= group.minimum).length;
+
+Widget levelIcon(int rank, {double size = 60}) {
+  final group = _levelGroups[plateCount(rank) - 1];
+  final inset = (size - group.pixels / 4 * size / 50.281) / 2;
+  return SizedBox.square(
+    dimension: size,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          left: inset,
+          top: inset,
+          right: inset,
+          bottom: inset,
+          child: Image.asset(
+            'design/assets/levels_v1/glow-${group.minimum}.png',
+            excludeFromSemantics: true,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+        SvgPicture.asset(
+          'design/assets/levels_v1/$rank.svg',
+          width: size,
+          height: size,
+          semanticsLabel: 'Уровень $rank',
+        ),
+      ],
+    ),
+  );
+}
+
+String grouped(int value) => value.toString().replaceAllMapped(
+  RegExp(r'(\d)(?=(\d{3})+$)'),
+  (m) => '${m[1]} ',
+);
+String plural(int n, String one, String few, String many) =>
+    n % 100 >= 11 && n % 100 <= 14
+    ? many
+    : switch (n % 10) {
+        1 => one,
+        2 || 3 || 4 => few,
+        _ => many,
+      };
+String sessionsText(int n) =>
+    '$n ${plural(n, 'занятие', 'занятия', 'занятий')}';
+String durationText(int seconds) {
+  final h = seconds ~/ 3600, m = seconds ~/ 60 % 60;
+  return [
+    if (h > 0) '$h ч',
+    if (m > 0 || seconds == 0) '$m мин',
+    if (seconds > 0 && seconds < 60) '$seconds с',
+  ].join(' ');
+}
+
+const digits = [FontFeature.tabularFigures()];
+Widget metric(
+  String value, {
+  double size = 22,
+  Color color = AppColors.text,
+  TextAlign? align,
+}) => Text(
+  value,
+  textAlign: align,
+  style: TextStyle(
+    fontSize: size,
+    fontWeight: FontWeight.w700,
+    fontFeatures: digits,
+    color: color,
+  ),
+);
+Widget gauge(double progress, {double height = 6, Color? color}) => ClipRRect(
+  borderRadius: BorderRadius.circular(height / 2),
+  child: Container(
+    height: height,
+    color: const Color(0xff45454b),
+    alignment: Alignment.centerLeft,
+    child: FractionallySizedBox(
+      widthFactor: progress.clamp(0, 1),
+      heightFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(height / 2),
+          gradient: LinearGradient(
+            colors: color == null
+                ? const [Color(0xFFFF873C), Color(0xFFFF620E)]
+                : [color, color],
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+Widget box(
+  Widget child, {
+  Key? key,
+  VoidCallback? tap,
+  Color? color,
+  double padding = 16,
+  double radius = 15,
+  List<Color> colors = AppColors.graphite,
+}) => Builder(
+  key: key,
+  builder: (c) {
+    final contrast = MediaQuery.highContrastOf(c);
+    final shape = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: contrast
+              ? const [Colors.black, Colors.black]
+              : color == null
+              ? colors
+              : [color, color],
+        ),
+      ),
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: shape,
+          border: Border.all(
+            width: .7,
+            color: contrast ? Colors.white70 : const Color(0x42CCCCD5),
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: tap,
+            child: Padding(padding: EdgeInsets.all(padding), child: child),
+          ),
+        ),
+      ),
+    );
+  },
+);
+Widget groupRows(List<Widget> rows, {double indent = 16}) => box(
+  Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, row) in rows.indexed) ...[
+        if (i > 0) Divider(indent: indent, endIndent: 16),
+        row,
+      ],
+    ],
+  ),
+  padding: 0,
+);
+Widget dockAction(Widget child) => SafeArea(
+  top: false,
+  child: Padding(
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+    child: Align(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 465),
+        child: child,
+      ),
+    ),
+  ),
+);
+Widget actionRow(
+  String name,
+  VoidCallback? onTap, {
+  Widget? leading,
+  Widget? trailing,
+  String? sub,
+  double height = 55,
+  Color? color,
+}) => InkWell(
+  onTap: onTap,
+  child: Container(
+    constraints: BoxConstraints(minHeight: height),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: Row(
+      children: [
+        if (leading != null) ...[leading, gap(16)],
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: color ?? AppColors.text,
+                ),
+              ),
+              if (sub != null) label(sub),
+            ],
+          ),
+        ),
+        gap(5),
+        trailing ??
+            const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+      ],
+    ),
+  ),
+);
+Widget action(
+  String s,
+  VoidCallback? tap, {
+  IconData? icon,
+  bool primary = true,
+  bool accent = false,
+  bool busy = false,
+  double height = 56,
+  double? radius,
+}) {
+  final rounding = radius ?? (primary ? height / 2 : 15.0);
+  final button = FilledButton(
+    style: FilledButton.styleFrom(
+      minimumSize: Size(0, height),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      backgroundColor: Colors.transparent,
+      splashFactory: NoSplash.splashFactory,
+      foregroundColor: accent ? AppColors.ink : AppColors.text,
+      disabledForegroundColor: busy
+          ? AppColors.navigationIcon
+          : const Color(0xffa4a4ab),
+      disabledBackgroundColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(rounding),
+      ),
+    ),
+    onPressed: tap,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (busy) ...[
+          const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2, color: muted),
+          ),
+          gap(8),
+        ] else if (icon != null) ...[
+          Icon(icon, size: 20),
+          gap(8),
+        ],
+        Flexible(
+          child: Text(
+            s,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (accent && tap != null) return PrimarySurface(child: button);
+  return GlassPanel(
+    radius: rounding,
+    raised: primary && tap != null,
+    interactive: tap != null,
+    tint: tap == null ? const Color(0xff1d1d21) : const Color(0x882A2A2D),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(rounding),
+        gradient: tap == null
+            ? null
+            : const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x12ffffff), Color(0x08000000)],
+              ),
+      ),
+      child: button,
+    ),
+  );
+}
+
+Widget item(
+  String s,
+  VoidCallback? tap, {
+  String? sub,
+  IconData? icon,
+  Widget? leading,
+  Widget? tail,
+  Color? color,
+  Color? iconColor,
+}) => ListTile(
+  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+  onTap: tap,
+  leading:
+      leading ??
+      (icon == null ? null : Icon(icon, color: iconColor ?? color ?? muted)),
+  title: Text(
+    s,
+    style: TextStyle(
+      color: color ?? Colors.white,
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+    ),
+  ),
+  subtitle: sub == null ? null : label(sub, size: 13),
+  trailing:
+      tail ??
+      (tap == null
+          ? null
+          : const Icon(Icons.chevron_right_rounded, color: muted, size: 21)),
+);
+
+Widget metricCell(
+  String name,
+  String value, {
+  Color color = AppColors.text,
+  double size = 21,
+}) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    label(name),
+    gap(4),
+    metric(value, size: size, color: color),
+  ],
+);
+Widget split(Widget left, Widget right, {double space = 14}) => IntrinsicHeight(
+  child: Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        child: Center(
+          child: Align(alignment: Alignment.centerLeft, child: left),
+        ),
+      ),
+      VerticalDivider(width: space * 2),
+      Expanded(
+        child: Center(
+          child: Align(alignment: Alignment.centerLeft, child: right),
+        ),
+      ),
+    ],
+  ),
+);
+Widget heading(String text, String detail) => SizedBox(
+  width: double.infinity,
+  child: Padding(
+    padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        title(text),
+        label(detail, align: TextAlign.right),
+      ],
+    ),
+  ),
+);
+
+Widget overflowActions(
+  String label,
+  Map<String, VoidCallback> actions, {
+  String? destructive,
+}) => Padding(
+  padding: const EdgeInsets.only(right: 6),
+  child: PopupMenuButton<String>(
+    tooltip: label,
+    padding: EdgeInsets.zero,
+    icon: const GlassPanel(
+      radius: 21,
+      raised: true,
+      child: SizedBox.square(dimension: 42, child: Icon(Icons.more_horiz)),
+    ),
+    onSelected: (name) => actions[name]!(),
+    itemBuilder: (_) => [
+      for (final name in actions.keys)
+        PopupMenuItem(
+          value: name,
+          child: Text(
+            name,
+            style: TextStyle(color: name == destructive ? red : AppColors.text),
+          ),
+        ),
+    ],
+  ),
+);
+
+Widget toolbarButton(
+  String tooltip,
+  IconData icon,
+  VoidCallback onPressed, {
+  Color? color,
+}) => Padding(
+  padding: const EdgeInsets.only(right: 6),
+  child: IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    padding: EdgeInsets.zero,
+    icon: GlassPanel(
+      radius: 21,
+      raised: true,
+      child: SizedBox.square(
+        dimension: 42,
+        child: Icon(icon, size: 22, color: color),
+      ),
+    ),
+  ),
+);
+
+Widget divisions(int total, int done, {double width = 130}) => SizedBox(
+  width: width,
+  height: 4,
+  child: Row(
+    children: [
+      for (int i = 0; i < total.clamp(1, 16); i++)
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: gauge(((done / total) * total.clamp(1, 16) - i).clamp(0, 1)),
+          ),
+        ),
+    ],
+  ),
+);
+Widget stat(String name, String value, {Color? color}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 4),
+  child: Row(
+    children: [
+      Expanded(flex: 3, child: label(name, color: AppColors.metric)),
+      gap(6),
+      Expanded(
+        flex: 2,
+        child: label(
+          value,
+          color: color ?? Colors.white,
+          bold: true,
+          align: TextAlign.end,
+        ),
+      ),
+    ],
+  ),
+);
+Widget field(
+  TextEditingController edit,
+  String text, {
+  bool number = false,
+  bool focus = false,
+  ValueChanged<String>? onChange,
+  int lines = 1,
+}) => TextField(
+  controller: edit,
+  keyboardType: number
+      ? const TextInputType.numberWithOptions(decimal: true)
+      : TextInputType.text,
+  autofocus: focus,
+  onChanged: onChange,
+  maxLines: lines,
+  textInputAction: TextInputAction.next,
+  onTap: number
+      ? () {
+          edit.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: edit.text.length,
+          );
+        }
+      : null,
+  decoration: InputDecoration(labelText: text),
+);
+Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
+    Wrap(
+      spacing: 6,
+      children: [
+        for (final e in values.entries)
+          ChoiceChip(
+            showCheckmark: false,
+            selectedColor: orange.withValues(alpha: .2),
+            label: Text(
+              e.value,
+              style: TextStyle(color: e.key == selected ? orange : muted),
+            ),
+            selected: e.key == selected,
+            onSelected: (_) => choose(e.key),
+          ),
+      ],
+    );
+
+/// The content sheet sits below the graphite header on every route.
+class PeakScaffold extends StatelessWidget {
+  const PeakScaffold({
+    super.key,
+    required this.body,
+    required this.appBar,
+    this.floatingActionButton,
+    this.bottomNavigationBar,
+    this.previewBackground,
+  });
+  final Widget body;
+  final PreferredSizeWidget appBar;
+  final Widget? floatingActionButton, bottomNavigationBar;
+  final AppBackground? previewBackground;
+
+  @override
+  Widget build(BuildContext context) => WallpaperScaffold(
+    preview: previewBackground,
+    appBar: appBar,
+    floatingActionButton: floatingActionButton,
+    bottomNavigationBar: bottomNavigationBar,
+    body: AppSurface(
+      rounded: true,
+      preview: previewBackground,
+      hasBottomActions: bottomNavigationBar != null,
+      child: body,
+    ),
+  );
+}
+
+Widget page(
+  String name,
+  List<Widget> children, {
+  List<Widget>? actions,
+  Widget? bottom,
+  Widget? floating,
+  Key? key,
+}) => PeakScaffold(
+  appBar: AppBar(
+    title: FittedBox(fit: BoxFit.scaleDown, child: Text(name)),
+    actions: actions,
+  ),
+  floatingActionButton: floating,
+  bottomNavigationBar: bottom == null ? null : dockAction(bottom),
+  body: SafeArea(
+    bottom: bottom == null,
+    child: Builder(
+      builder: (context) => ListView(
+        key: key,
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          floating == null ? actionClearance(context) : 96,
+        ),
+        children: children,
+      ),
+    ),
+  ),
+);
+
+/// Scaffold.extendBody reports the actual footer height (including safe area,
+/// wrapped labels and inline errors) to descendants through MediaQuery.
+double actionClearance(BuildContext context) =>
+    MediaQuery.paddingOf(context).bottom + 32;
+
+Widget tabTitle(String name, double width) => Container(
+  constraints: const BoxConstraints(minHeight: 72),
+  padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+  child: Row(
+    children: [
+      Expanded(
+        child: Semantics(
+          header: true,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: metric(name, size: 30),
+          ),
+        ),
+      ),
+      gap(6),
+      Builder(
+        builder: (c) => logo(
+          width: MediaQuery.textScalerOf(c).scale(30) > 40 && width < 380
+              ? 76
+              : 101,
+        ),
+      ),
+    ],
+  ),
+);
+Widget tab(
+  String name,
+  List<Widget> children, {
+  Key? key,
+  Widget? footer,
+}) => Builder(
+  builder: (context) => ListView(
+    key: key,
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 18),
+    children: [
+      LayoutBuilder(builder: (_, bounds) => tabTitle(name, bounds.maxWidth)),
+      for (final child in children)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: child,
+        ),
+      ?footer,
+    ],
+  ),
+);
+Future<bool> confirm(
+  BuildContext c,
+  String text, {
+  String yes = 'Подтвердить',
+}) async =>
+    await showDialog<bool>(
+      context: c,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: GlassPanel(
+          radius: 18,
+          raised: true,
+          frosted: true,
+          tint: const Color(0xA61C1C1F),
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 12),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                gap(12),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: 10,
+                  children: [
+                    TextButton(
+                      onPressed: () => close(ctx, false),
+                      child: const Text(
+                        'Отмена',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => close(ctx, true),
+                      child: Text(yes),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ) ??
+    false;
+
+Future<T?> sheet<T>(
+  BuildContext c,
+  String name,
+  List<Widget> Function(BuildContext, VoidCallback) builder,
+) => showModalBottomSheet<T>(
+  context: c,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: Colors.transparent,
+  elevation: 0,
+  barrierColor: const Color(0x94000000),
+  builder: (ctx) => StatefulBuilder(
+    builder: (s, update) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(s).bottom),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.all(8),
+        child: GlassPanel(
+          raised: true,
+          radius: 20,
+          frosted: true,
+          tint: const Color(0x9E18181B),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: const ShapeDecoration(
+                      shape: StadiumBorder(),
+                      color: Colors.white38,
+                    ),
+                  ),
+                ),
+                gap(16),
+                title(name),
+                gap(16),
+                ...builder(s, () => update(() {})),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+Future<int?> pickDay(BuildContext c, int day, {int? min, int? max}) async {
+  DateTime localDay(int d) {
+    final t = date(d);
+    return DateTime(t.year, t.month, t.day);
+  }
+
+  final selected = await showDatePicker(
+    context: c,
+    initialDate: localDay(day),
+    firstDate: localDay(min ?? civil(DateTime(1970))),
+    lastDate: localDay(max ?? today()),
+  );
+  return selected == null ? null : civil(selected);
+}

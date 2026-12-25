@@ -1,0 +1,47 @@
+<svg viewBox="0 0 99.796 99.7959" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="99.796021" height="99.795898" fill="none" customFrame="#000000">
+	<defs>
+		<g id="pixso_custom_effect_4">
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="0.589464724" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="1.17892945" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="4.12625313" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="8.25250626" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="14.1471529" radius="0" />
+			<effect x="0.000000" y="0.000000" visibility="visible" fill="rgb(71,227,110)" fill-opacity="1" effectType="dropShadow" stdDeviation="24.7575169" radius="0" />
+		</g>
+		<filter id="filter_4" width="99.796021" height="99.795898" x="0.000000" y="0.000000" filterUnits="userSpaceOnUse" customEffect="url(#pixso_custom_effect_4)" color-interpolation-filters="sRGB">
+			<feFlood flood-opacity="0" result="BackgroundImageFix" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="0.196488246" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_1" in2="BackgroundImageFix" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="0.392976493" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_2" in2="effect_dropShadow_1" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="1.37541771" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_3" in2="effect_dropShadow_2" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="2.75083542" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_4" in2="effect_dropShadow_3" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="4.71571779" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_5" in2="effect_dropShadow_4" mode="normal" />
+			<feOffset dx="0.000000" dy="0.000000" in="SourceAlpha" />
+			<feGaussianBlur stdDeviation="8.2525053" />
+			<feColorMatrix type="matrix" values="0 0 0 0 0.278431 0 0 0 0 0.890196 0 0 0 0 0.431373 0 0 0 1 0 " />
+			<feBlend result="effect_dropShadow_6" in2="effect_dropShadow_5" mode="normal" />
+			<feBlend result="shape" in="SourceGraphic" in2="effect_dropShadow_6" mode="normal" />
+		</filter>
+	</defs>
+	<g id="3">
+		<g filter="url(#filter_4)">
+			<ellipse id="свечение" rx="25.140436" ry="25.140438" cx="25.1404362" cy="25.1404381" fill="rgb(32,33,38)" transform="matrix(-1,0,0,1,75.0385,24.7575)" />
+		</g>
+		<path id="Вектор 52" d="M29.4664 50.0554C29.4664 55.7416 31.6877 60.6266 35.4362 64.3307L39.512 60.252C36.8674 57.5993 35.2326 53.9395 35.2326 49.8979L29.4664 49.8979L29.4664 49.8979L29.4664 50.0554Z" fill="rgb(71,227,110)" fill-rule="evenodd" />
+		<path id="" d="M46.9118 44.1335Q48.3395 43.6396 49.2734 43.6396Q51.0788 43.6396 52.216 44.6108Q53.3034 45.5446 53.3034 47.0429Q53.3034 49.114 51.195 49.778Q52.4194 50.052 53.1 50.799Q53.7807 51.5461 53.7807 52.6169Q53.7807 54.3518 52.3197 55.3354Q51.1784 56.1198 49.6303 56.1364Q49.5639 56.1364 49.4269 56.1364Q48.3063 56.1364 47.1691 55.8999L46.4179 54.9619L46.4179 53.9243Q47.746 54.165 48.5595 54.165Q51.1618 54.165 51.1452 52.6169Q51.1452 51.82 50.4977 51.3261Q50.0578 50.9858 49.4684 50.8571Q48.8832 50.7285 47.6423 50.7119L47.6423 48.7238L49.5971 48.7238Q50.1408 48.7238 50.4562 48.3669Q50.7717 48.01 50.7717 47.4331Q50.7717 45.9182 48.8832 45.9182Q48.1196 45.9182 46.9118 46.2917L46.9118 44.1335Z" fill="rgb(255,255,255)" fill-rule="nonzero" />
+	</g>
+</svg>

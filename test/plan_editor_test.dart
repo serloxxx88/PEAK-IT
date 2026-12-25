@@ -1,0 +1,337 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:peakit/domain/backup.dart';
+import 'package:peakit/main.dart';
+import 'package:peakit/ui.dart';
+import 'package:peakit/screens/plans.dart';
+import 'package:peakit/widgets/glass_segments.dart';
+
+Finder get selectedWeekdays => find.descendant(
+  of: find.byType(GlassSegments<int>),
+  matching: find.byKey(const ValueKey('segment-lens')),
+);
+
+void main() {
+  test('Existing plans load with no draft, day labels or timer overrides', () {
+    final old = Journal()..activate(templates.first.version(), today());
+    final json = jsonDecode(jsonEncode(old)) as Json;
+    json.remove('planDrafts');
+    final plan = json['plans'].first as Json;
+    plan.removeWhere((k, _) => !['name', 'id', 'days'].contains(k));
+    final loaded = Journal.read(json);
+    validate(loaded);
+    expect(loaded.planDrafts, isEmpty);
+    final p = loaded.active(today())!;
+    expect(p.dayInfo, isEmpty);
+    expect(p.goal, isNull);
+    expect(p.days[1]!.first.settings.work, isNull);
+    expect(p.name, templates.first.name);
+  });
+
+  test('Unfinished programs survive backup and never enter the calendar', () {
+    final j = Journal();
+    final p = Plan('Тест', {})..goal = PlanGoal.mobility;
+    p.setDay(2, PlanInfo('Вторник', marker: Marker.green, comment: 'Заметка'));
+    j.savePlanDraft(p);
+    final recovered = restore(backup(j));
+    final saved = recovered.planDrafts.single;
+    expect(saved.goal, PlanGoal.mobility);
+    expect(saved.dayInfo[2]!.comment, 'Заметка');
+    expect(saved.dayInfo[2]!.marker, Marker.green);
+    expect(recovered.active(today()), isNull);
+    expect(
+      () => recovered.finishPlan(saved, today(), select: true),
+      throwsFormatException,
+    );
+    expect(recovered.planDrafts, hasLength(1));
+    expect(() => saved.setDay(2, PlanInfo('Занято')), throwsFormatException);
+    saved.days[2]!.add(Move(catalog.first, target: 3, goal: 8));
+    saved.setDay(4, saved.dayInfo[2]!, previous: 2);
+    expect(saved.days.keys, [4]);
+    expect(saved.days[4]!.single.ex.id, catalog.first.id);
+    recovered.finishPlan(saved, today(), select: true);
+    expect(recovered.planDrafts, isEmpty);
+    final version = saved.version();
+    version.dayInfo[4]!.comment = 'Изменено';
+    version.days[4]!.clear();
+    expect(saved.dayInfo[4]!.comment, 'Заметка');
+    expect(saved.ready, isTrue);
+    expect(version.id, isNot(saved.id));
+    validate(recovered);
+  });
+
+  test('Targets and rest respect working sets, warm-ups and last set', () {
+    final j = Journal();
+    final m = Move(
+      catalog.first,
+      target: 3,
+      goal: 10,
+      settings: const SetPlan(step: -1, warm: 30, work: 75, finish: 0),
+    );
+    final warm = Entry(g: 10000, reps: 5, warm: true);
+    final work = Entry(g: 20000, reps: 10);
+    m.sets.add(warm);
+    expect(m.restAfter(warm, j), 30);
+    expect(m.goalAt(m.work.length), 10);
+    m.sets.add(work);
+    expect(m.restAfter(work, j), 75);
+    expect(m.goalAt(m.work.length), 9);
+    m.sets.addAll([work, work]);
+    expect(m.restAfter(work, j), 0);
+    expect(m.goalAt(m.work.length), 8);
+    final normal = Move(catalog.first);
+    expect(normal.restAfter(warm, j), isNull);
+    expect(normal.restAfter(work, j), j.rest);
+    j.auto = false;
+    expect(normal.restAfter(work, j), isNull);
+    final invalid = Move(
+      catalog.first,
+      target: 3,
+      goal: 2,
+      settings: const SetPlan(step: -1),
+    );
+    j.savePlanDraft(
+      Plan('Тест', {
+        1: [invalid],
+      }),
+    );
+    expect(() => validate(j), throwsFormatException);
+  });
+
+  testWidgets(
+    'Edit a draft day, rearrange exercises and keep its notes after moving it',
+    (t) async {
+      final timed = catalog.firstWhere((e) => e.kind == Format.time);
+      final p = Plan('Тест', {})..setDay(1, PlanInfo('День А'));
+      p.days[1]!.addAll([
+        Move(catalog.first, target: 3, goal: 8),
+        Move(timed, target: 2, goal: 30),
+      ]);
+      store.data = Journal()..savePlanDraft(p);
+      store.refresh();
+      await t.pumpWidget(const MaterialApp(home: Programs()));
+      Future<void> tap(String text) async {
+        final f = find.text(text).last;
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap('Тест');
+      await tap('День А');
+      final handles = find.byIcon(Icons.drag_indicator);
+      final drag = await t.startGesture(t.getCenter(handles.first));
+      await t.pump();
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(const Offset(0, 8));
+        await t.pump(const Duration(milliseconds: 35));
+      }
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(diary.planDrafts.single.days[1]!.first.ex.id, timed.id);
+      await tap('Комментарий');
+      await t.enterText(find.byType(TextField).last, 'Заметка');
+      await tap('Сохранить');
+      await tap('День А');
+      expect(find.text('День недели'), findsNothing);
+      expect(find.text('Ср'), findsNothing);
+      await tap('Сохранить');
+      expect(find.text('Заметка'), findsOneWidget);
+      await tap(timed.name);
+      expect(find.text('Секунды'), findsOneWidget);
+      await t.enterText(find.byType(TextField).last, '45');
+      await tap('Сохранить');
+      expect(diary.planDrafts.single.days[1]!.first.goal, 45);
+      expect(diary.planDrafts.single.days[1], hasLength(2));
+      await t.tap(find.byTooltip('К программе'));
+      await t.pumpAndSettle();
+      await tap('Активировать');
+      await tap('Ср');
+      await tap('Подтвердить');
+      final persisted = store
+          .decode(jsonEncode(diary.meta()), [])
+          .active(today())!;
+      expect(persisted.days.keys, [3]);
+      expect(persisted.dayInfo[3]!.comment, 'Заметка');
+      expect(persisted.days[3]!.first.ex.id, timed.id);
+      expect(persisted.days[3]!.first.goal, 45);
+    },
+  );
+
+  testWidgets('Adding a day keeps existing template days distinct', (t) async {
+    store.data = Journal();
+    store.refresh();
+    final template = templates.first;
+    await t.pumpWidget(MaterialApp(home: PlanEditor(template)));
+    await t.ensureVisible(find.byTooltip('Добавить день'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Добавить день'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Добавить в программу'));
+    await t.pumpAndSettle();
+    final expanded = diary.planDrafts.single;
+    final keys = expanded.days.keys.toList()..sort();
+    expect(keys.map(expanded.dayName), ['День №1', 'День №2', 'День №3']);
+    expect(template.dayInfo, isEmpty);
+    expect(template.days, hasLength(2));
+    expect(diary.schedule, isEmpty);
+  });
+
+  testWidgets(
+    'Schedule a saved program, swap days and delete it with confirmation',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 680);
+      addTearDown(t.view.reset);
+      final p =
+          Plan('Цикл', {
+              1: [Move(catalog.first)],
+              2: [Move(catalog.last)],
+            })
+            ..dayInfo[1] = PlanInfo('День А')
+            ..dayInfo[2] = PlanInfo('День Б');
+      store.data = Journal()..savePlanDraft(p);
+      store.refresh();
+      await t.pumpWidget(const MaterialApp(home: Programs()));
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.text('Цикл'));
+      await t.dragUntilVisible(
+        find.text('Сохранить без активации'),
+        find.byType(ListView).first,
+        const Offset(0, -180),
+      );
+      await tap(find.text('Сохранить без активации'));
+      expect(diary.planDrafts, isEmpty);
+      expect(diary.visiblePlans.single.id, p.id);
+      expect(diary.schedule, isEmpty);
+      expect(find.textContaining('Пн '), findsNothing);
+      await tap(find.text('Цикл'));
+      await tap(find.text('Активировать'));
+      await tap(find.text('Ср').first);
+      await tap(find.byType(BackButton));
+      expect(diary.schedule, isEmpty);
+      await tap(find.text('Активировать'));
+      expect(selectedWeekdays, findsNothing);
+      await tap(find.text('Ср').first);
+      await tap(find.text('Ср').last);
+      expect(selectedWeekdays, findsOneWidget);
+      await tap(find.text('Сб').last);
+      await tap(find.text('Сб').first);
+      await tap(find.text('Подтвердить'));
+      final active = diary.active(today())!;
+      expect(diary.visiblePlans.single.id, p.id);
+      expect(active.dayName(6), 'День А');
+      expect(active.days[6]!.single.ex.id, catalog.first.id);
+      expect(active.dayName(3), 'День Б');
+      expect(active.days[3]!.single.ex.id, catalog.last.id);
+      await tap(find.text('Цикл'));
+      await tap(find.text('Активировать'));
+      expect(selectedWeekdays, findsNWidgets(2));
+      await tap(find.text('Подтвердить'));
+      expect(diary.visiblePlans.single.id, p.id);
+      final delete = find.byTooltip('Действия · Цикл');
+      await tap(delete);
+      await tap(find.text('Удалить программу'));
+      await tap(find.text('Отмена'));
+      expect(diary.visiblePlans.single.id, p.id);
+      await tap(delete);
+      await tap(find.text('Удалить программу'));
+      await tap(find.text('Удалить'));
+      expect(find.text('Цикл'), findsNothing);
+      expect(delete, findsNothing);
+      expect(find.text(templates.first.name), findsOneWidget);
+      final recovered = restore(backup(diary));
+      expect(recovered.visiblePlans, isEmpty);
+      expect(recovered.active(today())?.id, p.id);
+      expect(recovered.active(today() + 1), isNull);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final width in [320.0, 402.0]) {
+    testWidgets('Program → day → muscle → exercise → calendar at $width', (
+      t,
+    ) async {
+      store.data = Journal();
+      store.refresh();
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, width * 2.15);
+      addTearDown(t.view.reset);
+      Future<void> tap(Finder target) async {
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> text(String name) => tap(find.text(name).last);
+      await t.pumpWidget(const PeakItApp());
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      await tap(find.byKey(const ValueKey('profile-navigation-button')));
+      await text('Программы');
+      await text('Создать программу');
+      await t.enterText(find.byType(TextField).first, 'Цикл');
+      await text('Цель');
+      await text('Сила и объём');
+      await text('Добавить в дневник');
+      expect(diary.planDrafts.single.goal, PlanGoal.strength);
+      expect(diary.active(today()), isNull);
+      await tap(find.byTooltip('Добавить день'));
+      expect(find.text('День недели'), findsNothing);
+      expect(find.text('Ср'), findsNothing);
+      await t.enterText(find.byType(TextField).first, 'Первый день');
+      await text('Добавить в программу');
+      expect(diary.planDrafts.single.days.values.single, isEmpty);
+      await tap(find.byTooltip('Добавить упражнение'));
+      expect(find.text(catalog.first.name), findsNothing);
+      await text(catalog.first.muscle);
+      await text(catalog.first.name);
+      await text('Стратегия выполнения');
+      await text('По возрастанию');
+      await text('Рабочий подход');
+      await t.enterText(find.byType(TextField).last, '55');
+      await text('Применить');
+      await t.drag(find.byType(ListView).first, const Offset(0, 900));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Рабочие подходы'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).first, '0');
+      await text('Добавить в день');
+      expect(find.text('Введите от 1 до 100 подходов'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, '3');
+      await text('Добавить в день');
+      expect(find.byType(Library), findsNothing);
+      expect(find.text(catalog.first.name), findsOneWidget);
+      await tap(find.byTooltip('К программе'));
+      await tap(find.byType(BackButton));
+      expect(find.textContaining('Черновик ·'), findsOneWidget);
+      await text('Цикл');
+      await text('Активировать');
+      expect(diary.active(today()), isNull);
+      expect(selectedWeekdays, findsNothing);
+      await text('Подтвердить');
+      expect(diary.active(today()), isNull);
+      await text(week[date(today()).weekday - 1]);
+      expect(selectedWeekdays, findsOneWidget);
+      await text('Подтвердить');
+      expect(diary.planDrafts, isEmpty);
+      final j = restore(backup(diary));
+      final slot = j.slot(today())!;
+      expect(slot.plan.name, 'Цикл');
+      expect(slot.plan.dayInfo[date(today()).weekday]!.name, 'Первый день');
+      expect(slot.moves.single.settings.work, 55);
+      expect(slot.moves.single.goalAt(1), 9);
+      expect(slot.moves.single.ex.id, catalog.first.id);
+      expect(t.takeException(), isNull);
+    });
+  }
+}
