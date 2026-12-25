@@ -1,37 +1,198 @@
-name: PEAK-IT Telegram test
+name: Бета PEAK-IT в Telegram
+
 on:
   push:
     branches: [beta]
-permissions: {}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: peakit-beta-telegram
+  queue: max
+
+env:
+  TELEGRAM_BETA_PREVIOUS_REF: ${{ vars.TELEGRAM_BETA_PREVIOUS_REF }}
+  TELEGRAM_BETA_BUILD_OFFSET: ${{ vars.TELEGRAM_BETA_BUILD_OFFSET }}
+  TELEGRAM_BETA_TRANSPORT: ${{ vars.TELEGRAM_BETA_TRANSPORT || 'local' }}
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    environment: ${{ vars.TELEGRAM_BETA_PUBLISH_ENV || 'beta-telegram' }}
+  build:
+    name: Проверки и подписанный APK
+    if: github.ref == 'refs/heads/beta' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: beta-signing
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      apk: ${{ steps.version.outputs.apk }}
+      number: ${{ steps.version.outputs.number }}
+      public_name: ${{ steps.version.outputs.public_name }}
+      sha256: ${{ steps.apk.outputs.sha256 }}
+      transport: ${{ steps.version.outputs.transport }}
     steps:
-      - name: Check Telegram destination
-        env:
-          BOT: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TOPIC: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Определить версию сборки
+        id: version
+        run: python3 tool/beta_telegram.py prepare
+
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        if: steps.version.outputs.skip == 'false'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        if: steps.version.outputs.skip == 'false'
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Проверить код и тесты
+        if: steps.version.outputs.skip == 'false'
         run: |
-          python3 - <<'PY'
-          import json, os, urllib.request as http, urllib.error
-          chat, topic = int(os.environ['CHAT']), int(os.environ['TOPIC'])
-          if (chat,topic) != (-1005861430625,5):
-              raise SystemExit("Incorrect destination")
-          data = dict(chat_id=chat,message_thread_id=topic,text="PEAK-IT · Проверка доставки APK и патчноутов в эту тему. Тестовое сообщение без сборки.",disable_notification=True)
-          try:
-              req=http.Request("https://api.telegram.org/bot"+os.environ['BOT']+"/sendMessage",json.dumps(data).encode(),{'Content-Type':'application/json'})
-              with http.urlopen(req,timeout=30) as resp:
-                  msg=json.load(resp)['result']
-          except urllib.error.HTTPError as err:
-              raise SystemExit("Telegram HTTP "+str(err.code)+" "+json.load(err).get('description','').replace(os.environ['BOT'],'***'))
-          except Exception:
-              raise SystemExit("No confirmation")
-          if msg['chat']['id'] != chat or msg.get('message_thread_id') != topic:
-              raise SystemExit("Wrong topic")
-          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
-              print('message='+str(msg['message_id']),file=f)
-        id: sent
-      - name: Delivered
-        run: echo "Message ${{ steps.sent.outputs.message }}"
+          python3 -m unittest discover -s tool -p test_beta_telegram.py
+          flutter pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed lib test integration_test tool
+          flutter analyze --no-pub
+          flutter test --no-pub
+
+      - name: Собрать release APK и проверить подпись и версию
+        if: steps.version.outputs.skip == 'false'
+        id: apk
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_NAME: ${{ steps.version.outputs.version }}
+          PUBLIC_NAME: ${{ steps.version.outputs.public_name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.number }}
+          APK_NAME: ${{ steps.version.outputs.apk }}
+          PEAKIT_COMPRESS_NATIVE_LIBRARIES: ${{ steps.version.outputs.transport == 'cloud' }}
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Не задан GitHub Secret $name" >&2
+              exit 1
+            fi
+          done
+          umask 077
+          export PEAKIT_ANDROID_KEYSTORE
+          PEAKIT_ANDROID_KEYSTORE="$(mktemp --tmpdir="$RUNNER_TEMP" peakit-keystore.XXXXXXXX)"
+          trap 'rm -f -- "$PEAKIT_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PEAKIT_ANDROID_KEYSTORE"
+          unset ANDROID_KEYSTORE_BASE64
+
+          # Flutter регенерирует список плагинов для release во время pub get.
+          flutter build apk --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          git diff --exit-code -- pubspec.lock
+
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          android_tools="$ANDROID_HOME/build-tools/36.0.0"
+          expected="$(keytool -exportcert -keystore "$PEAKIT_ANDROID_KEYSTORE" -alias "$ANDROID_KEY_ALIAS" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d ' ' -f 1)"
+          actual="$("$android_tools/apksigner" verify --print-certs "$apk" \
+            | awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }')"
+          if [[ "$actual" != "$expected" ]]; then
+            echo 'Сертификат APK не совпадает с сертификатом в хранилище.' >&2
+            exit 1
+          fi
+          badging="$("$android_tools/aapt" dump badging "$apk")"
+          if ! grep -Fq "versionCode='$BUILD_NUMBER' versionName='$PUBLIC_NAME'" <<< "$badging"; then
+            echo 'Версия в манифесте APK отличается от рассчитанной.' >&2
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/peakit-beta"
+          cp -- "$apk" "$RUNNER_TEMP/peakit-beta/$APK_NAME"
+          printf 'sha256=%s\n' "$(sha256sum "$apk" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.version.outputs.skip == 'false'
+        id: artifact
+        with:
+          name: PEAK-IT-beta-${{ steps.version.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/peakit-beta/${{ steps.version.outputs.apk }}
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Доставка APK в Telegram
+    needs: build
+    if: github.ref == 'refs/heads/beta' && needs.build.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: ${{ vars.TELEGRAM_BETA_PUBLISH_ENV || 'beta-telegram' }}
+    permissions:
+      contents: write
+    env:
+      TELEGRAM_BETA_TRANSPORT: ${{ needs.build.outputs.transport }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+
+      - name: Проверить состояние публикаций
+        id: check
+        env:
+          BUILD_NUMBER: ${{ needs.build.outputs.number }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
+        run: python3 tool/beta_telegram.py check --number "$BUILD_NUMBER"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.check.outputs.skip == 'false'
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/peakit-beta
+          merge-multiple: true
+
+      - name: Собрать официальный Local Telegram Bot API Server
+        if: steps.check.outputs.skip == 'false' && needs.build.outputs.transport == 'local'
+        shell: bash
+        env:
+          BOT_API_COMMIT: 5df614c91dab8662cfbb24a501ec89949fdcfebb # Bot API 10.5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 libc++-18-dev libc++abi-18-dev ninja-build gperf libssl-dev zlib1g-dev
+          source_dir="$RUNNER_TEMP/peakit-telegram-bot-api"
+          git init "$source_dir"
+          git -C "$source_dir" fetch --depth 1 https://github.com/tdlib/telegram-bot-api.git "$BOT_API_COMMIT"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          git -C "$source_dir" submodule update --init --recursive --depth 1
+          CXXFLAGS='-stdlib=libc++' cmake -S "$source_dir" -B "$source_dir/build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_CXX_FLAGS_RELEASE='-O1 -DNDEBUG'
+          cmake --build "$source_dir/build" --target telegram-bot-api --parallel 2
+          "$source_dir/build/telegram-bot-api" --version
+
+      - name: Отправить APK и зафиксировать подтверждение Telegram
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}
+          APK_NAME: ${{ needs.build.outputs.apk }}
+          APK_SHA256: ${{ needs.build.outputs.sha256 }}
+          BUILD_NUMBER: ${{ needs.build.outputs.number }}
+          PUBLIC_NAME: ${{ needs.build.outputs.public_name }}
+        run: |
+          exec python3 tool/beta_telegram.py publish \
+            --server "$RUNNER_TEMP/peakit-telegram-bot-api/build/telegram-bot-api" \
+            --apk "$RUNNER_TEMP/peakit-beta/$APK_NAME" --sha256 "$APK_SHA256" \
+            --number "$BUILD_NUMBER" --public-name "$PUBLIC_NAME"
