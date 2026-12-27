@@ -12,17 +12,16 @@ int nowMs() => DateTime.now().millisecondsSinceEpoch;
 Day today() => civil(DateTime.now());
 String uid() => '${nowMs()}-${Random.secure().nextInt(1 << 32)}';
 String two(int n) => n.toString().padLeft(2, '0');
-String workingSets(int count) {
-  final teen = count % 100 >= 11 && count % 100 <= 14;
-  final word = teen
-      ? 'рабочих подходов'
-      : switch (count % 10) {
-          1 => 'рабочий подход',
-          2 || 3 || 4 => 'рабочих подхода',
-          _ => 'рабочих подходов',
-        };
-  return '$count $word';
-}
+String plural(int n, String one, String few, String many) =>
+    n % 100 >= 11 && n % 100 <= 14
+    ? many
+    : switch (n % 10) {
+        1 => one,
+        2 || 3 || 4 => few,
+        _ => many,
+      };
+String workingSets(int n) =>
+    '$n ${plural(n, 'рабочий подход', 'рабочих подхода', 'рабочих подходов')}';
 
 String stamp(Day d) =>
     '${two(date(d).day)}.${two(date(d).month)}.${date(d).year}';
@@ -118,10 +117,25 @@ enum Effort {
   final String title;
 }
 
+enum Cable {
+  unknown('Не знаю', null),
+  handle('На рукояти', 1),
+  one('Плиты 1:1', 1),
+  two('Плиты 2:1', 2),
+  four('Плиты 4:1', 4);
+
+  const Cable(this.title, this.divisor);
+  final String title;
+  final int? divisor;
+}
+
 class Entry {
   // Only pre-atlas sets participate in replay of the old strength rules.
   // Store this per set: a new set may be added to an old plan or workout.
-  final bool legacyStrength;
+  final bool legacyStrength, eloV2;
+  final Cable cable;
+  final bool bothSides;
+  final String equipment;
   final Effort? effort;
   final String? suggestionId;
   final int g, reps, seconds, at;
@@ -129,6 +143,10 @@ class Entry {
   final String note;
   Entry({
     this.legacyStrength = false,
+    bool eloV2 = true,
+    this.cable = Cable.unknown,
+    this.bothSides = false,
+    this.equipment = '',
     this.effort,
     this.suggestionId,
     this.g = 0,
@@ -139,7 +157,14 @@ class Entry {
     this.assisted = false,
     this.note = '',
     int? at,
-  }) : at = at ?? nowMs();
+  }) : eloV2 = !legacyStrength && eloV2,
+       at = at ?? nowMs();
+  Iterable<String> get conditions sync* {
+    if (cable != Cable.unknown) yield cable.title;
+    if (bothSides) yield 'Обе стороны';
+    if (equipment.isNotEmpty) yield equipment;
+  }
+
   int? get best => warm || assisted ? null : estimate(g, reps);
   bool valid(Format f) =>
       (!warm || effort == null) &&
@@ -150,7 +175,7 @@ class Entry {
       (f.timed
           ? seconds > 0 && seconds <= 86400 && reps == 0
           : reps > 0 && reps <= 10000 && seconds == 0) &&
-      (!control || (!warm && !assisted && best != null));
+      (!control || (!warm && !assisted && (eloV2 ? reps > 0 : best != null)));
   Json toJson() => {
     'g': g,
     'reps': reps,
@@ -160,12 +185,21 @@ class Entry {
     if (suggestionId != null) 'suggestionId': suggestionId,
     'control': control,
     if (!legacyStrength) 'strength': false,
+    if (eloV2) 'eloV2': true,
+    if (cable != Cable.unknown) 'cable': cable.name,
+    if (bothSides) 'bothSides': true,
+    if (equipment.isNotEmpty) 'equipment': equipment,
     'assisted': assisted,
     'note': note,
     'at': at,
   };
   factory Entry.read(Json j) => Entry(
     legacyStrength: !j.containsKey('strength'),
+    // Missing metadata must not turn a historical set into a new submission.
+    eloV2: j['eloV2'] ?? false,
+    cable: j['cable'] == null ? Cable.unknown : Cable.values.byName(j['cable']),
+    bothSides: j['bothSides'] ?? false,
+    equipment: j['equipment'] ?? '',
     g: j['g'],
     reps: j['reps'],
     seconds: j['sec'],
@@ -720,8 +754,6 @@ class Measure {
   factory Measure.read(Json j) => Measure(j['day'], j['type'], j['value']);
 }
 
-const maxElo = 2100;
-
 class EloCredit {
   final String id, note;
   final Day day;
@@ -793,7 +825,8 @@ class Slot {
 }
 
 enum AppBackground {
-  black('Чёрный'),
+  // The enum name is persisted in journals and exported backups.
+  black('Графит'),
   mountain('Скала');
 
   const AppBackground(this.title);
@@ -816,6 +849,7 @@ class Journal {
   AppBackground background = AppBackground.black;
   GlassPreferences glass = defaultGlass;
   String name = '';
+  int? heightCm;
   int avatar = 0, rest = 90, lastClock = 0;
   bool lb = false, sound = true, vibrate = true, auto = true;
   List<Exercise> custom = [];
@@ -837,7 +871,8 @@ class Journal {
   void _cancelStarts(String id, Day day, {bool stopActive = false}) {
     transfers.removeWhere((from, _) => from > day && active(from)?.id == id);
     schedule.removeWhere((from, plan) => from > day && plan == id);
-    if (stopActive && active(day)?.id == id) {
+    final restored = active(day + 1)?.id;
+    if ((stopActive && restored == id) || deletedPlans.contains(restored)) {
       schedule.putIfAbsent(day + 1, () => '');
     }
     transfers.removeWhere((_, to) => to > day && scheduledSlot(to) != null);
@@ -914,6 +949,21 @@ class Journal {
   Session? draft;
   List<Measure> body = [];
   List<Period> periods = [];
+  // Absent in older diaries. A switch changes only the chosen calculation.
+  int sportVersion = 2;
+  bool get usesSport => current == null || sportVersion == 3;
+  // null means the diary has never switched versions. An empty snapshot
+  // prevents a later switch from importing levels earned by manual credits.
+  Map<int, Day>? priorAwards;
+  void switchRating(Map<int, Day> earned) {
+    priorAwards ??= {
+      if (sportVersion == 2)
+        for (final e in earned.entries)
+          if (e.key >= 7 && e.key <= 9) e.key: e.value,
+    };
+    sportVersion = sportVersion == 3 ? 2 : 3;
+  }
+
   String get unit => lb ? 'фунт.' : 'кг';
   String weight(int g) => '${mass(g, lb)} $unit';
   Period? get current => periods.lastOrNull;
@@ -1064,6 +1114,10 @@ class Journal {
 
   Json meta() => {
     'name': name,
+    if (sportVersion != 2) 'sportVersion': sportVersion,
+    if (priorAwards case final snapshot?)
+      'priorAwards': snapshot.map((k, v) => MapEntry('$k', v)),
+    if (heightCm != null) 'heightCm': heightCm,
     'avatar': avatar,
     'lb': lb,
     'background': background.name,
@@ -1093,7 +1147,9 @@ class Journal {
   Json toJson() => {...meta(), 'history': history, 'draft': draft};
   factory Journal.read(Json j) {
     final data = Journal()
+      ..sportVersion = j['sportVersion'] ?? 2
       ..name = j['name']
+      ..heightCm = j['heightCm']
       ..avatar = j['avatar']
       ..lb = j['lb']
       ..background =
@@ -1117,6 +1173,12 @@ class Journal {
       ..periods = rows(j['periods'], Period.read)
       ..history = rows(j['history'], Session.read)
       ..draft = j['draft'] == null ? null : Session.read(j['draft']);
+    if (j.containsKey('priorAwards')) {
+      data.priorAwards = {
+        for (final e in (j['priorAwards'] as Map).entries)
+          int.parse(e.key): e.value,
+      };
+    }
     for (final seed in rows(j['bookings'] ?? [], WorkoutSeed.read)) {
       require(!data.bookings.containsKey(seed.day));
       data.bookings[seed.day] = seed;
@@ -1131,6 +1193,16 @@ class Journal {
       data.breaks[int.parse(e.key)] = e.value;
     }
     data.sort();
+    // Older versions could revive a hidden plan by cancelling its successor.
+    // A clock rollback must never detach a recorded workout from its slot.
+    final day = max(
+      today(),
+      max(data.history.lastOrNull?.day ?? 0, data.draft?.day ?? 0),
+    );
+    final tomorrow = data.active(day + 1);
+    if (tomorrow != null && data.deletedPlans.contains(tomorrow.id)) {
+      data._cancelStarts(tomorrow.id, day);
+    }
     return data;
   }
   void sort() {

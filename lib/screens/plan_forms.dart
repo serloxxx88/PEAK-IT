@@ -15,7 +15,7 @@ Widget _submit(String text, VoidCallback? save, String? error) => Column(
   children: [
     if (error != null) ...[
       Semantics(liveRegion: true, child: label(error, color: red)),
-      gap(6),
+      gap(Space.small),
     ],
     action(text, save, accent: true),
   ],
@@ -35,34 +35,65 @@ Widget markerPicker(Marker selected, ValueChanged<Marker> onChanged) => Column(
         'Красная',
       ][selected.index],
     ),
-    Row(
-      children: [
-        for (final m in Marker.values)
-          Expanded(
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              tooltip: const [
-                'Без метки',
-                'Серебристая',
-                'Зелёная',
-                'Жёлтая',
-                'Оранжевая',
-                'Красная',
-              ][m.index],
-              isSelected: m == selected,
-              onPressed: () => onChanged(m),
-              icon: Icon(
-                m == Marker.none ? Icons.block : Icons.circle,
-                color: markerColor(m),
+    LayoutBuilder(
+      builder: (context, bounds) {
+        final columns = bounds.maxWidth < Marker.values.length * Space.touch
+            ? 3
+            : Marker.values.length;
+        return Wrap(
+          runSpacing: Space.small,
+          children: [
+            for (final m in Marker.values)
+              SizedBox(
+                width: bounds.maxWidth / columns,
+                height: Space.touch,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  tooltip: const [
+                    'Без метки',
+                    'Серебристая',
+                    'Зелёная',
+                    'Жёлтая',
+                    'Оранжевая',
+                    'Красная',
+                  ][m.index],
+                  isSelected: m == selected,
+                  onPressed: () => onChanged(m),
+                  icon: Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: m == selected
+                          ? Border.all(color: Colors.white)
+                          : null,
+                    ),
+                    child: CircleAvatar(
+                      radius: 13,
+                      backgroundColor: m == Marker.none
+                          ? AppColors.panel
+                          : markerColor(m),
+                      child: m == Marker.none
+                          ? const Icon(
+                              Icons.remove,
+                              size: 18,
+                              color: Colors.white,
+                            )
+                          : m == selected
+                          ? const Icon(
+                              Icons.check,
+                              size: 16,
+                              color: Colors.black,
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
               ),
-              selectedIcon: Icon(
-                m == Marker.none ? Icons.do_not_disturb_on : Icons.check_circle,
-                color: markerColor(m),
-                size: 30,
-              ),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     ),
   ],
 );
@@ -83,7 +114,6 @@ Future<T?> _selectOption<T>(
     child: GlassPanel(
       raised: true,
       frosted: true,
-      tint: const Color(0x9E18181B),
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
       child: SingleChildScrollView(
         child: Column(
@@ -100,6 +130,9 @@ Future<T?> _selectOption<T>(
             ),
             for (final entry in options.entries)
               ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.page,
+                ),
                 leading: Icon(
                   entry.key == current
                       ? Icons.radio_button_checked
@@ -241,10 +274,8 @@ class _DetailsFormState extends State<_DetailsForm> {
     return page(
       isDay ? 'День' : 'Программа',
       [
-        gap(6),
         field(name, isDay ? 'Название дня' : 'Название программы'),
-
-        gap(16),
+        gap(Space.field),
         field(description, 'Краткое описание', lines: 2),
         gap(),
         if (!isDay) ...[
@@ -257,7 +288,8 @@ class _DetailsFormState extends State<_DetailsForm> {
           const Divider(),
           section('Дата и время составления'),
           Wrap(
-            spacing: 10,
+            spacing: Space.small,
+            runSpacing: Space.small,
             children: [
               TextButton.icon(
                 onPressed: () => chooseTime(true),
@@ -274,6 +306,7 @@ class _DetailsFormState extends State<_DetailsForm> {
         ],
         markerPicker(info.marker, (m) => setState(() => info.marker = m)),
       ],
+      topPadding: Space.top,
       actions: [
         IconButton(
           tooltip: 'Готово',
@@ -519,7 +552,7 @@ class _ExerciseFormState extends State<_ExerciseForm> {
       ],
 
       section('Отдых после'),
-      GlassPanel(
+      contentPanel(
         child: Column(
           children: [
             for (final (i, stage) in stages.indexed) ...[

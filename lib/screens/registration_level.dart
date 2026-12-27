@@ -11,6 +11,8 @@ class _LevelFields extends StatelessWidget {
     required this.layout,
     required this.busy,
     required this.weight,
+    required this.height,
+    required this.heightFocus,
     required this.group,
     required this.adult,
     required this.onChange,
@@ -21,41 +23,143 @@ class _LevelFields extends StatelessWidget {
   final _Layout layout;
   final bool busy, adult;
   final String group;
-  final TextEditingController weight;
+  final TextEditingController weight, height;
+  final FocusNode heightFocus;
   final void Function(String, bool) onChange;
   final VoidCallback? submit;
   final Widget? error;
 
   Widget _choice(BuildContext context, String code, String text) {
     final active = group == code;
-    return Expanded(
-      child: Semantics(
-        selected: active,
-        inMutuallyExclusiveGroup: true,
-        child: OutlinedButton(
-          onPressed: () {
-            FocusScope.of(context).unfocus();
-            onChange(code, adult);
-          },
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 54),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-            foregroundColor: active ? orange : AppColors.text,
-            backgroundColor: active ? const Color(0xff3d2418) : AppColors.field,
-            side: BorderSide(color: active ? orange : line),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (active) ...[const Icon(Icons.check_rounded), gap(8)],
-              Flexible(child: Text(text, style: const TextStyle(fontSize: 16))),
-            ],
+    return Semantics(
+      selected: active,
+      inMutuallyExclusiveGroup: true,
+      child: OutlinedButton(
+        onPressed: () {
+          FocusScope.of(context).unfocus();
+          onChange(code, adult);
+        },
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          foregroundColor: active ? orange : AppColors.text,
+          backgroundColor: active ? const Color(0xff3d2418) : AppColors.field,
+          side: BorderSide(color: active ? orange : line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (active) ...[
+              const Icon(Icons.check_rounded, size: 24),
+              gap(Space.small),
+            ],
+            Flexible(child: Text(text, style: const TextStyle(fontSize: 16))),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _choices() => LayoutBuilder(
+    builder: (context, bounds) {
+      const style = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
+      final width = math.max(
+        textWidth(context, 'Мужской', style),
+        textWidth(context, 'Женский', style),
+      );
+      // Measure both labels with a checkmark before the first selection.
+      final stack =
+          (bounds.maxWidth - Space.small) / 2 < width + 24 + Space.small + 12;
+      final choices = [
+        _choice(context, 'M', 'Мужской'),
+        _choice(context, 'F', 'Женский'),
+      ];
+      if (stack) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [choices.first, gap(Space.small), choices.last],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: choices.first),
+          gap(Space.small),
+          Expanded(child: choices.last),
+        ],
+      );
+    },
+  );
+
+  Widget _measurement(
+    BuildContext context, {
+    required bool isWeight,
+    required bool invalid,
+  }) {
+    final controller = isWeight ? weight : height;
+    final title = isWeight ? 'Масса тела' : 'Рост';
+    final unit = isWeight ? 'кг' : 'см';
+    return Column(
+      key: ObjectKey(controller),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: label(title, size: 15, color: AppColors.text, bold: true),
+        ),
+        gap(8),
+        Semantics(
+          label: '$title, $unit',
+          child: TextField(
+            key: ValueKey(
+              isWeight ? 'registration-weight' : 'registration-height',
+            ),
+            controller: controller,
+            focusNode: isWeight ? null : heightFocus,
+            autofillHints: null,
+            keyboardType: TextInputType.numberWithOptions(decimal: isWeight),
+            textInputAction: isWeight
+                ? TextInputAction.next
+                : TextInputAction.done,
+            onEditingComplete: isWeight ? heightFocus.requestFocus : null,
+            onTapOutside: (_) => FocusScope.of(context).unfocus(),
+            onChanged: (_) => onChange(group, adult),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            decoration: InputDecoration(
+              hintText: isWeight ? 'Введите вес' : 'Необязательно',
+              constraints: const BoxConstraints(minHeight: 56),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 11,
+              ),
+              enabledBorder: _accessBorder(
+                active: isWeight && controller.text.isEmpty,
+                invalid: invalid,
+              ),
+              focusedBorder: _accessBorder(active: true, invalid: invalid),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  label(unit, size: 16),
+                  if (controller.text.isEmpty)
+                    gap(16)
+                  else
+                    IconButton(
+                      tooltip: isWeight ? 'Очистить массу' : 'Очистить рост',
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () {
+                        controller.clear();
+                        onChange(group, adult);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -63,7 +167,9 @@ class _LevelFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = RegistrationLevel.parseWeight(weight.text);
     final invalid = weight.text.isNotEmpty && g == null;
-    final theme = Theme.of(context).inputDecorationTheme;
+    final invalidHeight =
+        height.text.trim().isNotEmpty &&
+        RegistrationLevel.parseHeight(height.text) == null;
     final keyboard = layout == _Layout.keyboard;
     final narrow = layout == _Layout.narrow;
     final categoryLabel = g == null ? null : categoryText(category(g));
@@ -74,68 +180,33 @@ class _LevelFields extends StatelessWidget {
           const _Heading('Создаём аккаунт', form: true),
           gap(25),
           label('Весовая категория $categoryLabel', size: 16),
-          gap(80),
+          gap(narrow || keyboard ? Space.section : 80),
           const CircularProgressIndicator(color: orange),
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return _formWithActions(
+      [
         if (!keyboard) ...[
           const _Heading('Ваш уровень', form: true),
           gap(14),
-          label(
-            'Масса тела определяет весовую категорию.\nПол нужен для сравнения результатов.',
-            size: 16,
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: label(
+              'Масса тела определяет весовую категорию.\nПол нужен для сравнения результатов.',
+              size: 16,
+            ),
           ),
-          gap(narrow ? 18 : 35),
+          gap(narrow ? 12 : 22),
         ],
-        label('Масса тела', size: 15, color: AppColors.text, bold: true),
-        gap(8),
-        TextField(
-          key: const ValueKey('registration-weight'),
-          controller: weight,
-          autofillHints: null,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          textInputAction: TextInputAction.done,
-          onTapOutside: (_) => FocusScope.of(context).unfocus(),
-          onChanged: (_) => onChange(group, adult),
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          decoration: InputDecoration(
-            hintText: 'Введите вес',
-            constraints: const BoxConstraints(minHeight: 62),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 15,
-            ),
-            enabledBorder: invalid
-                ? theme.errorBorder
-                : weight.text.isEmpty
-                ? theme.focusedBorder
-                : null,
-            focusedBorder: invalid ? theme.errorBorder : null,
-            suffixIcon: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                label('кг', size: 16),
-                if (weight.text.isEmpty)
-                  gap(16)
-                else
-                  IconButton(
-                    tooltip: 'Очистить массу',
-                    icon: const Icon(Icons.close, size: 20),
-                    onPressed: () {
-                      weight.clear();
-                      onChange(group, adult);
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ),
+        _measurement(context, isWeight: true, invalid: invalid),
         Padding(
-          padding: const EdgeInsets.only(left: 2, top: 7),
+          padding: EdgeInsets.fromLTRB(
+            Space.inset,
+            narrow ? 8 : 12,
+            Space.inset,
+            0,
+          ),
           child: Semantics(
             liveRegion: true,
             child: categoryLabel == null
@@ -148,13 +219,15 @@ class _LevelFields extends StatelessWidget {
                   )
                 : Wrap(
                     alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 8,
+                    runSpacing: Space.inset,
                     children: [
                       label('Весовая категория', size: 14),
                       Text(
                         categoryLabel,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFFFF9858),
                         ),
@@ -163,20 +236,30 @@ class _LevelFields extends StatelessWidget {
                   ),
           ),
         ),
-        gap(narrow ? 18 : 42),
-        const Text(
-          'Пол',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        gap(narrow ? 12 : 18),
+        _measurement(context, isWeight: false, invalid: invalidHeight),
+        if (invalidHeight) ...[
+          gap(Space.small),
+          Semantics(
+            liveRegion: true,
+            child: label(
+              'Укажите рост в целых сантиметрах от 1 до 300',
+              size: 13,
+              color: red,
+            ),
+          ),
+        ],
+        gap(narrow ? 12 : 18),
+        const Padding(
+          padding: EdgeInsets.only(left: 4),
+          child: Text(
+            'Пол',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
         ),
         gap(10),
-        Row(
-          children: [
-            _choice(context, 'M', 'Мужской'),
-            gap(10),
-            _choice(context, 'F', 'Женский'),
-          ],
-        ),
-        gap(30),
+        _choices(),
+        gap(narrow ? 12 : 18),
         MergeSemantics(
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
@@ -189,7 +272,7 @@ class _LevelFields extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 22,
+                    width: 30,
                     child: Checkbox(
                       value: adult,
                       activeColor: orange,
@@ -219,10 +302,16 @@ class _LevelFields extends StatelessWidget {
           ),
         ),
         ?error,
-        if (!keyboard) ...[
-          gap(narrow ? 32 : 97),
-          action('Создать аккаунт', submit, accent: submit != null),
-        ],
+        if (!keyboard) gap(20),
+      ],
+      [
+        if (!keyboard)
+          action(
+            'Создать аккаунт',
+            submit,
+            accent: submit != null,
+            fontSize: 17,
+          ),
       ],
     );
   }

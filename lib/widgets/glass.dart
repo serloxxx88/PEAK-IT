@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../core/app_colors.dart';
 import '../domain/journal.dart';
 
 /// The editor overrides this scope for its preview only.
@@ -28,27 +29,24 @@ extension GlassAppearance on GlassPreferences {
     final t = transparency / defaultGlass.transparency;
     var fill = tint;
     if (t < 1 && !selected) {
-      fill = Color.alphaBlend(
-        tint,
-        const Color(0xFF202126).withValues(alpha: 1 - t),
-      );
+      fill = Color.alphaBlend(tint, AppColors.panel.withValues(alpha: 1 - t));
     } else if (t > 1 && !selected) {
       // Keep modal text readable even if the user removes all dock tint.
       final fraction =
           (transparency - defaultGlass.transparency) /
           (100 - defaultGlass.transparency);
       fill = tint.withValues(
-        alpha: tint.a * (1 - fraction * (frosted ? .4 : 1)),
+        alpha: tint.a * (1 - fraction * (frosted ? .12 : 1)),
       );
     }
     final light = (brightness - defaultGlass.brightness) / 50;
     if (selected) {
-      return tint.withValues(alpha: tint.a * (1 + light * .6));
+      return tint.withValues(alpha: tint.a * (1 + light * .20));
     }
     if (light == 0) return fill;
     final target = light > 0 ? Colors.white : Colors.black;
     // Keep pale text legible when the user chooses dense, bright glass.
-    final gain = .43 - .26 * fill.a;
+    final gain = .13 - .04 * fill.a;
     return Color.lerp(
       fill,
       target.withValues(alpha: fill.a),
@@ -57,69 +55,75 @@ extension GlassAppearance on GlassPreferences {
   }
 }
 
-/// Static groups use local lighting. Only floating sheets request their own
-/// blur. The dock clips one shared filter across all its moving surfaces.
+/// Floating controls share one material. The dock samples its background once,
+/// while a sheet filters its own clipped bounds.
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     required this.child,
     this.radius = 14,
     this.padding = EdgeInsets.zero,
     this.tint,
-    this.onTap,
     this.raised = false,
-    this.softRim = false,
     this.interactive = false,
     this.frosted = false,
     this.selection = false,
     super.key,
   });
+  static const rail = Color(0x991F2229);
+  static const label = Color(0xFFE0E1E6);
+  static final _sheet = AppColors.panel.withAlpha(0xD9);
+  static const _control = Color(0xC528292F);
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry padding;
-  final bool raised, softRim, interactive, frosted, selection;
+  final bool raised, interactive, frosted, selection;
   final Color? tint;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final contrast = MediaQuery.highContrastOf(context);
     final style = GlassStyle.of(context);
     final corners = BorderRadius.circular(radius);
-    final base =
-        tint ?? (raised ? const Color(0x872D2D31) : const Color(0x75242428));
-    final content = Padding(padding: padding, child: child);
+    final base = tint ?? (frosted ? _sheet : _control);
+    final opaque = contrast || style.transparency == 0;
+    final fill = style.surface(
+      base,
+      frosted: frosted || tint == null,
+      selected: selection,
+    );
+    // Keep an opaque, independently visible selection in accessibility mode.
+    final Color color;
+    if (contrast) {
+      color = selection ? const Color(0xFF51535D) : const Color(0xFF101115);
+    } else if (selection && opaque) {
+      color = const Color(0xFF484A53);
+    } else if (!selection && !style.filtersEnabled) {
+      color = fill.withAlpha(255);
+    } else {
+      color = fill;
+    }
     final panel = Material(
-      color: contrast
-          ? const Color(0xFF202024)
-          : style.surface(base, frosted: frosted, selected: selection),
+      color: color,
       animationDuration: Duration.zero,
       borderRadius: corners,
       clipBehavior: Clip.antiAlias,
-      child: onTap == null
-          ? content
-          : InkWell(
-              borderRadius: corners,
-              onTap: onTap,
-              splashFactory: NoSplash.splashFactory,
-              highlightColor: Colors.white10,
-              child: content,
-            ),
+      child: Padding(padding: padding, child: child),
     );
     final surface = CustomPaint(
       foregroundPainter: _GlassOptics(
-        radius,
-        raised,
-        contrast,
-        style.brightness,
-        softRim: softRim,
+        radius: radius,
+        contrast: contrast,
+        selection: selection,
+        brightness: style.brightness,
+        raised: raised,
       ),
       child: frosted && !contrast && style.filtersEnabled
           ? ClipRRect(
               borderRadius: corners,
               child: BackdropFilter(
                 filter: ui.ImageFilter.blur(
-                  sigmaX: 10 * style.blur / defaultGlass.blur,
-                  sigmaY: 10 * style.blur / defaultGlass.blur,
+                  sigmaX: 18 * style.blur / defaultGlass.blur,
+                  sigmaY: 18 * style.blur / defaultGlass.blur,
                   tileMode: TileMode.clamp,
                 ),
                 child: panel,
@@ -127,28 +131,25 @@ class GlassPanel extends StatelessWidget {
             )
           : panel,
     );
-    if (contrast ||
-        (!interactive && onTap == null) ||
-        MediaQuery.disableAnimationsOf(context)) {
+    if (!interactive || opaque || MediaQuery.disableAnimationsOf(context)) {
       return surface;
     }
     return _ContactLight(radius: radius, child: surface);
   }
 }
 
-/// A grazing reflection, inner bevel and two narrow highlights. They are
-/// painted directly into a rounded rect, without creating an offscreen layer.
+/// One directional edge light. No extra blurred layers or full-screen saveLayer.
 class _GlassOptics extends CustomPainter {
-  const _GlassOptics(
-    this.radius,
-    this.raised,
-    this.contrast,
-    this.brightness, {
-    required this.softRim,
+  const _GlassOptics({
+    required this.radius,
+    required this.raised,
+    required this.selection,
+    required this.contrast,
+    required this.brightness,
   });
   final int brightness;
   final double radius;
-  final bool raised, contrast, softRim;
+  final bool raised, selection, contrast;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,168 +159,64 @@ class _GlassOptics extends CustomPainter {
       rect,
       Radius.circular(radius),
     ).scaleRadii();
-    final paint = Paint();
+    final paint = Paint()..style = PaintingStyle.stroke;
     if (contrast) {
+      final width = selection ? 2.0 : 1.0;
       paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = Colors.white60;
-      canvas.drawRRect(shape.deflate(.6), paint);
+        ..strokeWidth = width
+        ..color = selection ? Colors.white : Colors.white60;
+      canvas.drawRRect(shape.deflate(width / 2), paint);
       return;
     }
-    paint.color = Colors.white.withValues(
-      alpha: (.3 + .7 * brightness / 50).clamp(0, 1),
-    );
-    final width = (raised ? .8 : .6) * (brightness > 50 ? brightness / 50 : 1);
-    if (softRim && size.shortestSide >= 16) {
-      _paintSoftRim(canvas, shape, paint, width);
-      return;
-    }
-    // The reflected band is narrow. Most of the surface transmits the
-    // backdrop, especially around the active lens.
-    if (raised) {
-      const band = 3.0;
-      final k = (band / size.height).clamp(0.0, .38);
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = band
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: const [
-            Color(0x30FFFFFF),
-            Color(0x00FFFFFF),
-            Color(0x00000000),
-            Color(0x38000000),
-          ],
-          stops: [0, k, 1 - k, 1],
-        ).createShader(rect);
-      canvas.drawRRect(shape.deflate(band / 2), paint);
-    }
+
+    // Keep the reflection on the perimeter so it never washes out the type.
+    final gain = .38 + .62 * brightness / 50;
+    final band = (raised ? 4.0 : 2.0).clamp(0.0, size.shortestSide / 3);
+    final k = band / size.height;
     paint
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
+      ..color = Colors.white.withValues(alpha: (.72 * gain).clamp(0, 1))
+      ..strokeWidth = band
       ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [
+          Color(0x42FFFFFF),
+          Color(0x00FFFFFF),
+          Color(0x00000000),
+          Color(0x46000000),
+        ],
+        stops: [0, k, 1 - k, 1],
+      ).createShader(rect);
+    canvas.drawRRect(shape.deflate(band / 2), paint);
+
+    final width = selection ? .8 : 1.0;
+    paint
+      ..strokeWidth = width
+      ..shader = const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: raised
-            ? const [
-                Color(0x81FFFFFF),
-                Color(0x3AFFFFFF),
-                Color(0x15FFFFFF),
-                Color(0x3AFFFFFF),
-                Color(0x74FFFFFF),
-              ]
-            : const [
-                Color(0x47FFFFFF),
-                Color(0x22FFFFFF),
-                Color(0x0FFFFFFF),
-                Color(0x22FFFFFF),
-                Color(0x39FFFFFF),
-              ],
-        stops: const [0, .16, .51, .84, 1],
+        colors: [
+          Color(0xBCFFFFFF),
+          Color(0x36FFFFFF),
+          Color(0x16FFFFFF),
+          Color(0x30FFFFFF),
+          Color(0x92FFFFFF),
+        ],
+        stops: [0, .22, .52, .78, 1],
       ).createShader(rect);
     canvas.drawRRect(shape.deflate(width / 2), paint);
-  }
-
-  // Pixso «Мягкий объём стекла». Keep the falloff in logical pixels even
-  // when the rows shrink. Only the rim is painted over the scrolling grid.
-  void _paintSoftRim(Canvas canvas, RRect shape, Paint paint, double width) {
-    final w = shape.width, h = shape.height;
-    void band(
-      double thickness,
-      Offset end,
-      List<Color> colors,
-      List<double> stops,
-    ) {
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = thickness
-        ..shader = ui.Gradient.linear(Offset.zero, end, colors, stops);
-      canvas.drawRRect(shape.deflate(thickness / 2), paint);
-    }
-
-    band(
-      8,
-      Offset(0, h),
-      const [
-        Color(0x49FFFFFF),
-        Color(0x26FFFFFF),
-        Color(0x14FFFFFF),
-        Color(0x07FFFFFF),
-        Color(0x00FFFFFF),
-        Color(0x00000000),
-        Color(0x0C000000),
-        Color(0x2B000000),
-        Color(0x60000000),
-      ],
-      [
-        0,
-        1.35 / h,
-        3 / h,
-        5 / h,
-        7.6 / h,
-        1 - 8 / h,
-        1 - 5 / h,
-        1 - 2.45 / h,
-        1,
-      ],
-    );
-    band(
-      5.35,
-      Offset(w, 0),
-      const [
-        Color(0x24FFFFFF),
-        Color(0x11FFFFFF),
-        Color(0x06FFFFFF),
-        Color(0x00FFFFFF),
-        Color(0x00FFFFFF),
-        Color(0x05FFFFFF),
-        Color(0x0CFFFFFF),
-        Color(0x1EFFFFFF),
-      ],
-      [0, 1.6 / w, 3.3 / w, 5.35 / w, 1 - 5.35 / w, 1 - 3 / w, 1 - 1.6 / w, 1],
-    );
-    // Pixso's diagonal blends equally along each axis (x/w + y/h) / 2.
-    final diagonal = Offset(h, w) * (2 * w * h / (w * w + h * h));
-    band(
-      2.2,
-      diagonal,
-      const [
-        Color(0x28FFFFFF),
-        Color(0x0DFFFFFF),
-        Color(0x00FFFFFF),
-        Color(0x00FFFFFF),
-        Color(0x0CFFFFFF),
-        Color(0x1CFFFFFF),
-      ],
-      const [0, .11, .235, .8, .94, 1],
-    );
-    band(
-      width,
-      diagonal,
-      const [
-        Color(0x8CFFFFFF),
-        Color(0x46FFFFFF),
-        Color(0x19FFFFFF),
-        Color(0x3DFFFFFF),
-        Color(0x80FFFFFF),
-      ],
-      const [0, .16, .51, .84, 1],
-    );
   }
 
   @override
   bool shouldRepaint(_GlassOptics old) =>
       old.radius != radius ||
       old.raised != raised ||
-      old.softRim != softRim ||
+      old.selection != selection ||
       old.contrast != contrast ||
       old.brightness != brightness;
 }
 
-/// The response is shared by all controls in a group (including the 42 days).
-/// Only this overlay animates. Dragging cancels the light before scrolling.
+/// Only the contact light animates. Dragging cancels it before scrolling.
 class _ContactLight extends StatefulWidget {
   const _ContactLight({required this.child, required this.radius});
   final Widget child;

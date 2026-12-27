@@ -19,7 +19,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
         selected: selected,
         inMutuallyExclusiveGroup: true,
         button: true,
-        child: GlassPanel(
+        child: contentPanel(
           key: ValueKey('background-${value.name}'),
           radius: 18,
           raised: selected,
@@ -35,7 +35,7 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
                 AspectRatio(
                   aspectRatio: .8,
                   child: ColoredBox(
-                    color: Colors.black,
+                    color: AppColors.background,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -133,6 +133,7 @@ class _GlassSettingsState extends State<GlassSettings> {
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
           spacing: 6,
+          runSpacing: Space.inset,
           children: [
             Text(
               name,
@@ -142,6 +143,7 @@ class _GlassSettingsState extends State<GlassSettings> {
               '$value %',
               style: const TextStyle(
                 color: Colors.white,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -149,16 +151,19 @@ class _GlassSettingsState extends State<GlassSettings> {
           ],
         ),
       ),
-      Semantics(
-        label: name,
-        child: Slider(
-          key: ValueKey(name),
-          max: 100,
-          value: value.toDouble(),
-          semanticFormatterCallback: (v) => '${v.round()} %',
-          onChanged: (v) {
-            if (v.round() != value) setState(() => update(v.round()));
-          },
+      SizedBox(
+        height: kMinInteractiveDimension,
+        child: Semantics(
+          label: name,
+          child: Slider(
+            key: ValueKey(name),
+            max: 100,
+            value: value.toDouble(),
+            semanticFormatterCallback: (v) => '${v.round()} %',
+            onChanged: (v) {
+              if (v.round() != value) setState(() => update(v.round()));
+            },
+          ),
         ),
       ),
     ],
@@ -167,6 +172,7 @@ class _GlassSettingsState extends State<GlassSettings> {
   @override
   Widget build(BuildContext context) {
     final contrast = MediaQuery.highContrastOf(context);
+    final compact = MediaQuery.sizeOf(context).height < 840;
     final (:brightness, :transparency, :blur) = draft;
     return _AppearanceEditor(
       title: 'Liquid Glass',
@@ -177,11 +183,12 @@ class _GlassSettingsState extends State<GlassSettings> {
       controls: [
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: 5,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            trackHeight: 6,
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 24),
             inactiveTrackColor: const Color(0xFF3B3B40),
             thumbColor: Colors.white,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 12),
             overlayColor: const Color(0x22FFFFFF),
           ),
           child: box(
@@ -196,7 +203,7 @@ class _GlassSettingsState extends State<GlassSettings> {
                     blur: blur,
                   ),
                 ),
-                gap(10),
+                gap(compact ? 4 : 12),
                 control(
                   'Прозрачность',
                   transparency,
@@ -206,7 +213,7 @@ class _GlassSettingsState extends State<GlassSettings> {
                     blur: blur,
                   ),
                 ),
-                gap(10),
+                gap(compact ? 4 : 12),
                 control(
                   'Размытие',
                   blur,
@@ -218,18 +225,24 @@ class _GlassSettingsState extends State<GlassSettings> {
                 ),
               ],
             ),
-            padding: 18,
           ),
         ),
-        gap(16),
+        gap(compact ? 14 : 20),
         label(
           contrast
               ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
               : 'Размытие меняет фон панели и всплывающих окон. Выберите 0 %, чтобы его отключить.',
           size: 14,
         ),
-        gap(18),
+        gap(compact ? 10 : 24),
         TextButton.icon(
+          style: TextButton.styleFrom(
+            disabledForegroundColor: muted,
+            textStyle: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
           onPressed: draft == defaultGlass
               ? null
               : () => setState(() => draft = defaultGlass),
@@ -299,7 +312,7 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
         actions: [
           TextButton(
             onPressed: saving ? null : save,
-            child: const Text('Готово'),
+            child: const Text('Готово', style: TextStyle(fontSize: 16)),
           ),
         ],
       ),
@@ -309,18 +322,26 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
           builder: (context, bounds) {
             final bottom = MediaQuery.paddingOf(context).bottom;
             if (widget.showPreviewFirst) {
+              final compact = MediaQuery.sizeOf(context).height < 840;
               return AbsorbPointer(
                 absorbing: saving,
                 child: ListView(
                   padding: EdgeInsets.only(bottom: bottom + 18),
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(
+                        20,
+                        Space.top,
+                        20,
+                        Space.small,
+                      ),
                       child: title('Предпросмотр'),
                     ),
                     SizedBox(
                       height:
-                          286 + LiquidDock.extent(context) - LiquidDock.height,
+                          (compact ? 264 : 286) +
+                          LiquidDock.extent(context) -
+                          LiquidDock.height,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -330,13 +351,16 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Colors.black],
+                                colors: [
+                                  Colors.transparent,
+                                  AppColors.background,
+                                ],
                                 stops: [.82, 1],
                               ),
                             ),
                           ),
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 18),
+                            padding: EdgeInsets.only(bottom: compact ? 14 : 18),
                             child: MediaQuery.removePadding(
                               context: context,
                               removeBottom: true,
@@ -359,24 +383,32 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
               );
             }
             final inset = bottom + 8 + LiquidDock.extent(context);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                ScrollEdge(
-                  inset: inset,
-                  background: widget.background == AppBackground.black
-                      ? AppColors.background
-                      : null,
-                  child: AbsorbPointer(
-                    absorbing: saving,
-                    child: ListView(
-                      padding: EdgeInsets.fromLTRB(18, 24, 18, inset + 32),
-                      children: widget.controls,
+            return GlassStyle(
+              values: widget.glass,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ScrollEdge(
+                    inset: inset,
+                    background: widget.background == AppBackground.black
+                        ? AppColors.background
+                        : null,
+                    child: AbsorbPointer(
+                      absorbing: saving,
+                      child: ListView(
+                        padding: EdgeInsets.fromLTRB(
+                          Space.page,
+                          Space.section,
+                          Space.page,
+                          inset + 32,
+                        ),
+                        children: widget.controls,
+                      ),
                     ),
                   ),
-                ),
-                GlassStyle(values: widget.glass, child: const _GlassPreview()),
-              ],
+                  const _GlassPreview(),
+                ],
+              ),
             );
           },
         ),

@@ -69,7 +69,7 @@ void main() {
 
       await t.drag(find.byType(ListView), const Offset(0, 600));
       await t.pumpAndSettle();
-      await tap('Без программы');
+      await tap('Отменить выбор программы');
       await tap('Начать тренировку');
       expect(started!.source, isNull);
       expect(started!.weekday, isNull);

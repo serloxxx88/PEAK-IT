@@ -14,6 +14,40 @@ import 'package:peakit/screens/workout.dart';
 import 'package:peakit/widgets/home_rating.dart';
 
 void main() {
+  testWidgets('Unchanged weight keeps the period and manual ELO', (t) async {
+    final day = today();
+    final reading = Measure(day, 0, 72000);
+    final period = Period(
+      day,
+      1,
+      80,
+      'M',
+      [day],
+      credits: [EloCredit('test', day, 150, '')],
+    );
+    final previous = store.data;
+    addTearDown(() => store.data = previous);
+    store.data = Journal()
+      ..body.add(reading)
+      ..periods.add(period);
+    await t.pumpWidget(const MaterialApp(home: Measurements()));
+    await t.tap(find.text(stamp(day)).last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '72,000');
+    await t.tap(find.text('Сохранить'));
+    await t.pumpAndSettle();
+    expect(find.text('Отменить переходы'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(diary.current!.credits.single.points, 150);
+    expect(diary.body.single, same(reading));
+    await t.tap(find.text(stamp(day)).last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '73');
+    await t.tap(find.text('Сохранить'));
+    await t.pumpAndSettle();
+    expect(find.text('Отменить переходы'), findsOneWidget);
+  });
+
   test('Exercise overview groups only consecutive identical sets', () {
     final rows = [
       for (final at in [1, 2]) Entry(g: 65000, reps: 8, at: at),
@@ -35,7 +69,7 @@ void main() {
     expect(rows.length, 8);
   });
 
-  test('Rating intervals share progress up to the final ELO cap', () {
+  test('Level 10 starts at 2000 and keeps a full gauge as ELO grows', () {
     final score = Score(Period(today(), nowMs(), 80, 'M', [today()]), {
       for (final id in lifts.keys)
         id: [50000, 65000, 80000, 100000, 120000, 140000],
@@ -43,13 +77,20 @@ void main() {
     for (final (elo, rank, fraction) in [
       (0, 1, 0.0),
       (720, 4, .6),
-      (1950, 10, 0.0),
+      (1950, 9, 300 / 350),
+      (1999, 9, 349 / 350),
+      (2000, 10, 1.0),
       (2100, 10, 1.0),
+      (12000, 10, 1.0),
     ]) {
       score.manual = elo;
       expect(score.rank, rank);
       expect(score.fraction, closeTo(fraction, 1e-6));
-      if (rank == 10) expect(score.caption, 'Высший уровень');
+      if (rank == 10) {
+        expect(score.upper, isNull);
+        expect(score.caption, 'Высший уровень');
+      }
+      if (elo == 1999) expect(score.caption, 'До уровня 10 ещё 1 ELO');
     }
   });
 
@@ -101,14 +142,20 @@ void main() {
       await t.pumpWidget(const MaterialApp(home: NavigationShell()));
       await t.pumpAndSettle();
       expect(find.text('720 ELO'), findsOneWidget);
-      expect(find.text('До уровня 5 ещё 80 ELO'), findsOneWidget);
+      expect(find.text('600'), findsOneWidget);
+      expect(find.text('800'), findsOneWidget);
+      expect(find.textContaining('ещё 80 ELO'), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('До уровня 5 ещё 80 ELO')),
+        findsOneWidget,
+      );
       await t.tap(find.byTooltip('Предыдущий месяц'));
       await t.pumpAndSettle();
       final nowDate = date(d);
       final month = DateTime.utc(nowDate.year, nowDate.month - 1);
       final caption = find.text('${months[month.month - 1]} ${month.year}');
       expect(caption, findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('rating-glass')));
+      await t.tap(find.text('800'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
       expect(find.text('До уровня 5 ещё 80 ELO'), findsOneWidget);
@@ -137,7 +184,7 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 402.0]) {
+  for (final width in [320.0, 360.0, 402.0]) {
     testWidgets(
       'Bar contours stay at least 20 dp from badge through each load at $width',
       (t) async {
@@ -156,7 +203,10 @@ void main() {
           200,
           600,
           1400,
+          1999,
+          2000,
           2100,
+          12000,
           1400,
           600,
           200,
@@ -185,10 +235,19 @@ void main() {
           final count = value < 0 ? 0 : plateCount(score.rank);
           for (int i = 0; i <= 11; i++) {
             if (i > 0) await t.pump(const Duration(milliseconds: 40));
-            final edge = t.getTopLeft(find.byKey(disc)).dx;
+            final badge = t.getRect(find.byKey(disc));
+            final frame = t.getRect(find.byKey(const ValueKey('rating-glass')));
+            final edge = badge.left;
+            expect(badge.size, const Size.square(44));
+            expect(badge.center.dy - frame.top, closeTo(35, .01));
+            expect(badge.center.dx - frame.left, switch (width) {
+              320 => 97,
+              360 => 113,
+              _ => 129,
+            });
             expect(
-              edge - t.getTopLeft(find.byType(Barbell)).dx,
-              closeTo(124, .01),
+              t.getCenter(find.byType(Barbell)).dy,
+              closeTo(badge.center.dy, .01),
             );
             for (final name in [
               'bar-shaft',
@@ -196,6 +255,9 @@ void main() {
               for (int j = 1; j <= count; j++) 'plate-$j',
             ]) {
               final target = find.byKey(ValueKey(name));
+              if (name.startsWith('plate-')) {
+                expect(t.getBottomLeft(target).dx, greaterThan(frame.left));
+              }
               for (final corner in [
                 t.getTopRight(target),
                 t.getBottomRight(target),
@@ -379,12 +441,32 @@ void main() {
       await tap('Мне есть 18 лет');
       await tap('Включить рейтинг');
       expect(store.score?.period.key, 'F60');
-      expect(store.score?.rank, 1);
+      expect(store.sport?.rank, isNull);
+      expect(find.text('Собрано 0 из 4'), findsOneWidget);
       expect(diary.body.single.value, 55000);
+      await t.scrollUntilVisible(
+        find.text('Сравнить расчёты'),
+        360,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap('Сравнить расчёты');
+      await tap('Вернуть ELO 2.0');
+      expect(store.sport, isNull);
+      expect(store.score?.rank, 1);
+      await t.scrollUntilVisible(
+        find.text('Добавить ELO'),
+        -360,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap('Добавить ELO');
+      await t.enterText(find.byType(TextField).first, '0');
+      await t.pump();
+      expect(find.text('Введите целое число больше нуля'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '2101');
       await t.pump();
-      expect(find.text('Введите целое число от 1 до 2100'), findsOneWidget);
+      expect(find.text('2101 ELO'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
+      expect(store.score?.r, 0);
       await t.enterText(find.byType(TextField).first, '1250');
       await t.enterText(find.byType(TextField).last, 'Перенос');
       await t.pump();

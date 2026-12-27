@@ -1,3 +1,4 @@
+import '../domain/elo_scale.dart' show eloExercises;
 import '../ui.dart';
 import '../widgets/glass_segments.dart';
 import '../widgets/exercise_photo.dart';
@@ -54,85 +55,87 @@ class Programs extends StatelessWidget {
       final count = plan.days.length;
       final deletion = draft ? 'Удалить черновик' : 'Удалить программу';
       void open() => push(context, PlanEditor(plan, draft: draft));
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  if (plan.info.marker != Marker.none) ...[
-                    Icon(
-                      Icons.circle,
-                      color: markerColor(plan.info.marker),
-                      size: 12,
-                    ),
-                    gap(6),
-                  ],
-                  Expanded(child: metric(plan.name, size: 20)),
-                  PopupMenuButton<String>(
-                    tooltip: 'Действия · ${plan.name}',
-                    icon: const Icon(Icons.more_horiz),
-                    onSelected: (v) => v == 'open'
-                        ? open()
-                        : discard(context, plan, draft: draft),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'open',
-                        child: Text('Изменить'),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(
-                          deletion,
-                          style: const TextStyle(color: red),
-                        ),
-                      ),
-                    ],
+      return box(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (plan.info.marker != Marker.none) ...[
+                  Icon(
+                    Icons.circle,
+                    color: markerColor(plan.info.marker),
+                    size: 12,
                   ),
+                  gap(6),
                 ],
-              ),
-              label(
-                [
-                  if (draft)
-                    'Черновик'
-                  else if (plan == active)
-                    'Активна'
-                  else
-                    'Версия №${plans.indexOf(plan) + 1}',
-                  ?plan.goal?.title,
-                  '$count ${plural(count, 'день', 'дня', 'дней')}',
-                ].join(' · '),
-                color: plan == active ? green : muted,
-              ),
-              if (count > 0) ...[
-                gap(9),
-                label(
-                  (plan.days.keys.toList()..sort())
-                      .map(plan.dayName)
-                      .join('  ·  '),
+                Expanded(child: metric(plan.name, size: 20)),
+                PopupMenuButton<String>(
+                  tooltip: 'Действия · ${plan.name}',
+                  icon: const Icon(Icons.more_horiz),
+                  onSelected: (v) => v == 'open'
+                      ? open()
+                      : discard(context, plan, draft: draft),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'open', child: Text('Изменить')),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(deletion, style: const TextStyle(color: red)),
+                    ),
+                  ],
                 ),
               ],
-              if (diary.hasSchedule(plan)) label(scheduleLabel(plan)),
+            ),
+            label(
+              [
+                if (draft)
+                  'Черновик'
+                else if (plan == active)
+                  'Активна'
+                else
+                  'Версия №${plans.indexOf(plan) + 1}',
+                ?plan.goal?.title,
+                '$count ${plural(count, 'день', 'дня', 'дней')}',
+              ].join(' · '),
+              color: plan == active ? green : muted,
+            ),
+            if (count > 0) ...[
+              gap(9),
+              label(
+                (plan.days.keys.toList()..sort())
+                    .map(plan.dayName)
+                    .join('  ·  '),
+              ),
             ],
-          ),
-          tap: open,
-          padding: 14,
+            if (diary.hasSchedule(plan)) label(scheduleLabel(plan)),
+          ],
         ),
+        tap: open,
+        padding: 14,
       );
     }
 
     return page(
       'Программы',
       [
-        gap(4),
-        title('Мои программы'),
-        gap(16),
-        for (final p in diary.planDrafts.reversed) card(p, draft: true),
-        for (final p in plans.reversed) card(p),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: title('Мои программы'),
+        ),
+        gap(20),
+        for (final (i, p) in diary.planDrafts.reversed.indexed) ...[
+          if (i > 0) gap(Space.field),
+          card(p, draft: true),
+        ],
+        for (final (i, p) in plans.reversed.indexed) ...[
+          if (i > 0 || diary.planDrafts.isNotEmpty) gap(Space.field),
+          card(p),
+        ],
         if (plans.isEmpty && diary.planDrafts.isEmpty)
-          label('Создайте свою программу или выберите готовую.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+            child: label('Создайте свою программу или выберите готовую.'),
+          ),
         for (final from in changes) ...[
           gap(),
           label(
@@ -150,50 +153,62 @@ class Programs extends StatelessWidget {
               await store.change((j) => j.activate(null, today()));
             }
           }),
-        section('Готовые программы'),
-        label(
-          'Выберите шаблон и настройте упражнения, цели и расписание.',
-          size: 15,
+        section('Готовые программы', top: Space.section, bottom: Space.field),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+          child: label(
+            'Выберите шаблон и настройте упражнения, цели и расписание.',
+            size: 15,
+          ),
         ),
-        gap(24),
-        groupRows([
-          for (final p in templates)
-            actionRow(
-              p.name,
-              () => push(context, PlanEditor(p)),
-              height: 80,
-              sub:
-                  '${p.days.length} ${plural(p.days.length, 'день', 'дня', 'дней')}',
-              leading: Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: AppColors.panel,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (int i = 0; i < p.days.length.clamp(3, 7); i++)
-                      Container(
-                        width: 4,
-                        height: 20,
-                        margin: const EdgeInsets.symmetric(horizontal: 1),
-                        decoration: BoxDecoration(
-                          color: i < p.days.length ? orange : line,
-                          borderRadius: BorderRadius.circular(2),
+        gap(Space.section),
+        groupRows(
+          [
+            for (final p in templates)
+              actionRow(
+                p.name,
+                () => push(context, PlanEditor(p)),
+                height: 80,
+                horizontalPadding: 14,
+                sub:
+                    '${p.days.length} ${plural(p.days.length, 'день', 'дня', 'дней')}',
+                leading: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.panel,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (int i = 0; i < p.days.length.clamp(3, 7); i++)
+                        Container(
+                          width: p.days.length <= 4 ? 6 : 4,
+                          height: 20,
+                          margin: EdgeInsets.symmetric(
+                            horizontal: p.days.length <= 4 ? 2 : 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: i < p.days.length ? orange : Colors.white24,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ], indent: 75),
+          ],
+          indent: 14 + 46 + Space.page,
+          colors: AppColors.calendarGradient,
+        ),
       ],
+      topPadding: Space.top,
       bottom: action(
         'Создать программу',
         () => create(context),
         icon: Icons.add,
+        fontSize: 17,
         accent: true,
       ),
     );
@@ -216,39 +231,37 @@ class _Draft {
   Widget comment(BuildContext context, {int? day}) {
     final info = day == null ? current.info : current.dayInfo[day];
     final text = info?.comment ?? '';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Divider(),
-        item(
-          'Комментарий',
-          () async {
-            final edit = TextEditingController(text: text);
-            await sheet<void>(
-              context,
-              'Комментарий',
-              (c, _) => [
-                field(edit, 'Комментарий', lines: 3),
-                gap(),
-                action('Сохранить', () async {
-                  final ok = await update((p) {
-                    final target = day == null
-                        ? p.info
-                        : p.dayInfo.putIfAbsent(
-                            day,
-                            () => PlanInfo(p.dayName(day)),
-                          );
-                    target.comment = edit.text.trim();
-                  });
-                  if (ok && c.mounted) close(c);
-                }),
-              ],
-            );
-          },
-          sub: text.isEmpty ? 'Оставить комментарий…' : text,
-          tail: const Icon(Icons.edit_outlined, color: muted, size: 20),
-        ),
-      ],
+    return box(
+      item(
+        'Комментарий',
+        () async {
+          final edit = TextEditingController(text: text);
+          await sheet<void>(
+            context,
+            'Комментарий',
+            (c, _) => [
+              field(edit, 'Комментарий', lines: 3),
+              gap(),
+              action('Сохранить', () async {
+                final ok = await update((p) {
+                  final target = day == null
+                      ? p.info
+                      : p.dayInfo.putIfAbsent(
+                          day,
+                          () => PlanInfo(p.dayName(day)),
+                        );
+                  target.comment = edit.text.trim();
+                });
+                if (ok && c.mounted) close(c);
+              }),
+            ],
+          );
+        },
+        sub: text.isEmpty ? null : text,
+        color: text.isEmpty ? muted : AppColors.text,
+        tail: const Icon(Icons.article_outlined, color: muted, size: 20),
+      ),
+      padding: 0,
     );
   }
 }
@@ -434,6 +447,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   ),
                   decoration: const InputDecoration(
                     hintText: 'Название программы',
+                    maintainHintSize: false,
                     filled: false,
                     isDense: true,
                     contentPadding: EdgeInsets.zero,
@@ -443,85 +457,138 @@ class _PlanEditorState extends State<PlanEditor> {
                     ),
                   ),
                 ),
-              gap(6),
-              if (p.info.description.isNotEmpty) Text(p.info.description),
-              if (p.goal != null) label(p.goal!.title, color: Colors.white),
-              if (p.createdAt != null)
+              if (p.info.description.isNotEmpty) ...[
+                gap(Space.inset),
+                Text(p.info.description),
+              ],
+              if (p.goal != null) ...[
+                gap(Space.inset),
+                label(p.goal!.title, color: AppColors.text, size: 16),
+              ],
+              if (p.createdAt != null) ...[
+                gap(Space.inset),
                 label(
-                  '${_date(p.createdAt!)} · ${_time(p.createdAt!)}',
+                  'Создана ${_date(p.createdAt!).toLowerCase()} в ${_time(p.createdAt!)}',
                   color: markerColor(p.info.marker),
                   size: 13,
                 ),
+              ],
             ],
           ),
         ),
-        gap(14),
         heading(
           'Тренировочные дни',
           '${days.length} ${plural(days.length, 'день', 'дня', 'дней')}',
+          top: 30,
+          bottom: days.isEmpty ? 0 : 18,
+          size:
+              MediaQuery.textScalerOf(context).scale(19) * 8 >
+                  MediaQuery.sizeOf(context).width - 40
+              ? 16
+              : 19,
         ),
-        if (days.isNotEmpty)
-          groupRows([
-            for (final (i, d) in days.indexed)
-              actionRow(
-                p.dayName(d),
-                () => openDay(d),
-                height: 81,
-                leading: Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppColors.panel,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: metric(
-                    two(i + 1),
-                    size: 18,
-                    color: (p.dayInfo[d]?.marker ?? Marker.none) == Marker.none
-                        ? orange
-                        : markerColor(p.dayInfo[d]!.marker),
-                  ),
-                ),
-                sub:
-                    '${p.days[d]!.length} ${plural(p.days[d]!.length, 'упражнение', 'упражнения', 'упражнений')}',
-                trailing: PopupMenuButton<String>(
-                  tooltip: 'Действия · ${p.dayName(d)}',
-                  icon: const Icon(Icons.more_horiz),
-                  onSelected: (v) async {
-                    if (v == 'delete') {
-                      await removeDay(d);
-                      return;
-                    }
-                    if (v == 'open') {
-                      await openDay(d);
-                      return;
-                    }
-                    final other = days[i + (v == 'up' ? -1 : 1)];
-                    await draft.update((draft) {
-                      _keepDayNames(draft);
-                      final swap = draft.days[other]!,
-                          info = draft.dayInfo[other]!;
-                      draft.days[other] = draft.days[d]!;
-                      draft.dayInfo[other] = draft.dayInfo[d]!;
-                      draft.days[d] = swap;
-                      draft.dayInfo[d] = info;
-                    });
+        if (days.isNotEmpty) ...[
+          groupRows(
+            [
+              for (final (i, d) in days.indexed)
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    final count = p.days[d]!.length;
+                    final sub =
+                        '$count ${plural(count, 'упражнение', 'упражнения', 'упражнений')}';
+                    // Number and menu have separate 48 dp slots in actionRow.
+                    final available =
+                        bounds.maxWidth -
+                        2 * 14 -
+                        2 * Space.touch -
+                        Space.page -
+                        5;
+                    return actionRow(
+                      p.dayName(d),
+                      () => openDay(d),
+                      height: 81,
+                      horizontalPadding: 14,
+                      leading: Container(
+                        width: 48,
+                        height: 48,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.panel,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: metric(
+                          two(i + 1),
+                          size: 18,
+                          color:
+                              (p.dayInfo[d]?.marker ?? Marker.none) ==
+                                  Marker.none
+                              ? orange
+                              : markerColor(p.dayInfo[d]!.marker),
+                        ),
+                      ),
+                      sub: sub,
+                      stackSub:
+                          textWidth(
+                            context,
+                            sub,
+                            const TextStyle(fontSize: 14),
+                          ) >
+                          available,
+                      trailing: PopupMenuButton<String>(
+                        tooltip: 'Действия · ${p.dayName(d)}',
+                        icon: const Icon(Icons.more_horiz),
+                        onSelected: (v) async {
+                          if (v == 'delete') {
+                            await removeDay(d);
+                            return;
+                          }
+                          if (v == 'open') {
+                            await openDay(d);
+                            return;
+                          }
+                          final other = days[i + (v == 'up' ? -1 : 1)];
+                          await draft.update((draft) {
+                            _keepDayNames(draft);
+                            final swap = draft.days[other]!,
+                                info = draft.dayInfo[other]!;
+                            draft.days[other] = draft.days[d]!;
+                            draft.dayInfo[other] = draft.dayInfo[d]!;
+                            draft.days[d] = swap;
+                            draft.dayInfo[d] = info;
+                          });
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'open',
+                            child: Text('Изменить'),
+                          ),
+                          if (i > 0)
+                            const PopupMenuItem(
+                              value: 'up',
+                              child: Text('Выше'),
+                            ),
+                          if (i + 1 < days.length)
+                            const PopupMenuItem(
+                              value: 'down',
+                              child: Text('Ниже'),
+                            ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text(
+                              'Удалить день',
+                              style: TextStyle(color: red),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
                   },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'open', child: Text('Изменить')),
-                    if (i > 0)
-                      const PopupMenuItem(value: 'up', child: Text('Выше')),
-                    if (i + 1 < days.length)
-                      const PopupMenuItem(value: 'down', child: Text('Ниже')),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Удалить день', style: TextStyle(color: red)),
-                    ),
-                  ],
                 ),
-              ),
-          ], indent: 78),
+            ],
+            indent: 14 + Space.touch + Space.page,
+            colors: AppColors.calendarGradient,
+          ),
+        ],
         if (days.length < 7) ...[
           gap(12),
           Tooltip(
@@ -531,20 +598,23 @@ class _PlanEditorState extends State<PlanEditor> {
               openDay,
               icon: Icons.add,
               primary: false,
+              background: AppColors.panel,
               height: 52,
             ),
           ),
         ],
-        gap(16),
+        gap(20),
         draft.comment(context),
-        gap(),
-        if (!p.ready)
+        if (!p.ready) ...[
+          gap(),
           label(
             days.isEmpty
                 ? 'Для активации добавьте тренировочный день. Черновик сохранится в программах.'
                 : 'Для активации добавьте упражнения в каждый день или удалите пустые дни.',
           ),
+        ],
       ],
+      topPadding: Space.top,
       actions: [
         toolbarButton('Параметры программы', Icons.edit_outlined, details),
       ],
@@ -556,7 +626,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   onPressed: saving ? null : () => save(false),
                   child: const Text(
                     'Сохранить без активации',
-                    style: TextStyle(color: AppColors.text),
+                    style: TextStyle(color: AppColors.text, fontSize: 16),
                   ),
                 ),
                 gap(14),
@@ -564,6 +634,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   'Активировать',
                   saving ? null : () => save(true),
                   accent: true,
+                  fontSize: 17,
                   icon: Icons.calendar_month_outlined,
                 ),
               ],
@@ -635,7 +706,7 @@ class _DayPage extends StatelessWidget {
         if (moves.isEmpty)
           _empty('Нажмите «+», чтобы выбрать упражнение.', () => add(context))
         else
-          GlassPanel(
+          contentPanel(
             child: ReorderableListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -664,11 +735,8 @@ class _DayPage extends StatelessWidget {
                     children: [
                       ReorderableDragStartListener(
                         index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 4,
-                          ),
+                        child: SizedBox.square(
+                          dimension: Space.touch,
                           child: Icon(
                             Icons.drag_indicator,
                             color: markerColor(m.settings.marker),

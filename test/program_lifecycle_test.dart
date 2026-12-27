@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/domain/backup.dart';
 import 'package:peakit/domain/catalog.dart';
@@ -10,6 +12,95 @@ void main() {
     key: [Move(catalog.first), Move(catalog[1])],
     other: [Move(catalog.last, target: 3, goal: 30)],
   })..dayInfo[key] = PlanInfo('А', comment: 'Заметка');
+  test('Cancelling a future start cannot revive a deleted plan', () {
+    final a = sample(), b = sample();
+    final j = Journal()
+      ..activate(a, day)
+      ..activate(b, day);
+    j.deletePlan(a.id, day);
+    expect(j.active(day + 1), b);
+    j.deletePlan(b.id, day);
+    expect(j.active(day), a);
+    expect(j.active(day + 1), isNull);
+    final reopened = restore(backup(j));
+    expect(reopened.visiblePlans, isEmpty);
+    expect(reopened.slot(day + 7), isNull);
+  });
+
+  test('An older backup with a deleted active plan stops after today', () {
+    final a = sample(), next = sample();
+    final j = Journal()
+      ..activate(a, day - 7)
+      ..activate(next, day, start: day + 7);
+    j.deletedPlans.add(a.id);
+    j.transfers[day + 1] = day + 2;
+    final reopened = restore(backup(j));
+    expect(reopened.slot(day - 7)?.plan.id, a.id);
+    expect(reopened.slot(day)?.plan.id, a.id);
+    expect(reopened.slot(day + 1), isNull);
+    expect(reopened.transfers, isEmpty);
+    expect(reopened.active(day + 7)?.id, next.id);
+  });
+
+  test(
+    'A clock rollback does not erase the schedule of a recorded session',
+    () {
+      final a = sample(), recorded = day + 7;
+      final j = Journal()..activate(a, day);
+      final start = recorded * millis;
+      j.history.add(
+        Session(
+          recorded,
+          [
+            Move(catalog.first, sets: [Entry(g: 40000, reps: 5)]),
+          ],
+          plan: a.id,
+          start: start,
+          end: start + 60000,
+        ),
+      );
+      j.deletePlan(a.id, recorded);
+      final reopened = restore(backup(j));
+      expect(reopened.slot(recorded)?.plan.id, a.id);
+      expect(reopened.active(recorded + 1), isNull);
+    },
+  );
+
+  test('One-off workouts must reference a real program day', () {
+    final plan = sample();
+    final j = Journal()..plans.add(plan);
+    WorkoutSeed seed(String id, int weekday) =>
+        WorkoutSeed(day: day, source: id, weekday: weekday);
+    for (final invalid in [
+      seed('missing', key),
+      seed(plan.id, date(day + 2).weekday),
+      seed(templates.first.id, 7),
+    ]) {
+      j.bookings[day] = invalid;
+      expect(() => backup(j), throwsFormatException);
+      // Simulate an old writer that accepted this reference with a valid hash.
+      final bytes = utf8.encode(jsonEncode(j));
+      final archive = pack({
+        'manifest.json': utf8.encode(
+          jsonEncode({
+            'format': 1,
+            'schema': 1,
+            'rules': 1,
+            'files': {'journal.json': sha256.convert(bytes).toString()},
+          }),
+        ),
+        'journal.json': bytes,
+      });
+      expect(() => restore(archive), throwsFormatException);
+      j.bookings.clear();
+      j.draft = Session(day, [], setup: invalid);
+      expect(() => validate(j), throwsFormatException);
+      j.draft = null;
+    }
+    j.bookings[day] = seed(templates.first.id, 4);
+    expect(restore(backup(j)).bookings[day]!.weekday, 4);
+  });
+
   test('Unprescribed exercises count once each and only for working sets', () {
     final p = sample(), j = Journal()..activate(p, day);
     final slot = j.slot(day)!;

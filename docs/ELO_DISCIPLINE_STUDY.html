@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PEAK-IT · Дисциплина и ELO после сброса</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1316;--surface:#161e22;--line:#354249;--soft:#b6c3ca;--green:#c6f66c;--text:#f4f6f7;--peach:#f7b67f}
+*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:15px/1.53 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:30px 24px 60px}
+header,.row,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}a{color:#a7d6fc;text-underline-offset:3px}a:hover{color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4.2vw,48px);letter-spacing:-.043em;font-weight:720;line-height:1.13;margin:9px 0 10px}
+h2{font-size:22px;letter-spacing:-.03em;line-height:1.25}h3{font-size:16px;letter-spacing:-.01em}p{color:var(--soft)}p+p{margin-top:9px}small,.small{font-size:13px;color:var(--soft)}
+.kicker{letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700;color:var(--green)}
+.grid{display:grid;grid-template-columns:minmax(0,1.52fr) minmax(0,1fr);gap:15px}.panel{padding:21px;border-radius:17px;border:1px solid var(--line);background:var(--surface);min-width:0}
+.flow>*+*{margin-top:15px}.separate{padding-top:15px;border-top:1px solid var(--line)}
+input,button,select{font:inherit;color:var(--text);accent-color:var(--green);min-width:0;max-width:100%}input[type=range]{width:100%;margin:7px 0 0;cursor:pointer}
+output{color:var(--green);font-weight:680;white-space:nowrap}button,select{cursor:pointer;background:#233038;border:1px solid #48565e;border-radius:9px;padding:8px 11px;font-size:14px}
+button[aria-pressed=true]{background:var(--green);color:#152210;border-color:var(--green)}button:hover,select:hover{border-color:var(--green)}:focus-visible{outline:2px solid var(--green);outline-offset:3px}label{display:block;color:#dfe6e9;font-size:14px}select{display:block;width:100%;margin-top:7px}
+label .row{flex-wrap:nowrap}button{padding:6px 9px}.group{display:grid;gap:12px}
+.keyfig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.keyfig>div{background:#101618;border-radius:11px;padding:12px}.keyfig b{display:block;font-size:clamp(22px,2.4vw,32px);line-height:1.15;letter-spacing:-.035em;margin-top:3px}
+.good{color:var(--green)}.warn{color:var(--peach)}.callout{background:#1d2b24;border-left:3px solid var(--green);padding:12px 15px;border-radius:3px 11px 11px 3px;color:#dcecdc}
+
+.scroll{overflow:auto}table{border-collapse:collapse;font-size:14px;width:100%;white-space:nowrap;text-align:right}td,th{padding:11px 9px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--soft);font-weight:550}td:first-child,th:first-child{text-align:left;padding-left:1px}td:last-child,th:last-child{padding-right:2px}tbody tr:last-child td{border-bottom:0}td b{color:var(--green)}.space{margin-top:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sectionTitle{margin:32px 0 14px}article p,.refs p{margin-top:6px}article p{font-size:14px}.refs{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}.refs div{border-top:1px solid var(--line);padding-top:12px}
+.refs p{font-size:14px}summary{cursor:pointer;font-size:17px;font-weight:650}summary+p{margin-top:12px}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.group{grid-template-columns:1fr 1fr;gap:14px 22px}.config .hint{display:none}}
+@media(max-width:680px){main{padding:20px 11px 35px}.panel{padding:15px}.two,.refs,.group{grid-template-columns:1fr}.group{gap:11px}.keyfig{grid-template-columns:1fr;gap:6px}.keyfig>div{display:flex;align-items:center;justify-content:space-between;padding:8px 10px}.keyfig b{margin-top:0;font-size:21px}.keys{gap:6px 12px}.row{gap:7px}h2{font-size:20px}.small{font-size:12px}body{font-size:14px}}
+
+.grid{align-items:start}.muted{color:var(--soft)}.brand{font-weight:850;font-size:19px;letter-spacing:-.05em}.brand em{font-style:normal;color:var(--green)}
+
+.hero{display:grid;grid-template-columns:1.55fr 1fr;gap:32px;align-items:center;margin:26px 0}
+.hero strong{font-size:clamp(54px,7vw,86px);letter-spacing:-.06em;font-weight:770;line-height:1.1}
+.hero aside{padding:10px 24px;border-left:1px solid var(--line)}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px}
+h1{max-width:17em}section{scroll-margin:20px}a{text-decoration-thickness:1px}
+.small b,p b{color:var(--text)}.space{margin-top:16px}
+input[type=number]{background:#0d1416;border:1px solid var(--line);border-radius:8px;width:92px;text-align:right;padding:5px 7px;font:inherit;color:var(--green)}
+.bar{height:9px;overflow:hidden;border-radius:8px;background:#303e41}.bar i{display:block;height:100%;border-radius:8px;background:var(--green)}
+.axis{display:grid;grid-template-columns:86px 1fr 76px;align-items:center;font-size:14px;gap:9px}.axis+.axis{margin-top:11px}.axis b{text-align:right}
+.cal{display:grid;grid-template-columns:repeat(26,1fr);gap:3px;margin:12px 0}.cal i{height:18px;border-radius:2px;background:#2e393e}
+.cal .P,.sw.P{background:#c6f66c}.cal .F,.sw.F{background:#7dd8ec}.cal .M,.sw.M{background:#ecaa78}.sw{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px;background:#354249}
+.flow>p+p{margin-top:9px}.scroll{max-width:100%}td:first-child,th:first-child{white-space:normal;min-width:118px}
+details+details{margin-top:13px}details[open] summary{margin-bottom:13px}.note{border-left:2px solid #71898b;padding-left:13px}
+@media(max-width:720px){.hero{grid-template-columns:1fr;gap:16px}.hero aside{padding:0 0 0 14px}.hero strong{font-size:51px}.cal{gap:2px}.cal i{height:13px}.axis{grid-template-columns:71px 1fr 58px;font-size:13px}td,th{font-size:13px;padding:10px 6px}}
+@media print{body{background:white;color:black}*{color:black!important;background:white!important}nav,button,input[type=range]{display:none}main{max-width:none;padding:0}.scroll{overflow:visible}.grid,.two,.refs{display:block}section,.panel{margin-top:12px}.cal,.bar{display:none}tr,article{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">PEAK<em>-IT</em> <span class="small"> / Рейтинг спортсмена</span></div>
+<nav><a href="#lab">Калькулятор</a><a href="#study">40 000 дневников</a><a href="#rule">Формула</a><a href="#evidence">Источники</a></nav></header>
+<section class="hero">
+<div><span class="kicker">Проект правил · 27 декабря 2026</span>
+<h1>Что останется от тренировок после сброса</h1>
+<p>Предлагаю считать дисциплину по последним 26 неделям. Каждая зачётная дата влияет на основной ELO и после конца квартала. Пока человек держит ритм, он сохраняет бонус. При перерыве бонус постепенно уменьшается.</p></div>
+<aside><p>Двухлетний пример · 90 кг</p><strong class="good">1 529</strong> <b>ELO</b><p>1 400 за силу при полной недавней активности и в среднем ещё 129 за регулярность. Уровень 8. Смена квартала снимает <b>0 ELO</b>.</p></aside>
+</section>
+<p class="callout">За одинаковые даты занятий атлеты с одинаковой силой получают одинаковый спортивный ELO. Программа, серия и пропуски влияют на соревнование сезона и личный остаток. Четвёртая тренировка за семь дней не нужна для максимальной оценки дисциплины.</p>
+<section id="lab">
+<div class="row sectionTitle"><h2>Проверь свой график</h2><button id="reset">Вернуть пример</button></div>
+<div class="grid">
+<div class="panel flow">
+<div class="group">
+<label for="schedule">Условный календарь за 2025–2026 годы<select id="schedule"></select></label>
+<div><div class="row"><label for="strength">Сила по четырём направлениям</label><input id="num" type="number" step="1" min="0" max="6500" value="1400" aria-label="Точное значение силы"></div>
+<input type="range" min="0" max="6500" step="1" value="1400" id="strength"></div></div>
+<div class="row" id="jump"><button>1 400</button><button>1 500</button><button>1 950</button><button>2 000</button><button>3 500</button><button>5 000</button></div>
+<div class="separate">
+<div class="row"><b>Последние 26 недель</b><span id="counts" class="small"></span></div>
+<div class="cal" id="cal" role="img" aria-label="Календарь за 182 дня. Каждая колонка соответствует семи дням."></div>
+<div class="keys small"><span><i class="sw F"></i>Свободно</span><span><i class="sw P"></i>План</span><span><i class="sw M"></i>Пропуск</span><span><i class="sw"></i>Отдых</span></div>
+</div>
+<p class="small" id="context"></p>
+<div class="separate"><div class="row"><label for="rate">Максимальная доля бонуса</label><output id="rateVal" for="rate"></output></div><input id="rate" type="range" min="5" max="15" step="1" value="10">
+<p class="small">Для пилота предлагаю 10%. Ограничения в 200 баллов и у трёх рубежей работают при любом положении ползунка.</p></div>
+</div>
+<div class="panel flow">
+<h3>При открытии нового сезона</h3>
+<div id="summary" class="keyfig" aria-live="polite"></div>
+<div><div class="row"><span>Дисциплина</span><output id="discipline"></output></div><div class="bar space"><i id="fill"></i></div></div>
+<p id="breakdown"></p>
+<p id="guard" class="callout"></p>
+<div class="scroll"><table><thead><tr><th>Счёт</th><th>До</th><th>После</th></tr></thead><tbody id="changes"></tbody></table></div>
+<p class="small">Сравнение в один момент, без сдвига дат и новых записей. Смена дня может отдельно изменить расчёт. Предполагаются четыре действующих результата.</p>
+</div></div>
+<div class="two space">
+<article class="panel flow"><h3>Какой ELO даст каждый вариант</h3>
+<div class="scroll"><table><thead><tr><th>После перехода</th><th>Бонус</th><th>Итог</th></tr></thead><tbody id="options"></tbody></table></div>
+<p id="carryText"></p><p class="small">Доля переноса 25–75% служит для сравнения. Все варианты получают один календарь. Описание формул приведено ниже.</p>
+</article>
+<article class="panel flow"><h3>Если сделать перерыв</h3>
+<div id="rest"></div><p class="small">Числа показывают общий ELO при неизменной силе. Срок действия каждого результата проверяется отдельно. Когда одно направление утрачено, общий рейтинг временно отсутствует.</p>
+</article></div>
+</section>
+
+<section id="study">
+<h2 class="sectionTitle">Два года тренировок при массе 90 кг</h2>
+<div class="panel flow">
+<p>Жим 97,5 кг засчитывается как 95 кг и даёт 1 400 за направление. Для остальных направлений взяты условные результаты из прошлого разбора — тяга в наклоне 85 кг, присед 135 кг и становая 165 кг. Вместе они дают силу 1 400. <b>По одному жиму общий ELO установить нельзя.</b> Начальные 40 кг не прибавляются повторно.</p>
+<div class="scroll"><table><thead><tr><th>Среднее по 20 000 дневников на вариант</th><th>А · 30% после занятия</th><th>Б · 30% в целом</th></tr></thead><tbody id="simulation"></tbody></table></div>
+<p class="callout">При прямом переносе накопленного остатка в спортивный рейтинг до десятого уровня дошли бы 19 997 из 20 000 человек в сценарии А и 19 900 в Б. С бонусом за 26 недель никто из этих спортсменов не получает десятый уровень. При силе 1 400 потолок равен 1 540.</p>
+<p>Средние приведены для момента переноса. Если затем полностью провести 1 января без тренировки, получится в среднем 1 528,65 и 1 525,76 соответственно. Уход старых дат из расчёта происходит каждый день. Квартального штрафа в предложении нет.</p>
+<details><summary>Как проверить симуляцию</summary>
+<p>Годы условные. В 2025 году 39 свободных дат на квартал, дни 0, 2, 4 каждой из 13 недель от его начала. Случайный пропуск с вероятностью 15% без штрафа. В 2026 году 183 плановые даты через день с 1 января. Каждое состоявшееся занятие закрывает план. Повторный пропуск с вероятностью 15%. А — на первой дате и после выполнения вероятность 30%, что в длинном периоде даёт около 26,1% пропусков. Б — первая вероятность 30%, после выполнения 30% × 85% / 70% ≈ 36,43%, что даёт 30% в целом.</p>
+<p>Генератор на каждый сценарий начинается с x = 27 122 026. Для каждой потенциальной даты x ← (1 664 525x + 1 013 904 223) mod 2³². Пропуск, если x / 2³² ниже заданной вероятности. Между дневниками состояние продолжается. В этом файле функции sample, replay, activity, scores и study воспроизводят расчёт. Вызовы study(false) и study(true) возвращают среднее, 5-й и 95-й процентили по ближайшему рангу, минимум и максимум. Таблица использует подготовленные итоги при доле 10%.</p>
+<p>Здесь один и тот же спортсмен с разными возможными расписаниями, без смены категории и ручных корректировок. На обоих наборах все четыре результата считаются действующими. Интервал показывает разброс при заданной вероятности пропусков. Неопределённость силовых результатов и ошибки в записях сюда не входят.</p>
+</details>
+</div></section>
+<section>
+<h2 class="sectionTitle">Как меняется справедливость при разных графиках</h2>
+<div class="panel flow">
+<p>Сила 1 400, доля 10%. Повторяющиеся графики заканчиваются тренировкой 31 декабря. Все столбцы ELO рассчитаны для одних и тех же дат. В столбце сезона приведён результат до обнуления.</p>
+<div class="scroll"><table><thead><tr><th>График</th><th>Дней за 26 нед.</th><th>Сезон</th><th>Дисциплина</th><th>Сейчас</th><th>С переносом за квартал¹</th><th>За 26 недель</th></tr></thead><tbody id="examples"></tbody></table></div>
+<p class="small">¹ Ограниченный перенос только последнего сезона, вариант 2 ниже. Число тренировок за квартал может отличаться на день из-за длины календарного квартала. В строке с шестью занятиями в неделю применяется +8 за соседние даты.</p>
+<div class="two separate">
+<article><h3>Одинаковые 52 занятия</h3><p>Дважды в неделю за полгода дают 1 522. Те же 52 дня подряд в конце дают 1 445. Разница 77 баллов возникает из-за распределения дат. В действующем расчёте оба графика дают 1 400.</p></article>
+<article><h3>Одинаковые даты, разная программа</h3><p>Два занятия в неделю дают в последнем квартале 405 очков без плана и 810 по плану. Ограниченный перенос даёт 1 464 и 1 529 ELO. Через 26 недель одинаковой регулярности обе группы получают 1 522 в предлагаемой модели.</p></article>
+</div>
+<p>При трёх тренировках в неделю и сохранении силы после одного квартала выходит 1 473, после полугода 1 540. На третьем году стабильного графика остаётся 1 540. Прошлый стаж не создаёт недостижимый отрыв.</p>
+</div>
+</section>
+<section id="rule">
+<h2 class="sectionTitle">Правило для пилота</h2>
+<div class="panel flow">
+<h3>1. Сохранить действующую основу B</h3>
+<p>Сила S — результат четырёх направлений в своей весовой категории. Без любого из четырёх действующих результатов ожидать заполнения. Сохраняются текущие веса, сроки подтверждения и шкала. Из последних 56 дат каждая зачётная тренировка покрывает свой день и шесть предыдущих, только внутри окна. C — число покрытых дат без повторов.</p>
+<p class="callout"><b>B = S × (0,85 + 0,15 × min(C / 42, 1))</b></p>
+<p>При шести равномерных зачётах за восемь недель уже возможно B = S. При перерыве дольше примерно двух недель эта часть обычно начинает снижаться. Всё зависит от исходного календаря.</p>
+<h3 class="separate">2. Посчитать дисциплину D за 182 дня</h3>
+<p>Каждый зачёт точно так же отмечает сегодня и шесть предыдущих дат относительно дня занятия. Для каждой даты последних 26 недель первое покрытие даёт 50%, второе добавляет 35%, третье добавляет 15%. Больше 100% на дату получить нельзя. Свободный день с тремя рабочими подходами и выполненный короткий план равны. Два занятия за день дают одну отметку.</p>
+<p class="callout"><b>D = min(1, (0,50 × C₁ + 0,35 × C₂ + 0,15 × C₃) / 175)</b></p>
+<p>C₁, C₂, C₃ — числа дат, покрытых хотя бы один, два и три раза. Делитель 175 даёт запас в семь эквивалентных полных дней из 182, в том числе на неполную последнюю неделю. Это не гарантия семи дней без снижения. Дни до начала дневника считаются пустыми. Показывать прогресс с первой тренировки, брать доступную историю при включении рейтинга. Серия и план здесь дополнительных процентов не дают.</p>
+<p>Например, при двух зачётах в неделю с интервалами три и четыре дня и последним занятием сегодня C₁ = 182, C₂ = 178, C₃ = 0. Получается (91 + 62,3) / 175 = 87,6%. Это доля доступного бонуса. Сам бонус при B = 1 400 равен 140 × 0,876 = 122,64.</p>
+<h3 class="separate">3. Добавить бонус с защитой трёх рубежей</h3>
+<p>Найти расстояние L от B до ближайшего из 2 000, 3 500 и 5 000. Доступный бонус W — наименьшее из 10% B, 200 баллов и половины L.</p>
+<p class="callout"><b>ELO = ⌊B + D × min(0,10 × B, 200, L / 2)⌋</b></p>
+<p>Округлять вниз один раз в самом конце. Целый бонус в интерфейсе — разница между итогом и целой частью B. Уровни начинаются с 0, 200, 400, 600, 800, 1 000, 1 200, 1 400, 1 650 и 2 000. Внутри десятого уровня сохраняются ориентиры 3 500 и 5 000.</p>
+<div class="scroll"><table><thead><tr><th>Основа B</th><th>При D = 50%</th><th>При D = 100%</th><th>Макс. прибавка</th></tr></thead><tbody id="gates"></tbody></table></div>
+<p>При B меньше рубежа T даже с максимальной дисциплиной ELO ≤ (B + T) / 2 &lt; T. В обратную сторону бонус тоже раскрывается плавно. Для фиксированного D наклон до округления от 0,5 до 1,5. Улучшение силы не снижает ELO, хотя округление иногда даёт одинаковые целые баллы. При одинаковой силе дополнительный зачёт не уменьшает оценку.</p>
+<p class="note"><b>Цена защиты.</b> Ровно в точках 2 000, 3 500 и 5 000 дополнительный бонус равен нулю. Здесь важны сама сила и недавняя активность. Дисциплина остаётся в профиле. Если разрешить прибавку ровно на пороге, оставить переход исключительно за силой и ниже порога, то на самом рубеже появится скачок. Простое ограничение в 1 999 создало бы группу с одинаковым рейтингом уже с 1 819 баллов при максимальном бонусе.</p>
+<p>Вклад дисциплины может поменять уровень с первого по девятый. Пример — 1 500 + 150 = 1 650. Наибольшая доля бонуса в итоговом числе составляет около 9,1% до округления. Сильнейший из двух спортсменов может уступить более регулярному сопернику, когда разница между их основами мала. Для сравнения чистой силы всегда показывать S отдельно.</p>
+</div>
+</section>
+
+<section>
+<h2 class="sectionTitle">Что даёт процент переноса</h2>
+<div class="panel flow">
+<p>Для честного сравнения у всех вариантов совпадают B, календарь и награды. У двух вариантов переноса доля r равна 25% + 50% × D на конец квартала. Чем регулярнее занятия, тем больше остаётся. Диапазон выбран для проверки идеи. Пользователь его не фиксировал.</p>
+<div class="refs">
+<div><h3>0 · Действующий спортивный ELO 3.0</h3><p>Итог ⌊B⌋. Смену квартала переживает недавняя активность. Дважды в неделю или шесть раз за восемь недель могут давать одинаковый максимум. Половина личного остатка переходит отдельно.</p></div>
+<div><h3>1 · Процент от всего накопленного</h3><p>Q — конечный счёт сезона. Начальный перенос T = 0. В конце каждого квартала T ← ⌊r × (T + Q)⌋. Новый рейтинг ⌊B + T⌋. Это отдельный эксперимент без ручных баллов. Штрафы уже в Q, повторного списания из T нет. Сильные серии переносят слишком много.</p></div>
+<div><h3>2 · Ограниченный перенос за один квартал</h3><p>Оставляем только V = ⌊r × Q⌋ из последнего квартала. Вклад на следующий квартал равен W × min(1, V / 600). При постоянном B размер фиксируется до следующего сброса. 600 — примерно 40 свободных занятий. Силовые требования защищены, но плановые тренировки дают преимущество дважды, а один неудачный квартал заменяет весь предыдущий вклад.</p></div>
+<div><h3 class="good">3 · Дисциплина за 26 недель</h3><p>Спортивный бонус W × D меняется с календарём. Максимум за частоту достигается при трёх равномерных зачётах в неделю. Сезонное соревнование по-прежнему вознаграждает выполненный план. У одинаковых графиков нет разницы из-за выбора плана или даты регистрации при одинаковых данных.</p></div>
+</div>
+<h3 class="separate">Почему проблема сохраняется даже при умеренном проценте</h3>
+<p>При постоянных Q и r меньше единицы вариант 1 стремится без округления к rQ / (1 − r). Конечный предел может быть выше нужного. При Q = 600 после каждого сезона и основе 1 400 получаются следующие значения.</p>
+<div class="scroll"><table><thead><tr><th>Доля</th><th>После 1-го</th><th>После 4-го</th><th>После 8-го</th><th>Предел без округления</th></tr></thead><tbody id="geometric"></tbody></table></div>
+<p class="small">В таблице показан полный спортивный ELO. При 50% и округлении на каждом шаге ряд достигает 1 999. Даже 1% переноса был бы лишним у спортсмена с основой 1 999 и кварталом на 600 очков. Для защиты всех близких к рубежу спортсменов одного общего процента недостаточно.</p>
+<p>Если нужна награда именно при смене сезона, процент можно применять только к личному остатку. При остатке 600 и дисциплине 90% перенос 70% даст 420 вместо сегодняшних 300. Это имеет смысл, если у остатка появится отдельное назначение, например личные достижения. В первом пилоте я бы сохранил сегодняшние 50%, чтобы проверить эффект одной новой механики.</p>
+</div></section>
+<section>
+<h2 class="sectionTitle">Как выбраны веса и сроки</h2>
+<div class="two">
+<article class="panel flow"><h3>Размер бонуса в сценарии А</h3>
+<div class="scroll"><table><thead><tr><th>Доля B</th><th>Средний ELO</th><th>5–95%</th></tr></thead><tbody id="rates"></tbody></table></div>
+<p>5% дают около 64 баллов. 15% дают 185 и уже ограничиваются абсолютным максимумом при силе 1 400. 10% дают 129, примерно половину пути от восьмого до девятого уровня. Максимум в 200 соответствует одному типичному раннему шагу шкалы.</p>
+<p>Вклад в регулярном режиме при силе 1 400 — около 72 за один день в неделю, 122 за два и 140 за три. Так третье посещение ценится меньше второго. Две тренировки подходят и для тех, кому три неудобны. Проценты выражают приоритет продукта.</p></article>
+<article class="panel flow"><h3>Сколько остаётся после перерыва</h3>
+<div class="scroll"><table><thead><tr><th>Окно</th><th>После 28 дней</th><th>После 91 дня</th></tr></thead><tbody><tr><td>13 недель</td><td>73,5%</td><td>0%</td></tr><tr><td>26 недель</td><td>87,3%</td><td>51,3%</td></tr><tr><td>52 недели</td><td>93,8%</td><td>76,1%</td></tr></tbody></table></div>
+<p>Показана только дисциплина после стабильных трёх дней в неделю. Для каждого окна запас 7 дней. Через квартал остаётся около половины, если взять полгода. Старые достижения за год давали бы слишком большое преимущество после паузы.</p>
+<p>В сценарии А средние значения D за 13, 26 и 52 недели равны 95,5%, 92,7% и 91,4%. Выбор длительности сильнее влияет на возвращение после перерыва, чем на регулярного спортсмена.</p>
+</article></div>
+</section>
+<section>
+<h2 class="sectionTitle">Границы и проверка перед внедрением</h2>
+<div class="panel flow">
+<details open><summary>Как учитывать пропуски и границы сезона</summary>
+<p>Сохраняются действующие дневные правила. Одна награда за дату при трёх рабочих подходах суммарно либо при закрытом коротком плане. После дня без зачёта свободная тренировка даёт +15, выполненный план от +20 до +30. За соседнюю дату +8 со сбросом серии. Пропущенный план даёт −20, последующие без зачёта по −30. Свободная тренировка вместо обязательной сначала приносит награду и прерывает череду пропусков, затем начисляется штраф. Отдых сам по себе очков не снимает.</p>
+<p>Сезон и личный остаток отдельно ограничены снизу нулём. Долга нет. 1 января, апреля, июля и октября прошлый сезон уходит в архив, счёт сезона становится нулевым, личный остаток делится пополам вниз. Серия, цепочка пропусков и календарь не обрываются. Прежние штрафы уже учтены в остатке. В спортивном ELO пропуск влияет через фактические даты, отдельного вычета нет. Ручные операции проходят только по личному остатку.</p>
+<p>Пример для интерфейса при B = 1 400 и D = 90%. «1 526 ELO · 8 уровень. Дисциплина 90 из 100 даёт +126 из 140. До уровня 9 осталось 124. Для него потребуется и рост силы». Если сезон дал 600, личный остаток 800, то при переходе получим 0, 400 и те же 1 526 ELO.</p>
+</details>
+<details><summary>Что может пойти не так</summary>
+<p><b>Две поправки на посещения.</b> Последние 56 дней влияют и на B, и на D. Это осознанное решение, которое нужно проверять. При силе 1 400 после четырёх недель отдыха рейтинг меняется с 1 540 до 1 446. Из 94 потерянных баллов 70 приходятся на старую поправку, 24 на уменьшение бонуса. Если пауза оказывается слишком дорогой, отдельно проверить ослабление коэффициента недавней активности.</p>
+<p><b>Первые месяцы.</b> Один квартал даёт примерно половину доступной прибавки. У атлета с полноценным прошлым дневником учитывать последние 182 дня. При смене группы сохранять календарь дисциплины, а силу собирать по действующим правилам заново. Полное отсутствие данных отличается от результата ноль.</p>
+<p><b>Мнимые тренировки.</b> Три малозначимых подхода или фиктивный короткий план могут принести зачёт. Формула ограничивает выигрыш. В автономном дневнике она не проверяет достоверность записей. Смена даты, задний ввод, исправление и удаление требуют пересчёта по уникальным календарным датам. Один день на границе весовых категорий остаётся одной отметкой. Для соревнования между людьми отдельно нужна проверка достоверности силовых.</p>
+<p><b>Срок результата.</b> Без подтверждения через 56 активных дней предусмотрены 28 дней на восстановление. Возможен и досрочный вход в восстановление после двух сопоставимых контрольных дней ниже результата. Истечение срока может изменить S раньше, чем закончится 182-дневное окно. Дисциплина сама по себе общий ELO не открывает.</p>
+</details>
+<details><summary>Что проверено и как провести пилот</summary>
+<p>Проверено 707 101 сочетание целых B от 0 до 7 000 и D с шагом в один процентный пункт. Нет снижения ELO при росте B или обхода защищённых рубежей. На 10 000 случайных календарей проверены совпадение с прямым подсчётом, отсутствие роста при пустом следующем дне и отсутствие снижения D при добавлении посещения. Тесты относятся к модели на этой странице.</p>
+<p>Сначала воспроизвести оба расчёта на обезличенных дневниках с согласия владельцев. Сравнить смены мест в одной категории, частоту переходов 8 → 9 и 9 → 10, разницу у свободных и плановых занятий при одних датах, эффект 14 и 28 дней отдыха, долю участников вблизи трёх рубежей. В контрольных данных должно быть ноль обходов порогов и ноль изменений только от квартального сброса.</p>
+<p>Затем сравнить текущий вариант и предложение на протяжении двух кварталов при одинаковых сезонных наградах. Случайно распределить участников внутри групп по исходной силе и частоте. Основная метрика — доля тех, кто после первого сброса занимался минимум в четырёх из шести недель. Дополнительно отслеживать возврат после пропуска, долю ровно трёх подходов, сдвиги дат задним числом и частоту занятий подряд. Оценивать всех распределённых участников, включая ушедших.</p>
+<p>Для иллюстрации при исходных 50% и целевом улучшении на 5 процентных пунктов нужно примерно 1 565 участников на вариант для двустороннего сравнения двух долей при α = 0,05 и мощности 80% без поправки на потери. Использована нормальная аппроксимация. При небольшой бете достаточно оценить понятность и ошибки, делать вывод о доказанном эффекте рано.</p>
+</details>
+</div></section>
+<section id="evidence">
+<h2 class="sectionTitle">На чём основано предложение</h2>
+<div class="panel flow">
+<p>Исследования помогают выбрать принципы. Они не устанавливают величину бонуса, три порога, окно в полгода или оптимальные награды именно для PEAK-IT.</p>
+<div class="refs">
+<div><a href="https://pubmed.ncbi.nlm.nih.gov/29470825/">Grgic и соавт. · Sports Medicine, 2018</a><p>Метаанализ 22 исследований. При одинаковом объёме нагрузки статистически значимой разницы в приросте силы от частоты не нашли. Число визитов не заменяет проверку поднятого веса.</p></div>
+<div><a href="https://pubmed.ncbi.nlm.nih.gov/41343037/">Pelland и соавт. · Sports Medicine</a><p>Более новая метарегрессия связывает повышение частоты с приростом силы при убывающей отдаче. Учитывается работа по упражнениям. Три посещения целого зала в неделю не являются установленным научным пределом.</p></div>
+<div><a href="https://authors.library.caltech.edu/records/wsjmr-gj897">Buyalskaya и соавт. · PNAS, 2023</a> · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10450439/">поправка</a><p>Более 12 млн наблюдений посещаемости. В опубликованной поправке срок выхода предсказуемости поведения на 95% асимптоты для хорошо описанных моделью посетителей исправлен на 68–78 дней. Полгода здесь выбрано для переноса истории между кварталами. Показатель предсказуемости не измеряет физическую форму.</p></div>
+<div><a href="https://pubmed.ncbi.nlm.nih.gov/34880497/">Milkman и соавт. · Nature, 2021</a><p>61 293 участника фитнес-сети, 54 программы. Самый сильный эффект во время эксперимента дала небольшая награда за возвращение после пропуска. Лишь у 8% программ сохранился измеримый статистически значимый эффект после вмешательства. Стоит показывать оставшийся прогресс и проверять, вернутся ли люди.</p></div>
+<div><a href="https://www.sciencedirect.com/science/article/pii/S0749597816308056">Dai · Organizational Behavior and Human Decision Processes, 2018</a><p>В трёх экспериментах и полевом исследовании неожиданный сброс мог мотивировать после слабых результатов и демотивировать после сильных. В приложении даты сбросов известны. Разделение общего рейтинга и сезонного зачёта требует самостоятельной проверки.</p></div>
+<div><a href="https://academic.oup.com/jcr/article/49/6/1095/6623414">Silverman и Barasch · Journal of Consumer Research, 2023</a><p>Семь исследований показывают, что на вовлечённость влияет отображение целой или оборванной серии. Поэтому после пропуска стоит показывать сохранившуюся регулярность, а также потерянный бонус за серию.</p></div>
+<div><a href="https://pubmed.ncbi.nlm.nih.gov/35001975/">Beshears и соавт. · Management Science, 2021</a><p>Вознаграждение в гибкое время сравнивали с привязкой к двухчасовому интервалу. Во втором случае после вмешательства посещаемость уменьшилась сильнее. Это косвенный довод в пользу гибкости. Свободные тренировки и выполнение программ напрямую не сравнивались.</p></div>
+<div><a href="https://www.owgr.com/how-the-ranking-works">Official World Golf Ranking</a> · <a href="https://supercell.com/en/games/clashroyale/blog/release-notes/summer-update-is-here-2/">Supercell, 2021</a><p>В гольфе первые 13 недель сохраняют полный вес результата, а следующие 91 неделю он снижается. В исторических правилах игры доля потери при сбросе зависела от лиги. Это примеры работающих механизмов учёта, а не доказательства их эффективности для зала.</p></div>
+</div>
+<p class="small separate">Основа сверена с текущими файлами проекта · <a href="LEVEL_SYSTEM.md">описание ELO 3.0</a> · <a href="../lib/domain/sport_scale.dart">шкала</a> · <a href="../lib/domain/sport_days.dart">дневные счета</a> · <a href="ELO_STRENGTH_PILOT.html">калькулятор силы</a> · <a href="ELO_SYSTEM_RESEARCH.md">предыдущее исследование</a>.</p>
+<p class="small">Самостоятельное сравнение вариантов. Приложение и сохранённые результаты этим документом не изменяются.</p>
+</div></section>
+</main>
+<script>
+'use strict'
+
+const cuts=[0,200,400,600,800,1000,1200,1400,1650,2000]
+const quarters=[90,181,273,365,455,546,638,730]
+const down=x=>Math.floor(x+1e-8)
+const trained=d=>d==='F'||d==='P'||d==='X'
+function activity(days,end=days.length,span=182){
+  let n=0,c=0,x=0,y=0,z=0
+  for(let i=0;i<span;i++){
+    const t=end-1-i
+    if(i>=7 && trained(days[t+7]))n--
+    if(trained(days[t]))n++
+    if(n>0){x++;if(i<56)c++}
+    if(n>=2)y++
+    if(n>=3)z++
+  }
+  return {x,y,z,c,d:Math.min(1,(10*x+7*y+3*z)/(20*(span-7)))}
+}
+function room(b,rate=.1){
+  return Math.min(rate*b,200,Math.abs(b-2000)/2,Math.abs(b-3500)/2,Math.abs(b-5000)/2)
+}
+function scores(s,a,t=0,rate=.1){
+  const k=.85+.15*Math.min(a.c,42)/42
+  const b=s*k,w=room(b,rate),old=down(b),elo=down(b+w*a.d)
+  return {k,b,w,old,raw:old+t,limited:down(b+w*Math.min(1,t/600)),elo,
+    add:elo-old,level:cuts.filter(x=>elo>=x).length}
+}
+function replay(days){
+  let bank=0,season=0,streak=0,misses=0,earned=0,lost=0,t=0,prev=0,q=0
+  for(let i=0;i<days.length;i++){
+    const code=days[i],active=trained(code)
+    let reward=0,penalty=0
+    if(active){
+      misses=0
+      if(trained(days[i-1])){reward=8;streak=0}
+      else if(code==='P'){reward=20+Math.min(10,streak);streak++}
+      else reward=15
+    }
+    if(code==='M'||code==='X'){penalty=misses?30:20;misses++;streak=0}
+    const spent=Math.min(bank+reward,penalty)
+    bank+=reward-spent
+    season=Math.max(0,season+reward-penalty)
+    earned+=reward
+    lost+=spent
+    if(i+1===quarters[q]){
+      const r=.25+.5*activity(days,i+1).d
+      prev=t
+      t=down((t+season)*r)
+      if(i+1<days.length){bank=down(bank/2);season=0}
+      q++
+    }
+  }
+  return {bank,after:down(bank/2),season,earned,lost,t,prev}
+}
+function sample(rnd,overall){
+  const days=Array(730).fill('-')
+  let free=0,plans=0,last=false
+  for(const start of [0,90,181,273]){
+    for(let w=0;w<13;w++)for(const o of [0,2,4]){
+      if(rnd()>=.15){days[start+7*w+o]='F';free++}
+    }
+  }
+  for(let i=365;i<730;i+=2){
+    last=rnd()<(last ? .15 : overall && i>365 ? .30*.85/.70 : .30)
+    days[i]=last?'M':'P'
+    if(!last)plans++
+  }
+  return {free,plans,days}
+}
+function study(overall,N=20000){
+  let x=27122026
+  const rnd=()=>((x=(Math.imul(1664525,x)+1013904223)>>>0)/4294967296)
+  const lists={}
+  for(let j=0;j<N;j++){
+    const {free,plans,days}=sample(rnd,overall)
+    const r=replay(days),a=activity(days),s=scores(1400,a,r.t)
+    const f=scores(1400,activity(days.concat('-')),r.t)
+    const lastQuarter=down((.25+.5*a.d)*r.season)
+    const row={qonly:scores(1400,a,lastQuarter).limited,unbounded:s.old+lastQuarter,free,plans,...r,pct:100*a.d,old:s.old,raw:s.raw,limited:s.limited,
+      elo:s.elo,jan:f.elo,reach:+(s.raw>=2000)*100,up:+(s.elo>=1650)*100,
+      d13:100*activity(days,730,91).d,d52:100*activity(days,730,364).d,
+      five:scores(1400,a,r.t,.05).elo,fifteen:scores(1400,a,r.t,.15).elo,
+      flip:+(s.elo!==f.elo)*100}
+    for(const k in row)(lists[k]??=[]).push(row[k])
+  }
+  const out={}
+  for(const k in lists){
+    const l=lists[k].sort((a,b)=>a-b)
+    out[k]=[l.reduce((a,b)=>a+b,0)/N,l[Math.ceil(.05*N)-1],l[Math.ceil(.95*N)-1],l[0],l[N-1]]
+  }
+  return out
+}
+const patterns={
+  zero:['Без тренировок','-------'],
+  one:['Раз в неделю','------F'],
+  two:['Дважды в неделю','--F---F'],
+  three:['Трижды в неделю','--F-F-F'],
+  planned:['Три дня по плану','--P-P-P'],
+  plan2:['Дважды по плану','--P---P'],
+  six:['Шесть дней в неделю','-FFFFFF'],
+  dense:['Семь дней подряд, неделя отдыха','-------FFFFFFF'],
+  sparse:['Только последние 6 недель','------F',42],
+  equal:['52 дня подряд в конце','FFFFFFF',52],
+  new3:['Первый квартал, 3 в неделю','--F-F-F',91]
+}
+function pattern(key){
+  const [,p,count=730]=patterns[key]
+  return Array.from({length:730},(_,i)=>i<730-count?'-':p[(i+(p.length-730%p.length))%p.length])
+}
+const meansA={"qonly":[1484.268,1446,1525,1409,1540],"free":[132.52855,125,140,113,148],"plans":[135.15975,127,143,114,153],"bank":[990.0384,724,1264,415,1679],"after":[494.77165,362,632,207,839],"season":[508.94235,288,742,61,1136],"earned":[4992.3219,4707,5296,4331,5714],"lost":[1028.5165,830,1240,610,1560],"pct":[92.72687714285773,88.34285714285714,96.54285714285714,80.82857142857142,100],"old":[1400,1400,1400,1400,1400],"raw":[2567.5576,2297,2848,1983,3259],"elo":[1529.3369,1523,1535,1513,1540],"five":[1464.41745,1461,1467,1456,1470],"fifteen":[1584.9684,1576,1593,1561,1600]}
+const meansB={"qonly":[1467.8672,1433,1505,1402,1540],"free":[132.52855,125,140,113,148],"plans":[128.0281,120,136,108,147],"bank":[810.68745,563,1064,243,1435],"after":[405.0939,281,532,121,717],"season":[415.73755,211,631,18,1106],"earned":[4766.2891,4507,5040,4158,5566],"lost":[1181.839,990,1390,720,1720],"pct":[90.643978571428,86.08571428571429,94.71428571428572,77.77142857142857,99.22857142857143],"old":[1400,1400,1400,1400,1400],"raw":[2362.02915,2122,2613,1827,3012],"elo":[1526.4241,1520,1532,1508,1538],"five":[1462.96335,1460,1466,1454,1469],"fifteen":[1580.80225,1572,1589,1555,1598]}
+const $=id=>document.getElementById(id)
+const num=(x,d=0)=>x.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d})
+const percent=v=>num(100*v,1)+'%'
+const bold=v=>'<b>'+num(v)+'</b>'
+const row=(...values)=>'<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>'
+const qty=d=>d.slice(-182).filter(trained).length
+const quarterOnly=(r,a)=>down((.25+.5*a.d)*r.season)
+const exampleDays=overall=>{
+  let x=27122026
+  return sample(()=>((x=(Math.imul(x,1664525)+1013904223)>>>0)/4294967296),overall).days
+}
+function showTables(){
+  const both=[meansA,meansB]
+  const mean=(key,label,d=0)=>row(label,...both.map(m=>num(m[key][0],d)))
+  const band=key=>both.map(m=>num(m[key][1])+'–'+num(m[key][2]))
+  $('simulation').innerHTML=[
+    mean('free','Первый год · свободные занятия',1),mean('plans','Второй год · выполненные планы',1),
+    row('Пропуски плана',...both.map(m=>num(183-m.plans[0],1))),
+    mean('earned','Награды за два года'),mean('lost','Фактические штрафы из личного остатка'),
+    mean('season','Очки четвёртого квартала второго года'),
+    row('Личный остаток при переходе',...both.map(m=>num(m.bank[0])+' → '+num(m.after[0]))),
+    row('Дисциплина',...both.map(m=>num(m.pct[0],1)+'%')),
+    mean('old','0 · ELO 3.0'),mean('raw','1 · Прямой перенос накопленного'),
+    mean('qonly','2 · Ограниченный перенос за квартал'),
+    row('3 · Дисциплина за 26 недель',...both.map(m=>bold(m.elo[0]))),
+    row('5–95% для варианта 3',...band('elo'))].join('')
+  $('rates').innerHTML=['five','elo','fifteen'].map((key,i)=>row(5+5*i+'%',num(meansA[key][0]),band(key)[0])).join('')
+  $('examples').innerHTML=['sparse','one','two','plan2','three','planned','six','equal','new3'].map(key=>{
+    const d=pattern(key),a=activity(d),r=replay(d),s=scores(1400,a,quarterOnly(r,a))
+    return row(patterns[key][0],qty(d),num(r.season),percent(a.d),num(s.old),num(s.limited),bold(s.elo))
+  }).join('')
+  $('gates').innerHTML=[1400,1500,1650,1800,1950,1999,2000,2001,2100,3300,3499,3500,4800,4999,5000,5100].map(b=>{
+    const max=scores(b,{c:42,d:1})
+    return row(num(b),num(scores(b,{c:42,d:.5}).elo),bold(max.elo),'+'+max.add)
+  }).join('')
+  $('geometric').innerHTML=[.25,.5,.75].map(r=>{
+    let t=0,counts=[]
+    for(let i=1;i<=8;i++){t=down(r*(t+600));if(i===1||i===4||i===8)counts.push(num(1400+t))}
+    return row(r*100+'%',...counts,num(1400+600*r/(1-r)))
+  }).join('')
+}
+function render(){
+  const key=$('schedule').value,s=Number($('strength').value),rate=Number($('rate').value)/100
+  const simulated=key==='A'||key==='B'
+  const days=simulated?exampleDays(key==='B'):pattern(key)
+  const a=activity(days),r=replay(days),v=quarterOnly(r,a)
+  const score=scores(s,a,r.t,rate),limited=scores(s,a,v,rate).limited
+  $('num').value=s
+  $('rateVal').textContent=num(100*rate)+'%'
+  $('counts').textContent=qty(days)+' зачётных дней'
+  const tail=days.slice(-182)
+  $('cal').innerHTML=Array.from({length:182},(_,j)=>{
+    const i=Math.floor(j/26)+j%26*7,code=tail[i]
+    const date=new Date(Date.UTC(2026,11,31-181+i)).toISOString().slice(0,10)
+    const type={F:'Свободная',P:'План',M:'Пропуск','-':'Отдых'}[code]
+    return '<i class="'+code+'" title="'+date+' · '+type+'"></i>'
+  }).join('')
+  $('context').textContent=(simulated?'Первый случайный дневник сценария '+(key==='A'?'А':'Б')+'. Средние по всем дневникам приведены ниже. ':'Одна колонка — семь последовательных дней сверху вниз. ')+
+   'За последние 56 дней покрыто '+a.c+' дат из 56. За 182 дня хотя бы одно покрытие имеют '+a.x+' дат, два — '+a.y+', три — '+a.z+'.'
+  $('summary').innerHTML=[['Основа',num(score.old)],['Бонус','+'+score.add],['ELO',num(score.elo)]].map(([label,val],i)=>'<div><span class="small">'+label+'</span><b class="'+(i?'good':'')+'">'+val+'</b></div>').join('')
+  $('discipline').textContent=percent(a.d)
+  $('fill').style.width=a.d*100+'%'
+  $('breakdown').textContent='Уровень '+score.level+'. '+(score.level<10?'До следующего уровня '+num(cuts[score.level]-score.elo)+' ELO. ':'')+
+   'Сила '+num(s)+' × '+num(score.k,3)+' за недавнюю активность. Доступный бонус '+num(score.w,1)+' при 100% дисциплины.'
+  const t=[2000,3500,5000].sort((a,b)=>Math.abs(a-score.b)-Math.abs(b-score.b))[0]
+  $('guard').textContent=a.c===0?'Условный расчёт при сохранённых силовых. Нет недавних занятий. Сроки результатов здесь не моделируются.':
+   score.w===0 && score.b>0?'Основа точно на рубеже '+num(t)+'. Дисциплина сохранена, здесь она не добавляет баллы.':
+   score.w===Math.abs(score.b-t)/2?'Бонус ограничен половиной расстояния до '+num(t)+' ELO. Рост силы всегда сохраняет или повышает итог.':
+   score.w===200?'Достигнут верхний предел бонуса в 200 баллов.':'Предел бонуса равен '+num(rate*100)+'% основы. Переход квартала на него не влияет.'
+  $('changes').innerHTML=row('Спортивный ELO',num(score.elo),bold(score.elo))+row('Сезон',num(r.season),0)+row('Личный остаток',num(r.bank),num(r.after))
+  $('options').innerHTML=[['0 · ELO 3.0',score.old],['1 · Весь остаток',score.raw],['2 · Один квартал',limited],['3 · Дисциплина',score.elo]].map(([label,val],i)=>row(label,'+'+num(val-score.old),i===3?bold(val):num(val))).join('')
+  $('carryText').textContent='При дисциплине '+percent(a.d)+' доля переноса составит '+percent(.25+.5*a.d)+'. Из '+num(r.season)+' сезонных очков останется '+num(v)+'. При переносе с прошлым остатком '+num(r.prev)+' получится '+num(r.t)+'.'
+  $('rest').innerHTML=[0,7,14,21,28,42,55].map(n=>{
+    const after=activity(days.concat(Array(n).fill('-'))),f=scores(s,after,0,rate)
+    return '<div class="axis"><span>'+(n===0?'Сейчас':'Через '+n+' д.')+'</span><div class="bar"><i style="width:'+100*f.elo/Math.max(1,score.elo)+'%"></i></div><b>'+num(f.elo)+'</b></div>'
+  }).join('')
+}
+$('schedule').innerHTML=Object.entries({two:patterns.two,three:patterns.three,one:patterns.one,planned:patterns.planned,plan2:patterns.plan2,six:patterns.six,sparse:patterns.sparse,new3:patterns.new3,equal:patterns.equal,dense:patterns.dense,A:['Два года · один дневник из А'],B:['Два года · один дневник из Б'],zero:patterns.zero}).map(([id,[label]])=>'<option value="'+id+'">'+label+'</option>').join('')
+$('schedule').onchange=render
+$('strength').oninput=render
+$('rate').oninput=render
+function setStrength(s){
+  $('strength').value=Math.min(6500,Math.max(0,Math.round(s)))
+  render()
+}
+$('num').onchange=()=>setStrength($('num').value===''?Number($('strength').value):Number($('num').value))
+for(const b of $('jump').children)b.onclick=()=>setStrength(Number(b.textContent.replaceAll(' ','')))
+$('reset').onclick=()=>{$('schedule').value='two';$('rate').value=10;setStrength(1400)}
+showTables()
+render()
+</script>
+</body>
+</html>

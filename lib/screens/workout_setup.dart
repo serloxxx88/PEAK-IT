@@ -218,6 +218,11 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
 
   @override
   Widget build(BuildContext context) {
+    const nameLabel = 'Название тренировки';
+    final compact = MediaQuery.sizeOf(context).height < 840;
+    final externalLabel =
+        textWidth(context, nameLabel, const TextStyle(fontSize: 16)) >
+        MediaQuery.sizeOf(context).width - 56;
     final selected = plan;
     final dayKey = weekday;
     final start = switch (mode) {
@@ -257,29 +262,64 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               ),
             ],
             gap(12),
-            GlassPanel(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+            contentPanel(
+              padding: EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: compact ? 0 : 4,
+              ),
               child: Wrap(
                 alignment: WrapAlignment.spaceEvenly,
                 crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: Space.small,
                 children: [
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                      disabledForegroundColor: Colors.white,
+                      disabledForegroundColor: AppColors.text,
+                      foregroundColor: AppColors.text,
                     ),
                     onPressed: mode == WorkoutMode.live ? null : changeDay,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                    label: Text(day == today() ? 'Сегодня' : stamp(day)),
+                    icon: const Icon(
+                      Icons.calendar_month_outlined,
+                      size: 21,
+                      color: muted,
+                    ),
+                    label: Text(
+                      day == today() ? 'Сегодня' : stamp(day),
+                      style: const TextStyle(fontSize: 16),
+                    ),
                   ),
+                  if (minute == null &&
+                      MediaQuery.sizeOf(context).width >= 350 &&
+                      MediaQuery.textScalerOf(context).scale(16) <= 17)
+                    const SizedBox(
+                      height: 28,
+                      child: VerticalDivider(width: 1),
+                    ),
                   TextButton.icon(
                     onPressed: changeTime,
-                    icon: const Icon(Icons.schedule, size: 18),
-                    label: Text(
-                      minute != null
-                          ? seed.time
-                          : mode == WorkoutMode.live
-                          ? 'Сейчас'
-                          : 'Без времени',
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.text,
+                    ),
+                    icon: const Icon(
+                      Icons.timer_outlined,
+                      size: 21,
+                      color: muted,
+                    ),
+                    label: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      runSpacing: Space.inset,
+                      children: [
+                        Text(
+                          minute != null
+                              ? seed.time
+                              : mode == WorkoutMode.live
+                              ? 'Сейчас'
+                              : 'Без времени',
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                        if (minute == null)
+                          const Icon(Icons.expand_more, size: 19, color: muted),
+                      ],
                     ),
                   ),
                   if (minute != null && mode != WorkoutMode.logged)
@@ -294,15 +334,29 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                 ],
               ),
             ),
-            gap(18),
-            field(name, 'Название тренировки'),
+            gap(compact ? 12 : 16),
+            if (externalLabel) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+                child: ExcludeSemantics(child: label(nameLabel)),
+              ),
+              gap(Space.small),
+              Semantics(
+                label: nameLabel,
+                child: TextField(
+                  controller: name,
+                  textInputAction: TextInputAction.next,
+                ),
+              ),
+            ] else
+              field(name, nameLabel),
             InkWell(
               onTap: () => setState(() {
                 autoSelect = false;
                 useProgram = true;
                 error = null;
               }),
-              child: section('Программа'),
+              child: section('Программа', top: compact ? 18 : 28),
             ),
             if (!useProgram)
               box(
@@ -325,10 +379,10 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                   autoSelect = false;
                   error = null;
                 }),
-                child: const Text('Без программы'),
+                child: const Text('Отменить выбор программы'),
               ),
               gap(8),
-              GlassPanel(
+              contentPanel(
                 child: Column(
                   children: [
                     KeyedSubtree(
@@ -374,46 +428,61 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                       : 'Занятие сохранится отдельно. Для зачёта нужен день по расписанию без паузы и другой привязанной записи.',
                 ),
               ],
+              if (diary.usesSport && selected != null) ...[
+                gap(Space.small),
+                planCoverage(selected),
+              ],
             ],
-            gap(18),
+            gap(compact ? 12 : 16),
             field(goal, 'Цель тренировки'),
-            gap(18),
+            gap(compact ? 12 : 18),
             box(
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.timer_outlined, color: muted, size: 21),
-                  gap(10),
+                  if (MediaQuery.sizeOf(context).width >= 340) ...[
+                    const Icon(Icons.timer_outlined, color: muted, size: 21),
+                    gap(10),
+                  ],
                   Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        label(
-                          'Отдых между подходами',
-                          size: 16,
-                          bold: true,
-                          color: AppColors.text,
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: Space.small,
+                          runSpacing: Space.inset,
+                          children: [
+                            label(
+                              'Отдых между подходами',
+                              size: 16,
+                              bold: true,
+                              color: AppColors.text,
+                            ),
+                            metric(
+                              diary.rest < 3600
+                                  ? clock(diary.rest).substring(3)
+                                  : clock(diary.rest),
+                              size: 16,
+                              color: orange,
+                            ),
+                          ],
                         ),
                         gap(5),
                         label(
                           diary.auto
                               ? 'По умолчанию после рабочего подхода'
                               : 'Автозапуск выключен',
+                          size: compact ? 13 : 14,
                         ),
                       ],
                     ),
                   ),
-                  gap(4),
-                  metric(
-                    diary.rest < 3600
-                        ? clock(diary.rest).substring(3)
-                        : clock(diary.rest),
-                    size: 16,
-                    color: orange,
-                  ),
                 ],
               ),
+              padding: compact ? 12 : 16,
             ),
-            gap(6),
+            if (!compact) gap(15),
             markerPicker(marker, (v) => setState(() => marker = v)),
           ],
           bottom: Column(
@@ -421,7 +490,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
             children: [
               if (error != null) ...[
                 Semantics(liveRegion: true, child: label(error!, color: red)),
-                gap(6),
+                gap(Space.small),
               ],
               if (mode == WorkoutMode.live)
                 WorkoutButton(onPressed: busy ? null : submit)

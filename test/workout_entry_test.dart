@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:peakit/domain/backup.dart';
 import 'package:peakit/screens/workout_entry.dart';
+import 'package:peakit/screens/workout_options.dart';
 import 'package:peakit/ui.dart';
 
 void main() {
@@ -44,6 +48,38 @@ void main() {
 
   setUp(() => store.data = Journal());
   testWidgets(
+    'Warm-ups do not advance targets and extra sets keep the last goal',
+    (t) async {
+      final move = Move(
+        bar,
+        target: 3,
+        goal: 8,
+        settings: const SetPlan(step: 1),
+        sets: [
+          Entry(g: 20000, reps: 12, warm: true),
+          Entry(g: 40000, reps: 8),
+          Entry(g: 40000, reps: 9),
+        ],
+      );
+      WorkoutEntry screen([Entry? row]) => WorkoutEntry(
+        move: move,
+        editing: row != null,
+        initial: row,
+        onSave: (_) async => true,
+      );
+      await open(t, screen());
+      expect(find.textContaining('Подход 3 из 3  ·  Цель 10'), findsOneWidget);
+      move.sets.add(Entry(g: 40000, reps: 6));
+      await open(t, screen());
+      expect(find.textContaining('Подход 4 из 3'), findsNothing);
+      expect(find.textContaining('Цель 10'), findsOneWidget);
+      expect(t.widget<TextField>(fields.at(1)).controller!.text, '10');
+      await open(t, screen(move.sets[2]));
+      expect(find.textContaining('Подход 2 из 3  ·  Цель 9'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Invalid load and reps scroll into view above the submit button',
     (t) async {
       await open(
@@ -72,7 +108,7 @@ void main() {
     },
   );
 
-  testWidgets('Repeating an old control set records a new unrated set', (
+  testWidgets('Repeating a legacy control set starts a fresh ELO 2.0 set', (
     t,
   ) async {
     Entry? saved;
@@ -88,12 +124,218 @@ void main() {
         },
       ),
     );
-    expect(find.text('Контрольный подход'), findsNothing);
+    final control = find.widgetWithText(CheckboxListTile, 'Контрольный подход');
+    expect(t.widget<CheckboxListTile>(control).value, isFalse);
     await tap(t, find.text(add));
     expect(saved!.legacyStrength, isFalse);
+    expect(saved!.eloV2, isTrue);
     expect(saved!.control, isFalse);
     expect(saved!.g, 75000);
   });
+
+  testWidgets(
+    'Block settings stay with each set and survive editing on a narrow phone',
+    (t) async {
+      final move = Move(knownExercises['latWide']!, goal: 15);
+      final entry = WorkoutEntry(
+        move: move,
+        editing: false,
+        onSave: (a) async {
+          move.sets.add(a);
+          return true;
+        },
+      );
+      await open(t, entry, compact: true);
+      await t.enterText(fields.first, '60');
+      expect(find.textContaining('без оценки силы'), findsOneWidget);
+      expect(find.text('Контрольный подход'), findsNothing);
+      await tap(t, find.text(add));
+      expect(move.sets.single.cable, Cable.unknown);
+
+      await open(t, entry, compact: true);
+      await tap(t, find.text('Плиты 2:1'));
+      expect(find.text('На рукояти · 30 кг'), findsOneWidget);
+      await tap(t, find.text('Контрольный подход'));
+      await tap(t, find.text('Техника и инвентарь'));
+      await t.ensureVisible(fields.last);
+      await t.enterText(fields.last, 'Верхний блок B');
+      await tap(t, find.text(add));
+      expect(move.sets.first.cable, Cable.unknown);
+      final last = move.sets.last;
+      expect(last.cable, Cable.two);
+      expect(last.equipment, 'Верхний блок B');
+      expect((last.g, last.reps, last.control), (60000, 15, true));
+
+      Entry? edited;
+      await open(
+        t,
+        WorkoutEntry(
+          move: move,
+          initial: last,
+          editing: true,
+          onSave: (a) async {
+            edited = a;
+            return true;
+          },
+        ),
+      );
+      expect(find.text('На рукояти · 30 кг'), findsOneWidget);
+      await tap(t, find.text('Плиты 4:1'));
+      expect(find.text('На рукояти · 15 кг'), findsOneWidget);
+      await tap(t, find.text('Не знаю'));
+      await tap(t, find.text('Сохранить'));
+      expect(edited!.control, isFalse);
+      expect(edited!.equipment, last.equipment);
+      expect(edited!.g, last.g);
+      expect(last.cable, Cable.two);
+    },
+  );
+
+  testWidgets('A suggested weight and its pulley use the same working set', (
+    t,
+  ) async {
+    final move = Move(
+      knownExercises['latWide']!,
+      sets: [
+        Entry(g: 60000, reps: 12, cable: Cable.two, equipment: 'Блок A'),
+        Entry(
+          g: 40000,
+          reps: 3,
+          cable: Cable.four,
+          equipment: 'Блок B',
+          warm: true,
+        ),
+        Entry(g: 80000, reps: 2, cable: Cable.one, assisted: true),
+      ],
+    );
+    Entry? saved;
+    await open(
+      t,
+      WorkoutEntry(
+        move: move,
+        editing: false,
+        onSave: (a) async {
+          saved = a;
+          return true;
+        },
+      ),
+    );
+    expect(find.text('На рукояти · 30 кг'), findsOneWidget);
+    await tap(t, find.text(add));
+    expect(
+      (saved!.g, saved!.reps, saved!.cable, saved!.equipment),
+      (60000, 12, Cable.two, 'Блок A'),
+    );
+  });
+
+  testWidgets(
+    'One-sided suggestions require fresh confirmation and preserve the original load',
+    (t) async {
+      final previous = Entry(
+        g: 10000,
+        reps: 2,
+        bothSides: true,
+        cable: Cable.handle,
+        control: true,
+      );
+      Entry? saved;
+      await open(
+        t,
+        WorkoutEntry(
+          move: Move(knownExercises['cross']!),
+          initial: previous,
+          editing: false,
+          onSave: (a) async {
+            saved = a;
+            return true;
+          },
+        ),
+      );
+      expect(
+        find.textContaining('меньший вес на одну сторону'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('более слабой стороны'), findsOneWidget);
+      expect(find.text('Контрольный подход'), findsNothing);
+      await tap(t, find.text('Выполнено с обеих сторон'));
+      await tap(t, find.text('Контрольный подход'));
+      await tap(t, find.text(add));
+      expect(saved!.bothSides && saved!.control, isTrue);
+      expect(saved!.cable, Cable.handle);
+      expect(saved!.g, 10000);
+    },
+  );
+
+  testWidgets('A pair is entered as one total and displayed per dumbbell', (
+    t,
+  ) async {
+    Entry? saved;
+    await open(
+      t,
+      WorkoutEntry(
+        move: Move(knownExercises['dbpress']!, goal: 1),
+        editing: false,
+        onSave: (a) async {
+          saved = a;
+          return true;
+        },
+      ),
+    );
+    expect(find.textContaining('суммарный вес'), findsOneWidget);
+    await t.enterText(fields.first, '25,599');
+    await t.pumpAndSettle();
+    expect(find.text('Вес пары · по 12,7995 кг на гантель'), findsOneWidget);
+    await tap(t, find.text(add));
+    expect(saved!.g, 25599);
+  });
+
+  test(
+    'Rating metadata is optional on import, never merges unlike sets and survives backup and CSV',
+    () {
+      final old = Entry.read(
+        Entry(g: 12000, reps: 1).toJson()..remove('eloV2'),
+      );
+      expect(old.eloV2, isFalse);
+      expect(old.cable, Cable.unknown);
+      final move = Move(
+        knownExercises['cross']!,
+        sets: [
+          old,
+          Entry(g: 12000, reps: 1),
+          Entry(g: 12000, reps: 1, cable: Cable.two),
+          Entry(g: 12000, reps: 1, cable: Cable.two, bothSides: true),
+          Entry(
+            g: 12000,
+            reps: 1,
+            cable: Cable.two,
+            bothSides: true,
+            equipment: '=test',
+          ),
+        ],
+      );
+      final j = Journal()
+        ..history.add(Session(today(), [move], start: 5, end: 10005));
+      expect(setRanges(move.sets), hasLength(5));
+      final restored = restore(backup(j));
+      expect(jsonEncode(restored), jsonEncode(j));
+      final sets = ZipDecoder().decodeBytes(exportCsv(j)).findFile('sets.csv')!;
+      final csv = utf8.decode(sets.content).split('\r\n');
+      expect(csv.first.split(';').length, 18);
+      expect(csv.last.split(';').skip(14), [
+        '"Плиты 2:1"',
+        '"true"',
+        '"\'=test"',
+        '"true"',
+      ]);
+      for (final invalid in [
+        Entry(g: 30000, reps: 1, control: true, bothSides: true),
+        Entry(g: 30000, reps: 1, control: true, cable: Cable.one),
+      ]) {
+        move.sets[0] = invalid;
+        expect(() => validate(j), throwsFormatException);
+      }
+    },
+  );
 
   testWidgets(
     'Suggestions keep assisted status without copying notes. Save failure keeps fields',
@@ -189,6 +431,7 @@ void main() {
         ),
       );
       expect(find.text('7 / 6'), findsOneWidget);
+      expect(find.textContaining('прежние правила рейтинга'), findsOneWidget);
       await tap(t, find.text('Вес, кг'));
       await tap(t, find.text('Фунты'));
       expect(find.text('Вес, фунт.'), findsOneWidget);

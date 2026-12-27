@@ -46,12 +46,32 @@ void main() {
     entries.add(EloCredit('a', origin, 2100, ''));
     entries.add(EloCredit('b', origin + 1, -200, ''));
     final reduced = score(restore(backup(j)), 1);
-    expect((reduced.r, reduced.rank, reduced.log.last.delta), (1900, 9, -200));
+    expect((reduced.r, reduced.rank, reduced.log.last.delta), (2000, 10, -200));
     entries.removeAt(0);
     expect(score(j, 1).r, 0);
     entries.add(EloCredit('c', origin + 1, 50, ''));
     expect(score(j, 1).r, 50);
     entries.add(EloCredit('d', origin + 1, -2101, ''));
+    expect(score(restore(backup(j)), 1).r, 0);
+    entries.add(EloCredit('e', origin + 1, 0, ''));
+    expect(() => validate(j), throwsFormatException);
+  });
+
+  test('Уровень 10 с 2000, рост продолжается и после восстановления', () {
+    final j = fresh();
+    final entries = j.current!.credits;
+    for (final (amount, rank) in [(1999, 9), (2000, 10), (12000, 10)]) {
+      entries
+        ..clear()
+        ..add(EloCredit('a', origin, amount, ''));
+      final result = score(restore(backup(j)), 0);
+      expect((result.r, result.rank), (amount, rank));
+      expect(result.upper, rank == 10 ? null : 2000);
+      if (rank == 10) expect(result.fraction, 1);
+      expect(result.canAdd(100000), isTrue);
+      expect(result.canAdd(0x7fffffffffffffff), isFalse);
+    }
+    entries.add(EloCredit('b', origin, 0x7fffffffffffffff, ''));
     expect(() => validate(j), throwsFormatException);
   });
 
@@ -79,7 +99,7 @@ void main() {
       restored.current!.credits.removeLast();
       restored.periods.add(Period(origin + 2, 2, 80, 'M', [origin]));
       expect(replay(restored, rules, origin + 2).map((s) => s.r), [1200, 0]);
-      expect(rating(1800, 300, 100), maxElo);
+      expect(rating(1800, 300, 100), 2200);
     },
   );
   test(
@@ -146,7 +166,8 @@ void main() {
     expect(discipline(295, 20), 300);
     expect(discipline(-290, -30), -300);
     expect(level(rating(0, 300)), 2);
-    expect(level(rating(1800, 150)), 10);
+    expect(level(rating(1800, 150)), 9);
+    expect(level(rating(1800, 200)), 10);
     expect(rating(100, -150), 0);
   });
   test(
@@ -230,6 +251,28 @@ void main() {
     expect(heaviestLift(history), isNull);
   });
 
+  test('Record labels follow the unit without merging distinct loads', () {
+    final w = session(0, 45, reps: 8);
+    w.moves.first.sets.addAll([
+      Entry(g: 45001, reps: 7),
+      Entry(g: 45000, reps: 9),
+    ]);
+    final j = Journal()..lb = true;
+    final reps = records([w], weight: j.weight).where((p) => p.unit == 'раз');
+    expect(reps.map((p) => p.type), [
+      'Повторы с 99,208 фунт.',
+      'Повторы с 99,21 фунт.',
+      'Повторы с 99,208 фунт.',
+    ]);
+    expect(reps.map((p) => p.improved), [false, false, true]);
+    final sameLabel = records([w], weight: (_) => '99 фунт.');
+    expect(sameLabel.where((p) => p.unit == 'раз').map((p) => p.value), [
+      8,
+      7,
+      9,
+    ]);
+  });
+
   test('Statistics example, mixed loads, records, recalculation', () {
     final w = session(1, 60, reps: 10);
     w.moves.first.sets.addAll([
@@ -280,7 +323,7 @@ void main() {
     expect(j.history.length, 2);
   });
   test('Content, units, invalid input and calculators', () {
-    expect(catalog.length, 186);
+    expect(catalog.length, 189);
     expect(templates.length, 4);
     expect(grams('0,5', false), 500);
     expect(grams('1', true), 454);

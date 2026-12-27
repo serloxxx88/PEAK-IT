@@ -11,15 +11,36 @@ void main() {
     final counts = <String, int>{};
     for (final e in catalog) {
       counts.update(e.muscle, (v) => v + 1, ifAbsent: () => 1);
-      expect(e.images, isNotEmpty);
       expect(e.info, isNotEmpty);
       expect(e.gear, isNotEmpty);
     }
     expect(
       counts.values,
-      orderedEquals([18, 9, 13, 5, 20, 28, 21, 8, 18, 4, 3, 2, 1, 11, 9, 8, 8]),
+      orderedEquals([
+        18,
+        9,
+        13,
+        5,
+        21,
+        28,
+        21,
+        8,
+        18,
+        4,
+        3,
+        2,
+        1,
+        12,
+        10,
+        8,
+        8,
+      ]),
     );
-    expect(catalog.map((e) => e.name).toSet().length, 186);
+    expect(catalog.map((e) => e.name).toSet().length, 189);
+    expect(
+      catalog.where((e) => e.images.isEmpty).map((e) => e.id),
+      unorderedEquals(['deadlift', 'split', 'face']),
+    );
     expect(knownExercises.length, catalog.length + legacyExercises.length);
     final paths = catalog.expand((e) => e.images).toList();
     expect(paths, hasLength(196));
@@ -36,7 +57,7 @@ void main() {
   });
 
   test(
-    'Old IDs, substitutions, favourites, controls and ELO round-trip. New sets do not award strength',
+    'Old IDs, controls and ELO round-trip. Pre-v2 atlas sets stay unscored',
     () {
       final d = today();
       final period = Period(d, 1, 80, 'M', [d]);
@@ -51,6 +72,7 @@ void main() {
         ..body.add(Measure(d, 0, 80000));
       final prior = Exercise.read(knownExercises['bench']!.toJson());
       final old = Entry(g: 60000, reps: 1, control: true, at: 1).toJson()
+        ..remove('eloV2')
         ..remove('strength');
       final workout = Session(
         d,
@@ -80,21 +102,53 @@ void main() {
       expect(before.plans.single.days[1], hasLength(legacyExercises.length));
       expect(before.archived, contains('mine'));
       expect(before.draft!.moves.single.ex.kind, Format.carry);
-      before.history.single.moves.single.sets.add(Entry(g: 170000, reps: 1));
+      before.history.single.moves.single.sets.add(
+        Entry(g: 170000, reps: 1, eloV2: false),
+      );
       for (final e in catalog.where((e) => e.kind == Format.weight)) {
         before.history.single.moves.add(
-          Move(e, sets: [Entry(g: 180000, reps: 2)]),
+          Move(e, sets: [Entry(g: 180000, reps: 2, eloV2: false)]),
         );
       }
       final after = restore(backup(before));
       expect(replay(after, rules, d).single.s, 40);
       after.history.single.moves.first.sets.removeAt(0);
       expect(replay(after, rules, d).single.s, 0);
+      after.history.single.moves.first.sets.add(Entry(g: 45000, reps: 12));
+      expect(replay(restore(backup(after)), rules, d).single.s, 50);
       expect(jsonEncode(after), isNot(contains('assets/exercises')));
       after.favorites.add('unknown id');
       expect(() => validate(after), throwsFormatException);
     },
   );
+
+  testWidgets('Reintroduced exercises can be selected by their original IDs', (
+    t,
+  ) async {
+    store.data = Journal()..favorites.addAll(['face', 'split', 'deadlift']);
+    final chosen = <String>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Library(
+          pick: true,
+          configure: (exercise) async {
+            chosen.add(exercise.id);
+            return false;
+          },
+        ),
+      ),
+    );
+    for (final id in ['face', 'split', 'deadlift']) {
+      final name = knownExercises[id]!.name;
+      await t.enterText(find.byType(TextField), name);
+      await t.pumpAndSettle();
+      expect(find.byType(ExercisePhoto), findsOneWidget);
+      await t.tap(find.byWidgetPredicate((w) => w is Text && w.data == name));
+      await t.pumpAndSettle();
+      expect(chosen.last, id);
+    }
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('Opening the last group brings its first row into view', (
     t,

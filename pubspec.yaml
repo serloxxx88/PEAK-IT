@@ -38,10 +38,6 @@ dependencies:
 
   flutter_svg: ^2.2.0
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
-
 dev_dependencies:
   integration_test:
     sdk: flutter
@@ -75,6 +71,8 @@ flutter:
 
   shaders:
     - shaders/liquid_glass.frag
+    - shaders/scroll_edge.frag
+    - shaders/tab_sphere.frag
 
   assets:
     - design/assets/tog.png

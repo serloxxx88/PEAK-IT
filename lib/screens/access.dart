@@ -10,6 +10,7 @@ import '../ui.dart';
 import '../widgets/start_transition.dart';
 import '../widgets/sunrise.dart';
 import 'navigation_shell.dart';
+import 'restore_diary.dart';
 
 part 'access_form.dart';
 part 'registration_level.dart';
@@ -190,6 +191,7 @@ class _AccessScreenState extends State<AccessScreen>
     try {
       if (await store.enter(
         store.accounts.guest(),
+        recover: () => recoverAtLogin(context, Profile.guest),
         stillHere: () => mounted && ModalRoute.of(context)!.isCurrent,
         committing: () {},
       )) {
@@ -210,13 +212,20 @@ class _AccessScreenState extends State<AccessScreen>
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 16, height: 1.55, color: muted),
     ),
-    gap(63 * factor),
-    action('Создать аккаунт', _busy ? null : () => _form(true), accent: true),
+    gap(100 * factor),
+    action(
+      'Создать аккаунт',
+      _busy ? null : () => _form(true),
+      accent: true,
+      fontSize: 17,
+    ),
     gap(13),
     action(
       'Продолжить без аккаунта',
       _busy ? null : _guest,
       radius: 28,
+      fontSize: 17,
+      background: const Color(0xff1d1d21),
       primary: false,
       busy: _busy,
     ),
@@ -227,7 +236,7 @@ class _AccessScreenState extends State<AccessScreen>
         alignment: WrapAlignment.center,
         spacing: 10,
         children: [
-          label('Уже есть аккаунт?', size: 15),
+          label('Уже есть аккаунт?', size: 16),
           const Text(
             'Войти',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -297,7 +306,7 @@ class _AccessScreenState extends State<AccessScreen>
                   child: Stack(
                     children: [
                       Positioned(
-                        top: top,
+                        top: _success ? top : top - 11,
                         left: 0,
                         right: 0,
                         height: height,
@@ -316,9 +325,9 @@ class _AccessScreenState extends State<AccessScreen>
                       ),
                       Padding(
                         padding: EdgeInsets.fromLTRB(
-                          16,
+                          14,
                           top + height - 22,
-                          16,
+                          14,
                           padding.bottom + 18,
                         ),
                         child: Column(
@@ -351,7 +360,14 @@ class _Heading extends StatelessWidget {
       title,
       textAlign: TextAlign.center,
       style: TextStyle(
-        fontSize: 28,
+        fontSize:
+            !form &&
+                MediaQuery.textScalerOf(context).scale(28) * 5.7 >
+                    MediaQuery.sizeOf(context).width - 48
+            ? 23
+            : form
+            ? 28
+            : 29,
         height: form ? 32 / 27 : 34 / 29,
         fontWeight: FontWeight.w700,
         letterSpacing: -.55,

@@ -34,7 +34,13 @@ android {
         versionName = flutter.versionName.replace(Regex("""^(\d+\.\d+)\.0-beta$"""), "$1-beta")
     }
 
-    val betaKeystore = providers.environmentVariable("PEAKIT_ANDROID_KEYSTORE").orNull
+    // Only the local QA command opts in. Keep the public APK name and CI unchanged.
+    val qa = providers.environmentVariable("PEAKIT_LOCAL_QA").orNull == "true"
+    if (qa) {
+        flavorDimensions += "distribution"
+        productFlavors.create("qa") { dimension = "distribution" }
+    }
+    val betaKeystore = if (qa) null else providers.environmentVariable("PEAKIT_ANDROID_KEYSTORE").orNull
     val betaSigning = betaKeystore?.let { path ->
         signingConfigs.create("beta") {
             storeFile = file(path)
@@ -50,10 +56,15 @@ android {
         }
     }
 
-    buildTypes {
-        release {
-            // Локальная сборка для разработки по-прежнему запускается без релизного ключа.
-            signingConfig = betaSigning ?: signingConfigs.getByName("debug")
+    val localSigning = signingConfigs.getByName("debug")
+    buildTypes.configureEach {
+        if (name == "release" && !qa) {
+            manifestPlaceholders["peakLabel"] = "PEAK-IT"
+            signingConfig = betaSigning ?: localSigning
+        } else {
+            manifestPlaceholders["peakLabel"] = "PEAK-IT QA"
+            applicationIdSuffix = ".debug"
+            signingConfig = localSigning
         }
     }
 }

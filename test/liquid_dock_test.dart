@@ -1,4 +1,6 @@
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/ui.dart';
 import 'package:peakit/screens/quick_search.dart';
@@ -20,6 +22,39 @@ void main() {
   final strip = find.byKey(const ValueKey('workout-accessory'));
   final search = find.byKey(const ValueKey('dock-search'));
   final input = find.byKey(const ValueKey('quick-search-input'));
+  final icons = find.descendant(of: tabs, matching: find.byType(SvgPicture));
+  final blur = find.descendant(
+    of: tabs,
+    matching: find.byWidgetPredicate((w) => w is ImageFiltered && w.enabled),
+  );
+
+  // The bow of the 40 dp sphere is smaller than one logical pixel.
+  const scale = 4;
+  const side = 38 * scale;
+  Future<List<int>> readButton(WidgetTester t) async {
+    final boundary = find.byKey(const ValueKey('navigation-boundary'));
+    final origin =
+        (t.getCenter(tabs) - t.getTopLeft(boundary)) * scale.toDouble();
+    final layer = t.renderObject<RenderRepaintBoundary>(boundary);
+    return (await t.runAsync(() async {
+      final image = await layer.toImage(pixelRatio: scale.toDouble());
+      try {
+        final pixels = (await image.toByteData())!;
+        return [
+          for (int y = -side ~/ 2; y < side ~/ 2; y++)
+            for (int x = -side ~/ 2; x < side ~/ 2; x++)
+              pixels.getUint8(
+                4 *
+                    ((origin.dy.round() + y) * image.width +
+                        origin.dx.round() +
+                        x),
+              ),
+        ];
+      } finally {
+        image.dispose();
+      }
+    }))!;
+  }
 
   testWidgets('The workout button stays put across tabs and in setup', (
     t,
@@ -66,7 +101,7 @@ void main() {
   });
 
   testWidgets(
-    'Amber stays opaque while tabs and search transmit the live backdrop',
+    'Amber keeps its colour with a faint tint from the live backdrop',
     (t) async {
       store.data = Journal();
       final page = PageController();
@@ -118,12 +153,11 @@ void main() {
         });
       }
 
-      expect(
-        await sample(const Color(0xFFFF0000)),
-        everyElement(greaterThan(35)),
-      );
+      final red = await sample(const Color(0xFFFF0000));
+      expect(red, everyElement(greaterThan(35)));
       final blue = await sample(const Color(0xFF0000FF));
       expect(blue!.first, greaterThan(100));
+      expect(red!.first - blue.first, inInclusiveRange(1, 25));
       expect(blue.skip(1), everyElement(lessThan(-35)));
     },
   );
@@ -162,6 +196,154 @@ void main() {
     expect(t.getTopLeft(strip).dy, closeTo(top, .01));
     expect(t.getRect(strip).overlaps(t.getRect(tabs)), isFalse);
     expect(find.byType(BackdropFilter), findsOneWidget);
+  });
+
+  for (final width in [320.0, 402.0]) {
+    testWidgets('Swipes restore the dock for the destination at $width', (
+      t,
+    ) async {
+      store.data = Journal();
+      await launch(t, width: width);
+      t.view.physicalSize = Size(2 * width, 1408);
+      await t.pumpAndSettle();
+      final controller = t.widget<PageView>(pages).controller!;
+      final expanded = t.getSize(tabs).width;
+
+      Future<void> scrollDown() async {
+        await t.dragFrom(const Offset(140, 450), const Offset(0, -400));
+        await t.pumpAndSettle();
+        expect(t.getSize(tabs).width, 50);
+      }
+
+      Future<void> swipeTo(int index, {bool stayCompact = false}) async {
+        final left = index > controller.page!;
+        // Start outside the calendar so the gesture moves the whole tab.
+        await t.dragFrom(
+          Offset(left ? width - 6 : 6, 125),
+          Offset(width * (left ? -.8 : .8), 0),
+        );
+        if (stayCompact) {
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 150));
+          expect(t.getSize(tabs).width, 50);
+        }
+        await t.pumpAndSettle();
+        expect(controller.page, index);
+      }
+
+      await scrollDown();
+      final week = t.getTopLeft(find.text('За неделю')).dy;
+      await swipeTo(2);
+      expect(t.getSize(tabs).width, expanded);
+      await scrollDown();
+      final settings = t.getTopLeft(find.text('Настройки')).dy;
+      final center = t.getCenter(tabs);
+      expect(t.getCenter(icons), center);
+      final swipe = await t.startGesture(const Offset(15, 135));
+      await swipe.moveBy(const Offset(24, 0));
+      await swipe.moveBy(Offset(width * .46, 0));
+      await t.pump();
+      expect(controller.page, inExclusiveRange(1.5, 1.65));
+      expect(blur, findsNWidgets(2));
+      final first = await readButton(t);
+      // The inner edge of the profile grid must bow out in the middle.
+      // A rotated flat panel would keep all three rows on one straight line.
+      Iterable<int> lit(List<int> pixels, int y) =>
+          Iterable<int>.generate(side).where((x) => pixels[side * y + x] > 128);
+      int profileEdge(List<int> pixels, int y) =>
+          lit(pixels, y).firstWhere((x) => x >= side ~/ 2);
+      int homeEdge(List<int> pixels) =>
+          lit(pixels, side ~/ 2).lastWhere((x) => x < side ~/ 2);
+      final middle = profileEdge(first, side ~/ 2);
+      for (final y in [8 * scale, side - 8 * scale - 1]) {
+        expect(middle - profileEdge(first, y), inInclusiveRange(1, 5));
+      }
+      await swipe.moveBy(Offset(width * .18, 0));
+      await t.pump();
+      expect(controller.page, lessThan(1.5));
+      final next = await readButton(t);
+      expect(profileEdge(next, side ~/ 2), greaterThan(middle));
+      expect(homeEdge(next), greaterThan(homeEdge(first)));
+      await swipe.moveBy(Offset(-width * .18, 0));
+      await t.pump();
+      expect(await readButton(t), orderedEquals(first));
+      await swipe.cancel();
+      await t.pumpAndSettle();
+      expect(controller.page, 2);
+      expect(t.getCenter(icons), center);
+      expect(blur, findsNothing);
+      await swipeTo(1, stayCompact: true);
+      expect(t.getTopLeft(find.text('За неделю')).dy, closeTo(week, .1));
+      expect(t.getSize(tabs).width, 50);
+      // The mountain is wider than the other icons. Switching from the SVG
+      // to the projection should preserve its height at the start of a drag.
+      final still = await readButton(t);
+      final start = await t.startGesture(Offset(width - 6, 125));
+      await start.moveBy(const Offset(-24, 0));
+      await start.moveBy(const Offset(-4, 0));
+      await t.pump();
+      expect(controller.page, greaterThan(1));
+      final moving = await readButton(t);
+      int height(List<int> pixels) =>
+          pixels.lastIndexWhere((p) => p > 128) ~/ side -
+          pixels.indexWhere((p) => p > 128) ~/ side;
+      expect(height(moving), closeTo(height(still), scale));
+      await start.cancel();
+      await t.pumpAndSettle();
+      await swipeTo(2, stayCompact: true);
+      expect(t.getTopLeft(find.text('Настройки')).dy, closeTo(settings, .1));
+      expect(t.getSize(tabs).width, 50);
+
+      await t.dragFrom(const Offset(140, 130), const Offset(0, 400));
+      await t.pumpAndSettle();
+      expect(t.getSize(tabs).width, expanded);
+      await swipeTo(1);
+      expect(t.getSize(tabs).width, 50);
+      await swipeTo(2);
+      expect(t.getSize(tabs).width, expanded);
+
+      await t.tap(find.byKey(const ValueKey('home-navigation-button')));
+      await t.pumpAndSettle();
+      expect(t.getSize(tabs).width, 50);
+      // When all content fits, the restored offset is clamped back to zero.
+      t.view.physicalSize = Size(2 * width, 3200);
+      await t.pumpAndSettle();
+      final home = Scrollable.of(t.element(find.text('За неделю'))).position;
+      expect(home.maxScrollExtent, 0);
+      expect(home.pixels, 0);
+      expect(t.getSize(tabs).width, expanded);
+    });
+  }
+
+  testWidgets('Reduced motion keeps one centred, sharp icon during a swipe', (
+    t,
+  ) async {
+    t.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      t.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+    store.data = Journal();
+    await launch(t, width: 320);
+    await t.dragFrom(const Offset(140, 450), const Offset(0, -400));
+    await t.pumpAndSettle();
+    expect(t.getSize(tabs).width, 50);
+    final swipe = await t.startGesture(const Offset(314, 125));
+    await swipe.moveBy(const Offset(-24, 0));
+    await swipe.moveBy(const Offset(-135, 0));
+    await t.pump();
+    final page = t.widget<PageView>(pages).controller!.page;
+    expect(page, inExclusiveRange(1.3, 1.5));
+    expect(icons, findsOneWidget);
+    expect(t.getCenter(icons), t.getCenter(tabs));
+    expect(t.getSize(icons).width, closeTo(28.5, .05));
+    expect(t.getSize(icons).height, 24);
+    expect(blur, findsNothing);
+    await swipe.cancel();
+    await t.pumpAndSettle();
+    await t.tap(tabs);
+    await t.pumpAndSettle();
+    expect(icons, findsNWidgets(3));
   });
 
   testWidgets('Cancelling a lens drag returns it to the active tab', (t) async {

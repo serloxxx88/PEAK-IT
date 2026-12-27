@@ -2,16 +2,7 @@ part of 'plans.dart';
 
 enum _Timing { weekly, cycle, interval }
 
-String _days(int n) {
-  final word = n % 100 >= 11 && n % 100 <= 14
-      ? 'дней'
-      : switch (n % 10) {
-          1 => 'день',
-          2 || 3 || 4 => 'дня',
-          _ => 'дней',
-        };
-  return '$n $word';
-}
+String _days(int n) => '$n ${plural(n, 'день', 'дня', 'дней')}';
 
 String scheduleLabel(Plan plan) {
   final cycle = plan.cycle;
@@ -26,6 +17,60 @@ String scheduleLabel(Plan plan) {
 
 String _calendarDate(Day d) => '${week[date(d).weekday - 1]}, ${stamp(d)}';
 
+/// Potential coverage across the entire program, independent of today's sets.
+Widget planCoverage(Plan plan) {
+  const examples = ['dbpress', 'barrow', 'split', 'rdl'];
+  final lifts = plan.days.values
+      .expand((moves) => moves)
+      .map((move) => sportLifts[move.ex.id])
+      .nonNulls
+      .toList();
+  final covered = lifts.map((lift) => lift.direction).toSet();
+  final cableOnly =
+      covered.contains(1) &&
+      lifts
+          .where((lift) => lift.direction == 1)
+          .every((lift) => eloExercises[lift.id]!.cable);
+  return contentPanel(
+    padding: const EdgeInsets.all(Space.field),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        label(
+          'Направления ELO в программе · ${covered.length} из 4',
+          bold: true,
+          color: AppColors.text,
+          size: 15,
+        ),
+        if (covered.isNotEmpty) ...[
+          gap(Space.inset),
+          label(
+            [
+              for (final (i, name) in sportDirections.indexed)
+                if (covered.contains(i)) name,
+            ].join(' · '),
+          ),
+        ],
+        if (cableOnly) ...[
+          gap(Space.small),
+          label(
+            'Для зачёта тяги верха укажите передачу блока или вес на рукояти.',
+          ),
+        ],
+        if (covered.length < sportDirections.length) ...[
+          gap(Space.small),
+          label('Можно выполнить отдельно', color: orange, bold: true),
+          for (final (i, id) in examples.indexed)
+            if (!covered.contains(i)) ...[
+              gap(Space.inset),
+              label('• ${knownExercises[id]!.name}'),
+            ],
+        ],
+      ],
+    ),
+  );
+}
+
 class _DayCount extends StatelessWidget {
   const _DayCount({
     required this.title,
@@ -39,7 +84,7 @@ class _DayCount extends StatelessWidget {
   final ValueChanged<int> onChanged;
 
   @override
-  Widget build(BuildContext context) => GlassPanel(
+  Widget build(BuildContext context) => contentPanel(
     padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,6 +289,7 @@ class _ActivationState extends State<_Activation> {
               ),
             ],
           ],
+          if (diary.usesSport) ...[gap(), planCoverage(widget.plan)],
         ],
         bottom: action(
           'Подтвердить',

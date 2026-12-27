@@ -1,10 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 abstract final class AppColors {
-  static const home = Color(0xFF090A0D);
+  // The same canvas continues through headers, system insets and scroll edges.
+  static const background = Color(0xFF090A0D);
+  static const card = Color(0xFF17181D);
+  static const field = card;
+  static const panel = Color(0xFF202126);
+  static const systemBars = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
+    systemNavigationBarIconBrightness: Brightness.light,
+  );
+
   static const text = Color(0xFFF7F7FA);
-  static const graphite = [Color(0xFF19191B), Color(0xFF131315)];
-  static const elevated = [
+  static const calendarGradient = [Color(0xFF1E1F24), Color(0xFF17181B)];
+  static const ratingGradient = [
     Color(0xFF24252A),
     Color(0xFF1D1D23),
     Color(0xFF19191E),
@@ -17,12 +31,8 @@ abstract final class AppColors {
   ];
   static const ink = Color(0xFF16110E);
 
-  static const background = Color(0xFF000000);
-  static const navigationBackground = Color(0xFF101014);
   static const navigationIcon = Color(0xFFC1C1C5);
   static const activeNavigationIcon = Colors.white;
-  static const field = Color(0xFF17181D);
-  static const panel = Color(0xFF202126);
   static const caption = Color(0xFFCBCBD0);
   static const metric = Color(0xFFACACB0);
   static const accent = Color(0xFFFF883A);

@@ -21,6 +21,11 @@ class HomeScreen extends StatefulWidget {
   final GlobalKey? ratingKey;
   final bool hasDock;
   final VoidCallback? onStats;
+
+  static bool isCompact(BuildContext context) =>
+      MediaQuery.sizeOf(context).height < 850 &&
+      MediaQuery.textScalerOf(context).scale(14) <= 14;
+
   @override
   State<HomeScreen> createState() => _HomeState();
 }
@@ -54,18 +59,35 @@ class _HomeState extends State<HomeScreen> {
       context,
       stamp(d),
       (c, _) => [
-        if (pause) label('Пауза · без очков и штрафов', color: orange),
-        if (moved != null) label('Перенесено на ${stamp(moved)}'),
+        if (pause) ...[
+          label('Пауза · без очков и штрафов', color: orange),
+          gap(Space.inset),
+        ],
+        if (moved != null) ...[
+          label('Перенесено на ${stamp(moved)}'),
+          gap(Space.inset),
+        ],
         if (slot != null) ...[
           title(slot.plan.name),
+          gap(Space.inset),
           if (slot.plan.dayInfo[slot.dayKey] case final info?) ...[
             label(info.name, color: markerColor(info.marker), bold: true),
-            if (info.description.isNotEmpty) label(info.description),
-            if (info.comment.isNotEmpty) label(info.comment),
+            if (info.description.isNotEmpty) ...[
+              gap(Space.inset),
+              label(info.description),
+            ],
+            if (info.comment.isNotEmpty) ...[
+              gap(Space.inset),
+              label(info.comment),
+            ],
           ] else
             label(slot.plan.dayName(slot.dayKey), bold: true),
-          if (slot.source != d) label('Перенесено с ${stamp(slot.source)}'),
-          if (!pause)
+          if (slot.source != d) ...[
+            gap(Space.inset),
+            label('Перенесено с ${stamp(slot.source)}'),
+          ],
+          if (!pause) ...[
+            gap(Space.inset),
             label(
               passed
                   ? 'Зачтено'
@@ -74,6 +96,7 @@ class _HomeState extends State<HomeScreen> {
                   : 'Для зачёта · ${workingSets(slot.requiredSets)}',
               color: passed ? green : orange,
             ),
+          ],
           for (final m in slot.moves) stat(m.ex.name, m.prescription),
           if (d > today() && slot.source == d && !pause)
             item(
@@ -86,10 +109,18 @@ class _HomeState extends State<HomeScreen> {
             diary.active(d) == null ? 'Плана на этот день нет' : 'День отдыха',
           ),
         if (booking != null) ...[
-          section('Разовая тренировка'),
+          if (slot != null || pause || moved != null) gap(Space.page),
+          title('Разовая тренировка'),
+          gap(Space.small),
           title(seedName(booking)),
-          if (booking.time.isNotEmpty) label(booking.time),
-          if (booking.goal.isNotEmpty) label(booking.goal),
+          if (booking.time.isNotEmpty) ...[
+            gap(Space.inset),
+            label(booking.time),
+          ],
+          if (booking.goal.isNotEmpty) ...[
+            gap(Space.inset),
+            label(booking.goal),
+          ],
           if (diary.draft?.booking != d) ...[
             if (d <= today() && diary.draft == null)
               item(
@@ -135,10 +166,11 @@ class _HomeState extends State<HomeScreen> {
               close(c);
               push(context, Summary(w.id));
             },
+            horizontalPadding: 0,
             sub: '${workingSets(w.work.length)} · ${clock(w.seconds(0))}',
           ),
-        gap(),
         if (d <= today()) ...[
+          gap(),
           if (diary.draft == null &&
               slot != null &&
               linked == null &&
@@ -172,10 +204,11 @@ class _HomeState extends State<HomeScreen> {
         final margin = width <= 340 ? 10.0 : 16.0;
         final reserve = widget.hasDock ? MediaQuery.paddingOf(c).bottom : 0.0;
         final scale = MediaQuery.textScalerOf(c);
+        final compact = HomeScreen.isCompact(c);
         final rowHeight = math.max(48.0, scale.scale(18) * 1.25 + 21);
         final background = diary.background == AppBackground.mountain
             ? Colors.transparent
-            : AppColors.home;
+            : AppColors.background;
         return Material(
           color: background,
           child: SingleChildScrollView(
@@ -186,11 +219,12 @@ class _HomeState extends State<HomeScreen> {
                 width: width,
                 child: Column(
                   children: [
-                    tabTitle('Главная', width),
+                    tabTitle('Главная', width, compact: compact),
                     RepaintBoundary(
                       child: HomeRating(
                         key: widget.ratingKey,
                         score: store.score,
+                        sport: store.sport,
                         onOpen: () => push(context, const RatingPage()),
                         onStats:
                             widget.onStats ??
@@ -223,7 +257,7 @@ class _HomeState extends State<HomeScreen> {
                               label: 'Продолжить тренировку',
                               onPressed: () => start(context, today()),
                             ),
-                          ...diaryActions(),
+                          ...diaryActions(compact),
                         ],
                       ),
                     ),
@@ -236,7 +270,7 @@ class _HomeState extends State<HomeScreen> {
       },
     ),
   );
-  List<Widget> diaryActions() {
+  List<Widget> diaryActions(bool compact) {
     final day = today(), draft = diary.draft;
     final planned =
         diary.slot(day) != null &&
@@ -246,6 +280,7 @@ class _HomeState extends State<HomeScreen> {
     final summary = Totals(
       diary.history.where((w) => w.day >= monday && w.day <= day),
     );
+    final duration = durationText(summary.elapsed).replaceAll(' ', '\u00a0');
     return [
       if (!widget.hasDock && draft == null)
         WorkoutButton(
@@ -261,27 +296,34 @@ class _HomeState extends State<HomeScreen> {
       InkWell(
         onTap: () => push(context, const History()),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 80),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          constraints: BoxConstraints(minHeight: compact ? Space.touch : 80),
+          padding: EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: compact ? 2 : 10,
+          ),
           child: Row(
             children: [
               Expanded(
-                flex: 2,
-                child: label(
-                  'За неделю',
-                  bold: true,
-                  color: AppColors.text,
-                  size: 16,
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: label(
-                  summary.workouts == 0
-                      ? 'Нет занятий'
-                      : '${sessionsText(summary.workouts)}  ·  ${durationText(summary.elapsed)}',
-                  align: TextAlign.end,
-                  size: 16,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    label(
+                      'За неделю',
+                      bold: true,
+                      color: AppColors.text,
+                      size: 16,
+                    ),
+                    label(
+                      summary.workouts == 0
+                          ? 'Нет занятий'
+                          : '${sessionsText(summary.workouts)}  ·  $duration',
+                      align: TextAlign.end,
+                      size: 16,
+                    ),
+                  ],
                 ),
               ),
               gap(6),
@@ -315,21 +357,6 @@ class _HomeState extends State<HomeScreen> {
         () => push(context, const History()),
         icon: Icons.history,
       ),
-      if (diary.history.isEmpty && draft == null) ...[
-        gap(),
-        box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              title('Первая тренировка'),
-              gap(6),
-              label(
-                'Начните с чистого листа или выберите программу. Запишите рабочие подходы и завершите занятие — здесь появится ваша неделя. Профиль и рейтинг можно настроить позже.',
-              ),
-            ],
-          ),
-        ),
-      ],
     ];
   }
 }
@@ -516,22 +543,25 @@ class _CalendarState extends State<_Calendar>
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '${date(d).day}',
-                            style: TextStyle(
-                              height: 1.13,
-                              fontSize: 18,
-                              color: current
-                                  ? Colors.black
-                                  : dim
-                                  ? const Color(0xffb3b3ba)
-                                  : AppColors.text,
-                              fontWeight: current
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              fontFeatures: digits,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '${date(d).day}',
+                              style: TextStyle(
+                                height: 1.13,
+                                fontSize: 18,
+                                color: current
+                                    ? Colors.black
+                                    : dim
+                                    ? const Color(0xffb3b3ba)
+                                    : AppColors.text,
+                                fontWeight: current
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                fontFeatures: digits,
+                              ),
                             ),
                           ),
                         ),
@@ -575,6 +605,28 @@ class _CalendarState extends State<_Calendar>
     );
   }
 
+  Future<void> _selectDay(DateTime month) async {
+    final first = civil(month);
+    final count = DateUtils.getDaysInMonth(month.year, month.month);
+    final chosen = await sheet<int>(
+      context,
+      'Выбрать дату',
+      (c, _) => [
+        for (var i = 0; i < count; i++)
+          ListTile(
+            minTileHeight: Space.touch,
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              '${week[(month.weekday - 1 + i) % 7]} · ${stamp(first + i)}',
+            ),
+            selected: first + i == today(),
+            onTap: () => close(c, first + i),
+          ),
+      ],
+    );
+    if (mounted && chosen != null) widget.onDay(chosen);
+  }
+
   Widget _monthControls(BuildContext context, int page, Widget? child) {
     final month = DateTime.utc(1970, page + 1);
     Widget arrow(bool next) => IconButton(
@@ -588,25 +640,40 @@ class _CalendarState extends State<_Calendar>
         child: SvgPicture.asset('design/assets/home/arrow.svg', height: 16),
       ),
     );
-    return Row(
-      children: [
-        arrow(false),
-        Expanded(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final name = '${months[month.month - 1]} ${month.year}';
+        const style = TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 20,
+          color: AppColors.text,
+        );
+        // Keep the controls in place when paging from a short month to a long one.
+        final available = bounds.maxWidth - 2 * Space.touch;
+        final stack = textWidth(context, 'Сентябрь 2000', style) > available;
+        final caption = Semantics(
+          onTapHint: 'Вернуться к текущему месяцу',
+          onLongPressHint: 'Выбрать дату из списка',
           child: TextButton(
-            onPressed: () => _months.jumpToPage(currentPage),
-            child: Text(
-              '${months[month.month - 1]} ${month.year}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 20,
-                color: AppColors.text,
-              ),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, Space.touch),
             ),
+            onPressed: () => _months.jumpToPage(currentPage),
+            onLongPress: () => _selectDay(month),
+            child: Text(name, textAlign: TextAlign.center, style: style),
           ),
-        ),
-        arrow(true),
-      ],
+        );
+        final controls = Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            arrow(false),
+            if (!stack) Expanded(child: caption),
+            arrow(true),
+          ],
+        );
+        return stack ? Column(children: [caption, controls]) : controls;
+      },
     );
   }
 
@@ -616,16 +683,24 @@ class _CalendarState extends State<_Calendar>
     // Only the PageView needs to receive horizontal drags. The fallback
     // above is used while the parent tab temporarily ignores its children.
     _swipe.gestureSettings = MediaQuery.gestureSettingsOf(context);
+    final compact = HomeScreen.isCompact(context);
+    final legendInset = compact && MediaQuery.sizeOf(context).width < 356
+        ? Space.small
+        : 14.0;
     Widget legend(IconData icon, Color color, String name) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: icon == Icons.circle ? 10 : 15, color: color),
         gap(5),
         Flexible(
-          child: label(
+          child: Text(
             name,
-            color: name == 'Сегодня' ? orange : muted,
-            bold: name == 'Сегодня',
+            style: TextStyle(
+              fontSize: 14,
+              height: 18 / 14,
+              color: name == 'Сегодня' ? orange : muted,
+              fontWeight: name == 'Сегодня' ? FontWeight.w700 : FontWeight.w400,
+            ),
           ),
         ),
       ],
@@ -637,7 +712,7 @@ class _CalendarState extends State<_Calendar>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
+              constraints: BoxConstraints(minHeight: compact ? 48 : 56),
               child: ValueListenableBuilder<int>(
                 valueListenable: _visiblePage,
                 builder: _monthControls,
@@ -649,7 +724,7 @@ class _CalendarState extends State<_Calendar>
             child: Column(
               children: [
                 Container(
-                  constraints: const BoxConstraints(minHeight: 25),
+                  constraints: BoxConstraints(minHeight: compact ? 20 : 25),
                   child: Row(
                     children: [
                       for (final name in week)
@@ -672,9 +747,15 @@ class _CalendarState extends State<_Calendar>
             ),
           ),
           Container(
-            constraints: const BoxConstraints(minHeight: 45),
+            constraints: BoxConstraints(minHeight: compact ? 26 : 45),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            // The final row of dates already provides space above the legend.
+            padding: EdgeInsets.fromLTRB(
+              legendInset,
+              compact ? 0 : Space.small,
+              legendInset,
+              Space.small,
+            ),
             child: SizedBox(
               width: double.infinity,
               child: Wrap(
@@ -694,7 +775,7 @@ class _CalendarState extends State<_Calendar>
       key: const ValueKey('calendar-glass'),
       padding: 0,
       radius: _Calendar.radius,
-      colors: const [Color(0xff1e1f24), Color(0xff17181b)],
+      colors: AppColors.calendarGradient,
     );
   }
 }

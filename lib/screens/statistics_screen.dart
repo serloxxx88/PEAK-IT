@@ -22,6 +22,7 @@ class Trend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = !measurement && MediaQuery.sizeOf(context).height < 840;
     var maxValue = values.firstOrNull?.value ?? 0.0;
     var minValue = maxValue;
     for (final p in values) {
@@ -30,6 +31,10 @@ class Trend extends StatelessWidget {
     }
     final latest = values.lastOrNull;
     final span = values.isEmpty ? 0 : values.last.day - values.first.day;
+    final shortDate = MaterialLocalizations.of(context).formatShortMonthDay;
+    final sameYear =
+        span > 0 && date(values.first.day).year == date(values.last.day).year;
+    String axisDate(Day d) => sameYear ? shortDate(date(d)) : stamp(d);
     final step = (maxValue - minValue) / 4;
     final showTicks =
         step >= .01 && MediaQuery.textScalerOf(context).scale(11) <= 17;
@@ -56,8 +61,11 @@ class Trend extends StatelessWidget {
         onTap: () =>
             push(context, page(parts.first, [Trend(name, values, color)])),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 92),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          constraints: BoxConstraints(minHeight: compact ? 76 : 92),
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: compact ? 6 : 10,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -88,111 +96,165 @@ class Trend extends StatelessWidget {
         ),
       );
     }
+    final ticks = [
+      if (maxValue != minValue) ...[
+        numText(maxValue),
+        if (showTicks) numText(maxValue - 2 * step),
+        numText(minValue),
+      ],
+    ];
+    const axisGap = 9.0;
+    final axisWidth = ticks.isEmpty
+        ? 0.0
+        : ticks
+              .map(
+                (tick) =>
+                    textWidth(context, tick, const TextStyle(fontSize: 12)),
+              )
+              .reduce(max)
+              .ceilToDouble()
+              .clamp(40.0, 58.0)
+              .toDouble();
     return box(
-      ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: latest == null
-              ? 90
-              : measurement
-              ? 223
-              : 241,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                metric(
-                  measurement && latest != null
-                      ? show(latest.value)
-                      : parts.first,
-                  size: measurement ? 29 : 17,
-                ),
-                if (latest != null)
-                  TextButton.icon(
-                    onPressed: table,
-                    icon: const Icon(Icons.table_chart_outlined, size: 17),
-                    label: const Text('Таблица'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 3, 16, 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: latest == null
+                ? 90
+                : measurement
+                ? 236
+                : compact
+                ? 210
+                : 254,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: Space.inset,
+                children: [
+                  metric(
+                    measurement && latest != null
+                        ? show(latest.value)
+                        : parts.first,
+                    size: measurement ? 29 : 19,
                   ),
-              ],
-            ),
-            if (latest == null)
-              label('Нет данных за период')
-            else ...[
-              if (!measurement)
-                metric(show(latest.value), size: 29, color: color),
-              gap(5),
-              label(
-                [
-                  stamp(latest.day),
-                  if (delta != null)
-                    '${delta > 0 ? '+' : ''}${show(delta)} ${measurement ? 'за период' : 'к ${stamp(before!.day)}'}',
-                ].join('   ·   '),
-              ),
-              gap(14),
-              SizedBox(
-                height: measurement ? 110 : 97,
-                child: Row(
-                  children: [
-                    if (maxValue != minValue) ...[
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 58),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            for (final v in [
-                              maxValue,
-                              if (showTicks) maxValue - 2 * step,
-                              minValue,
-                            ])
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: label(numText(v), size: 12),
-                              ),
-                          ],
-                        ),
-                      ),
-                      gap(9),
-                    ],
-                    Expanded(
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _Curve(
-                            values,
-                            measurement ? green : color,
-                            minValue,
-                            maxValue,
-                          ),
-                          size: Size.infinite,
-                        ),
+                  if (latest != null)
+                    TextButton.icon(
+                      onPressed: table,
+                      icon: const Icon(Icons.table_chart_outlined, size: 17),
+                      label: const Text(
+                        'Таблица',
+                        style: TextStyle(fontSize: 15),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisAlignment: span == 0
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(child: label(stamp(values.first.day), size: 12)),
-                  if (span > 0)
-                    Flexible(child: label(stamp(latest.day), size: 12)),
                 ],
               ),
+              if (latest == null)
+                label('Нет данных за период')
+              else ...[
+                if (!measurement)
+                  metric(show(latest.value), size: 30, color: color),
+                gap(5),
+                label(
+                  [
+                    date(latest.day).year == date(today()).year
+                        ? shortDate(date(latest.day))
+                        : stamp(latest.day),
+                    if (delta != null)
+                      '${delta > 0 ? '+' : ''}${show(delta)} ${measurement ? 'за период' : 'к ${axisDate(before!.day)}'}',
+                  ].join('   ·   '),
+                ),
+                gap(8),
+                SizedBox(
+                  height: measurement
+                      ? 110
+                      : compact
+                      ? 76
+                      : 104,
+                  child: Row(
+                    children: [
+                      if (ticks.isNotEmpty) ...[
+                        SizedBox(
+                          width: axisWidth,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              for (final tick in ticks)
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: label(tick, size: 12),
+                                ),
+                            ],
+                          ),
+                        ),
+                        gap(axisGap),
+                      ],
+                      Expanded(
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _Curve(
+                              values,
+                              measurement ? green : color,
+                              minValue,
+                              maxValue,
+                            ),
+                            size: Size.infinite,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                gap(4),
+                Padding(
+                  padding: EdgeInsets.only(
+                    left:
+                        (ticks.isEmpty ? 0 : axisWidth + axisGap) + _Curve.edge,
+                    right: _Curve.edge,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: span == 0
+                        ? MainAxisAlignment.center
+                        : MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: label(axisDate(values.first.day), size: 12),
+                      ),
+                      if (sameYear &&
+                          span >= 2 &&
+                          MediaQuery.sizeOf(context).width >= 360 &&
+                          MediaQuery.textScalerOf(context).scale(12) <= 15)
+                        Flexible(
+                          child: label(
+                            axisDate(values.first.day + span ~/ 2),
+                            size: 12,
+                          ),
+                        ),
+                      if (span > 0)
+                        Flexible(child: label(axisDate(latest.day), size: 12)),
+                    ],
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
+      padding: 0,
+      radius: measurement ? 15 : 20,
+      colors: AppColors.calendarGradient,
     );
   }
 }
 
 class _Curve extends CustomPainter {
+  static const edge = 2.0;
   final List<Point> points;
   final Color color;
   final double low, high;
@@ -200,16 +262,18 @@ class _Curve extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = 8.0, left = 2.0;
+    const inset = 8.0, left = edge;
     final bottom = size.height - inset;
     final grid = Paint()
       ..color = line
       ..strokeWidth = .8;
-    for (final x in [left, size.width / 2]) {
-      canvas.drawLine(Offset(x, inset), Offset(x, bottom), grid);
-    }
-    for (int i = 1; i <= 4; i++) {
-      final y = inset + (bottom - inset) * i / 4;
+    canvas.drawLine(
+      Offset(size.width / 2, inset),
+      Offset(size.width / 2, bottom),
+      grid,
+    );
+    for (int i = 0; i <= 2; i++) {
+      final y = inset + (bottom - inset) * i / 2;
       canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
     }
     if (points.length == 1) {
@@ -241,22 +305,22 @@ class _Curve extends CustomPainter {
         ..close(),
       Paint()..color = color.withValues(alpha: .085),
     );
-    for (final dot in dots) {
-      canvas.drawCircle(
-        dot,
-        dot == dots.last ? 4 : 2.5,
-        Paint()..color = color,
-      );
-    }
     canvas.drawPath(
       path,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
+        ..strokeWidth = 2.4
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
+    final outline = Paint()..color = AppColors.card;
+    final point = Paint()..color = color;
+    for (final dot in dots) {
+      final radius = dot == dots.last ? 4.0 : 2.2;
+      canvas.drawCircle(dot, radius + .7, outline);
+      canvas.drawCircle(dot, radius, point);
+    }
   }
 
   @override
@@ -312,6 +376,9 @@ class _StatisticsState extends State<StatisticsScreen> {
     );
   }
 
+  double get _filterInset =>
+      MediaQuery.sizeOf(context).width < 380 ? 10 : Space.page;
+
   Widget _filter(
     String name,
     String value,
@@ -322,7 +389,8 @@ class _StatisticsState extends State<StatisticsScreen> {
     child: actionRow(
       value,
       onTap,
-      height: 52,
+      height: MediaQuery.sizeOf(context).height < 840 ? 48 : 52,
+      horizontalPadding: _filterInset,
       trailing: clear == null
           ? const Icon(Icons.expand_more, size: 18, color: muted)
           : IconButton(
@@ -334,7 +402,7 @@ class _StatisticsState extends State<StatisticsScreen> {
   );
   Widget _noData() {
     final filtered = program != null || exercise != null || period != 0;
-    return GlassPanel(
+    return contentPanel(
       radius: 14,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Column(
@@ -448,9 +516,14 @@ class _StatisticsState extends State<StatisticsScreen> {
       ...templates.where((p) => diary.history.any((w) => w.source == p.id)),
     ];
     final selected = sources.where((p) => p.id == program).firstOrNull;
-    const divider = Divider(height: 1, indent: 14, endIndent: 14, color: line);
+    final divider = Divider(
+      height: 1,
+      indent: _filterInset,
+      endIndent: _filterInset,
+      color: line,
+    );
     final stackFilters =
-        MediaQuery.textScalerOf(context).scale(16) * 21 >
+        MediaQuery.textScalerOf(context).scale(16) * 22.5 >
             MediaQuery.sizeOf(context).width ||
         period == -1 ||
         (selected?.name.length ?? 0) > 18;
@@ -497,7 +570,10 @@ class _StatisticsState extends State<StatisticsScreen> {
               IntrinsicHeight(
                 child: Row(
                   children: [
-                    Expanded(flex: 44, child: periodFilter),
+                    Expanded(
+                      flex: MediaQuery.sizeOf(context).width < 380 ? 49 : 44,
+                      child: periodFilter,
+                    ),
                     const VerticalDivider(indent: 12, endIndent: 12),
                     Expanded(flex: 56, child: programFilter),
                   ],
@@ -518,6 +594,8 @@ class _StatisticsState extends State<StatisticsScreen> {
           ],
         ),
         padding: 0,
+        colors: AppColors.calendarGradient,
+        radius: 20,
       ),
       gap(14),
       if (t.workouts == 0)
@@ -529,14 +607,22 @@ class _StatisticsState extends State<StatisticsScreen> {
           (v) => v.weighted == 0 ? null : v.volume / factor,
         ),
         gap(14),
-        groupRows([
-          graph('Длительность · мин', AppColors.silver, (v) => v.elapsed / 60),
-          graph(
-            'Плотность нагрузки · $unit/мин',
-            AppColors.orange,
-            (v) => v.density == null ? null : v.density! * 1000 / factor,
-          ),
-        ]),
+        groupRows(
+          [
+            graph(
+              'Длительность · мин',
+              AppColors.silver,
+              (v) => v.elapsed / 60,
+            ),
+            graph(
+              'Плотность нагрузки · $unit/мин',
+              AppColors.orange,
+              (v) => v.density == null ? null : v.density! * 1000 / factor,
+            ),
+          ],
+          radius: 20,
+          colors: AppColors.calendarGradient,
+        ),
         gap(32),
         if (exercise?.kind == Format.weight) ...[
           graph(
@@ -544,6 +630,7 @@ class _StatisticsState extends State<StatisticsScreen> {
             green,
             (v) => v.strength == null ? null : v.strength! / factor,
           ),
+          gap(14),
           graph(
             'Максимальный вес · $unit',
             orange,
@@ -567,7 +654,7 @@ class _StatisticsState extends State<StatisticsScreen> {
           ),
       ],
       if (t.workouts > 0 || (exercise == null && done + miss > 0)) ...[
-        if (exercise == null) gap(12),
+        gap(exercise == null ? Space.field : 14),
         box(
           Column(
             children: [

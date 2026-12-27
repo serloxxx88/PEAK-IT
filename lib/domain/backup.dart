@@ -3,12 +3,22 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'catalog.dart';
+import 'elo_scale.dart';
 import 'journal.dart';
-import 'progress.dart' show lifts;
+import 'progress.dart' show creditsFit, lifts;
 
 const maxBackup = 32 * 1024 * 1024;
 void validate(Journal data) {
   bool day(int d) => d >= 0 && d <= 100000;
+  require(data.sportVersion == 2 || data.sportVersion == 3);
+  require(
+    data.priorAwards?.entries.every(
+          (e) => e.key >= 7 && e.key <= 9 && day(e.value),
+        ) ??
+        true,
+  );
+  final height = data.heightCm;
+  require(height == null || (height > 0 && height <= 300));
   require(
     data.avatar >= 0 &&
         data.avatar < 6 &&
@@ -71,12 +81,20 @@ void validate(Journal data) {
     );
     require(m.original == null || exercises.containsKey(m.original));
     require(!planned || m.original == null);
+    final rule = eloExercises[m.ex.id];
     require(
       m.sets.every(
         (a) =>
             a.valid(m.ex.kind) &&
             a.at >= 0 &&
-            (!a.control || (a.legacyStrength && lifts.containsKey(m.ex.id))),
+            (a.cable == Cable.unknown || rule?.cable == true) &&
+            (!a.bothSides || rule?.perSide == true) &&
+            (!a.control ||
+                (a.legacyStrength && lifts.containsKey(m.ex.id)) ||
+                (a.eloV2 &&
+                    rule != null &&
+                    (!rule.cable || a.cable.divisor != null) &&
+                    (!rule.perSide || a.bothSides))),
       ),
     );
     if (planned) {
@@ -121,6 +139,11 @@ void validate(Journal data) {
           data.slot(e.value) != null,
     );
   }
+  // Match workout setup: saved versions, including archived plans, take
+  // precedence over built-in templates. Older free sessions have no seed.
+  final programs = {
+    for (final p in [...templates, ...data.plans]) p.id: p,
+  };
   void checkSeed(WorkoutSeed seed) {
     require(
       day(seed.day) &&
@@ -129,9 +152,7 @@ void validate(Journal data) {
     require(
       seed.source == null
           ? seed.weekday == null
-          : seed.source!.isNotEmpty &&
-                (seed.weekday ?? 0) >= 1 &&
-                seed.weekday! <= 7,
+          : programs[seed.source]?.days[seed.weekday]?.isNotEmpty == true,
     );
   }
 
@@ -181,6 +202,7 @@ void validate(Journal data) {
   int previousTime = 0;
   final creditIds = <String>{};
   for (final p in data.periods) {
+    require(creditsFit(p));
     for (final credit in p.credits) {
       require(
         credit.id.isNotEmpty &&
@@ -188,8 +210,7 @@ void validate(Journal data) {
             day(credit.day) &&
             credit.day >= p.day &&
             credit.points != 0 &&
-            credit.points >= -maxElo &&
-            credit.points <= maxElo &&
+            credit.points >= -0x7fffffffffffffff &&
             credit.note.runes.length <= 120,
       );
     }
@@ -256,7 +277,7 @@ Uint8List backup(Journal data) {
       jsonEncode({
         'format': 1,
         'schema': 1,
-        'rules': 1,
+        'rules': data.sportVersion,
         'created': DateTime.now().toUtc().toIso8601String(),
         'files': {'journal.json': sha256.convert(content).toString()},
       }),
@@ -308,7 +329,11 @@ Journal restore(Uint8List bytes) {
   }
 
   final meta = jsonDecode(utf8.decode(read('manifest.json'))) as Json;
-  require(meta['format'] == 1 && meta['schema'] == 1 && meta['rules'] == 1);
+  require(
+    meta['format'] == 1 &&
+        meta['schema'] == 1 &&
+        const [1, 2, 3].contains(meta['rules']),
+  );
   final source = read('journal.json');
   require(
     dir == tail &&
@@ -316,6 +341,7 @@ Journal restore(Uint8List bytes) {
         meta['files']['journal.json'] == sha256.convert(source).toString(),
   );
   final data = Journal.read(jsonDecode(utf8.decode(source)));
+  require((meta['rules'] == 3) == (data.sportVersion == 3));
   validate(data);
   return data;
 }
@@ -332,7 +358,7 @@ Uint8List exportCsv(Journal j) {
     'id;дата;программа_id;секунды;заметка;название;цель;источник_id;день_программы',
   ];
   final sets = [
-    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения',
+    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения;маркировка_блока;обе_стороны;техника_и_инвентарь;elo_v2',
   ];
   for (final w in j.history) {
     sessions.add(
@@ -366,6 +392,10 @@ Uint8List exportCsv(Journal j) {
             a.note,
             a.effort?.title,
             m.note,
+            if (eloExercises[m.ex.id]?.cable == true) a.cable.title else null,
+            if (eloExercises[m.ex.id]?.perSide == true) a.bothSides else null,
+            a.equipment,
+            a.eloV2,
           ]),
         );
       }

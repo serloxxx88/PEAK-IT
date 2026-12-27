@@ -286,6 +286,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
     final details = [
       if (a.control) 'Контроль',
       if (a.assisted) 'С помощью',
+      ...a.conditions,
       if (!suggested && a.note.isNotEmpty) a.note,
     ];
     return InkWell(
@@ -294,7 +295,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
           ? input(suggestion: a, suggestionId: suggestionId)
           : input(index: number - 1),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
+        constraints: BoxConstraints(minHeight: suggested ? 48 : 50),
         decoration: BoxDecoration(
           border: Border(
             left: BorderSide(
@@ -337,7 +338,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
                       ),
                     )
                   else if (suggested)
-                    Expanded(flex: 5, child: Text(setText(ex, a)))
+                    Expanded(flex: 8, child: Text(setText(ex, a)))
                   else ...[
                     if (ex.kind != Format.time)
                       Expanded(
@@ -359,7 +360,9 @@ class _ExerciseViewState extends State<_ExerciseView> {
                         effort ?? '—',
                         size: 15,
                         color: color,
-                        align: TextAlign.center,
+                        align: MediaQuery.sizeOf(context).width < 350
+                            ? TextAlign.center
+                            : TextAlign.left,
                       ),
                     ),
                   Icon(
@@ -367,7 +370,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
                     semanticLabel: suggested
                         ? 'Добавить прошлый подход'
                         : 'Изменить подход',
-                    size: 19,
+                    size: suggested ? 25 : 19,
                     color: suggested ? orange : muted,
                   ),
                 ],
@@ -399,6 +402,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
           m.target > 0
               ? '${m.work.length} из ${m.target}'
               : workingSets(m.work.length),
+          top: 6,
         ),
         groupRows([
           if (MediaQuery.textScalerOf(context).scale(15) <= 18)
@@ -430,7 +434,13 @@ class _ExerciseViewState extends State<_ExerciseView> {
                   ),
                   Expanded(
                     flex: 5,
-                    child: label('Усилие', size: 13, align: TextAlign.center),
+                    child: label(
+                      'Усилие',
+                      size: 13,
+                      align: MediaQuery.sizeOf(context).width < 350
+                          ? TextAlign.center
+                          : TextAlign.left,
+                    ),
                   ),
                   const SizedBox(width: 19),
                 ],
@@ -439,14 +449,28 @@ class _ExerciseViewState extends State<_ExerciseView> {
           for (final (i, a) in m.sets.indexed) tableRow(i + 1, a),
           if (m.sets.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.page,
+                vertical: Space.small,
+              ),
               child: label('Здесь появятся записанные подходы.'),
             ),
         ]),
         if (hints.isNotEmpty) ...[
           InkWell(
             onTap: choosePrevious,
-            child: heading('Из истории', stamp(previous!.session.day)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Space.touch),
+              child: heading(
+                'Из истории',
+                date(previous!.session.day).year == date(today()).year
+                    ? MaterialLocalizations.of(
+                        context,
+                      ).formatShortMonthDay(date(previous.session.day))
+                    : stamp(previous.session.day),
+                top: 10,
+              ),
+            ),
           ),
           groupRows([
             for (final hint in hints)
@@ -465,6 +489,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
     final prior = reference;
     final extra = suggestions(prior).firstOrNull;
     final finishLabel = m.finished ? 'К тренировке' : 'Завершить упражнение';
+    final compact = MediaQuery.sizeOf(context).height < 840;
     void done() {
       if (m.finished) {
         close(context);
@@ -496,55 +521,65 @@ class _ExerciseViewState extends State<_ExerciseView> {
           }),
         ],
       ),
-      bottomNavigationBar: dockAction(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.liveSession) ...[
-              _WorkoutClock(widget.now, slim: true),
-              gap(10),
+      bottomNavigationBar: ColoredBox(
+        color: AppColors.background,
+        child: dockAction(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.liveSession) ...[
+                _WorkoutClock(widget.now, slim: true),
+                gap(MediaQuery.sizeOf(context).height >= 850 ? 23 : 4),
+              ],
+              TextButton(
+                onPressed: done,
+                style: TextButton.styleFrom(foregroundColor: AppColors.text),
+                child: Text(finishLabel, style: const TextStyle(fontSize: 16)),
+              ),
+              gap(MediaQuery.sizeOf(context).height >= 850 ? 17 : 4),
+              action(
+                'Добавить подход',
+                () => input(suggestion: extra?.entry, suggestionId: extra?.id),
+                icon: Icons.add,
+                accent: true,
+                fontSize: 17,
+              ),
             ],
-            TextButton(
-              onPressed: done,
-              style: TextButton.styleFrom(foregroundColor: AppColors.text),
-              child: Text(finishLabel),
-            ),
-            gap(8),
-            action(
-              'Добавить подход',
-              () => input(suggestion: extra?.entry, suggestionId: extra?.id),
-              icon: Icons.add,
-              accent: true,
-            ),
-          ],
+          ),
         ),
       ),
       body: SafeArea(
         bottom: false,
         child: Builder(
           builder: (context) => ListView(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, actionClearance(context)),
+            padding: EdgeInsets.fromLTRB(
+              Space.page,
+              Space.top,
+              Space.page,
+              actionClearance(context),
+            ),
             children: [
-              GlassPanel(
+              contentPanel(
                 raised: true,
                 onTap: options,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 11,
+                padding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: compact ? 6 : 10,
                 ),
                 child: Row(
                   children: [
                     ExercisePhoto(m.ex, size: 64),
-                    gap(10),
+                    gap(14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          title(m.ex.name),
+                          metric(m.ex.name, size: 20),
                           gap(5),
                           Wrap(
-                            spacing: 12,
+                            spacing: Space.field,
+                            runSpacing: Space.inset,
                             children: [
                               if (m.target > 0)
                                 label('Цель ${m.prescription}', color: orange),
@@ -565,11 +600,11 @@ class _ExerciseViewState extends State<_ExerciseView> {
               ),
 
               sets(prior),
-              section('Статистика'),
-              GlassPanel(
+              section('Статистика', top: compact ? Space.page : 18),
+              contentPanel(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
+                  horizontal: Space.page,
+                  vertical: Space.field,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -585,11 +620,12 @@ class _ExerciseViewState extends State<_ExerciseView> {
                   ],
                 ),
               ),
-              gap(10),
+              if (!compact) gap(10),
               InkWell(
                 onTap: () => setState(() => filtersOpen = !filtersOpen),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: Space.touch),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.inset),
                   child: Row(
                     children: [
                       Expanded(child: title('Фильтр подходов')),

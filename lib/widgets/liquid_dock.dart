@@ -63,13 +63,12 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
   }
 
   ui.ImageFilter _backdrop(
+    ui.FragmentProgram program,
     _DockClip clip,
     double ratio,
     double bottom,
     Size viewport,
   ) {
-    final program = _program;
-    if (program == null) return blur;
     final old = _geometry;
     if (old != null &&
         !clip.shouldReclip(old.$1) &&
@@ -129,7 +128,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     final percent = GlassStyle.of(context).blur;
     if (_blurPercent != percent) {
       _blurPercent = percent;
-      final sigma = 6.7 * percent / defaultGlass.blur;
+      final sigma = 12.0 * percent / defaultGlass.blur;
       blur = ui.ImageFilter.blur(
         sigmaX: sigma,
         sigmaY: sigma,
@@ -169,9 +168,16 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     height: LiquidDock.extent(context),
     child: LayoutBuilder(
       builder: (context, bounds) {
+        final style = GlassStyle.of(context);
         final filtered =
-            !MediaQuery.highContrastOf(context) &&
-            GlassStyle.of(context).filtersEnabled;
+            !MediaQuery.highContrastOf(context) && style.filtersEnabled;
+        final program = MediaQuery.disableAnimationsOf(context)
+            ? null
+            : _program;
+        final extra =
+            ((style.transparency - defaultGlass.transparency) /
+                    (100 - defaultGlass.transparency))
+                .clamp(0.0, 1.0);
         final view = View.of(context);
         final ratio = MediaQuery.devicePixelRatioOf(context);
         // Scaffold already resizes the body when the keyboard opens.
@@ -210,7 +216,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
             );
             final field = Rect.lerp(
               circle,
-              Rect.fromLTWH(0, h - 60, w, 60),
+              Rect.fromLTWH(0, h - 64, w, 64),
               q,
             )!;
             final clip = _DockClip(tabs, workout, field, q);
@@ -228,13 +234,24 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                       clipper: clip,
                       child: BackdropFilter(
                         key: const ValueKey('dock-backdrop'),
-                        filter: _backdrop(
-                          clip,
-                          ratio,
-                          bottom,
-                          view.physicalSize,
-                        ),
-                        child: const SizedBox.expand(),
+                        filter: program == null
+                            ? blur
+                            : _backdrop(
+                                program,
+                                clip,
+                                ratio,
+                                bottom,
+                                view.physicalSize,
+                              ),
+                        // Without the shader's luminance compression, even
+                        // maximum transparency must protect the tab captions.
+                        child: program == null
+                            ? ColoredBox(
+                                color: Colors.black.withValues(
+                                  alpha: .44 + .30 * extra,
+                                ),
+                              )
+                            : const SizedBox.expand(),
                       ),
                     ),
                   ),
@@ -278,7 +295,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                           key: const ValueKey('dock-search'),
                           raised: true,
                           radius: field.height / 2,
-                          tint: const Color(0x4053575D),
+                          tint: GlassPanel.rail,
                           interactive: true,
                           child: Stack(
                             fit: StackFit.expand,
@@ -308,7 +325,6 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                                   opacity: reveal,
                                   child: _SearchField(
                                     controller: widget.query,
-                                    onClose: widget.onSearch,
                                     autofocus: widget.searching,
                                   ),
                                 ),
@@ -350,49 +366,47 @@ class _DockClip extends CustomClipper<Path> {
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.onClose,
-    required this.autofocus,
-  });
+  const _SearchField({required this.controller, required this.autofocus});
   final bool autofocus;
   final TextEditingController controller;
-  final VoidCallback onClose;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      gap(16),
-      const Icon(Icons.search_rounded, color: Colors.white70),
-      gap(8),
-      Expanded(
-        child: TextField(
-          key: const ValueKey('quick-search-input'),
-          autofocus: autofocus,
-          controller: controller,
-          textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(
-            isCollapsed: true,
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            hintText: 'Поиск',
-            hintStyle: TextStyle(color: Colors.white70),
-          ),
-        ),
+  Widget build(BuildContext context) => TextField(
+    key: const ValueKey('quick-search-input'),
+    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+    autofocus: autofocus,
+    controller: controller,
+    textAlignVertical: TextAlignVertical.center,
+    textInputAction: TextInputAction.search,
+    decoration: InputDecoration(
+      prefixIconConstraints: const BoxConstraints.tightFor(
+        width: 54,
+        height: 64,
       ),
-      ValueListenableBuilder(
+      prefixIcon: const Icon(Icons.search_rounded, color: GlassPanel.label),
+      suffixIcon: ValueListenableBuilder(
         valueListenable: controller,
         builder: (_, value, _) => value.text.isEmpty
             ? const SizedBox.shrink()
-            : IconButton(
-                onPressed: controller.clear,
-                tooltip: 'Очистить',
-                icon: const Icon(Icons.cancel, size: 18),
+            : Padding(
+                padding: const EdgeInsets.only(right: Space.inset),
+                child: IconButton(
+                  onPressed: controller.clear,
+                  tooltip: 'Очистить',
+                  icon: const Icon(Icons.cancel, size: 26),
+                ),
               ),
       ),
-      gap(4),
-    ],
+      suffixIconConstraints: const BoxConstraints(),
+      isDense: true,
+      contentPadding: EdgeInsets.zero,
+      filled: false,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      hintText: 'Поиск',
+      hintStyle: const TextStyle(color: GlassPanel.label),
+    ),
   );
 }
 
@@ -420,6 +434,9 @@ class _WorkoutStrip extends StatelessWidget {
     final paused = draft?.paused != null;
     return WorkoutButton(
       label: name,
+      overGlass:
+          GlassStyle.of(context).filtersEnabled &&
+          !MediaQuery.highContrastOf(context),
       onPressed: () => start(context, day, planned: planned, initial: booking),
       compact: compact,
       paused: paused,

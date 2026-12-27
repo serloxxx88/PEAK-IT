@@ -3,6 +3,15 @@ import 'dart:ui' as ui;
 import 'package:flutter_svg/flutter_svg.dart';
 import '../ui.dart';
 
+const sportPlaceholder = CircleAvatar(
+  backgroundColor: AppColors.card,
+  child: Icon(
+    Icons.grid_view_rounded,
+    color: orange,
+    semanticLabel: 'Четыре направления',
+  ),
+);
+
 /// The intro can measure both painted targets after the responsive layout.
 class RatingAnchors extends InheritedWidget {
   const RatingAnchors({
@@ -22,195 +31,263 @@ class RatingAnchors extends InheritedWidget {
 class HomeRating extends StatelessWidget {
   const HomeRating({
     required this.score,
+    this.sport,
     required this.onOpen,
     required this.onStats,
     super.key,
   });
   final Score? score;
+  final SportScore? sport;
   final VoidCallback onOpen, onStats;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (c, boxSize) {
-      final w = boxSize.maxWidth;
-      final current = score;
-      final amount = current == null
-          ? 'Включить рейтинг'
-          : '${grouped(current.r)} ELO';
-      final caption = current?.caption ?? 'Укажите массу и группу';
-      final delta = current?.log.lastOrNull?.delta ?? 0;
+    builder: (c, constraints) {
+      final width = constraints.maxWidth;
+      final narrow = width < 356;
+      final wide = width >= 402;
+      final margin = width <= 340 ? 10.0 : Space.page;
+      final inset = narrow ? 14.0 : Space.page;
+      final valueLeft = narrow
+          ? 126.0
+          : wide
+          ? 170.0
+          : 147.0;
+      final current = sport;
+      final elo = current == null ? score?.r : current.elo;
+      final rank = elo == null ? null : level(elo);
+      // Training and manual changes no longer indicate a change in sports ELO.
+      final delta = current == null ? score?.log.lastOrNull?.delta ?? 0 : 0;
+      final available =
+          width - 2 * margin - valueLeft - Space.touch - (delta == 0 ? 0 : 22);
       final scaler = MediaQuery.textScalerOf(c);
-      TextStyle style(double size, {bool bold = false}) => TextStyle(
-        fontSize: size,
-        fontFamily: 'Roboto',
-        height: 1.24,
-        color: bold ? AppColors.text : muted,
-        fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-        fontFeatures: digits,
+      final amount = elo != null
+          ? grouped(elo)
+          : current == null
+          ? 'Включить рейтинг'
+          : 'Собрано ${current.collected} из 4';
+      final caption = current == null
+          ? 'Укажите массу и группу'
+          : 'Силовые направления';
+      final hint = Text(
+        caption,
+        textAlign: current == null ? TextAlign.center : TextAlign.start,
+        style: const TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 14,
+          height: 16 / 14,
+          color: muted,
+        ),
       );
-      Size measure(
-        String text,
-        TextStyle font, [
-        double max = double.infinity,
-      ]) {
+
+      TextSpan value(double size, double unitSize) => TextSpan(
+        text: amount,
+        style: TextStyle(
+          fontFamily: 'Roboto',
+          fontFeatures: digits,
+          fontSize: elo == null ? 15 : size,
+          fontWeight: FontWeight.w700,
+          color: AppColors.text,
+          height: 1.16,
+          letterSpacing: elo == null ? 0 : -.6,
+        ),
+        children: elo == null
+            ? null
+            : [
+                TextSpan(
+                  text: ' ELO',
+                  style: TextStyle(fontSize: unitSize, letterSpacing: .1),
+                ),
+              ],
+      );
+      bool fits(TextSpan text) {
         final painter = TextPainter(
-          text: TextSpan(text: text, style: font),
+          text: text,
           textDirection: TextDirection.ltr,
           textScaler: scaler,
-        )..layout(maxWidth: max);
-        final size = painter.size;
+        )..layout();
+        final fits = painter.width <= available;
         painter.dispose();
-        return size;
+        return fits;
       }
 
-      final m = w <= 340 ? 10.0 : 16.0;
-      final right = m + 18;
-      final normal = style(current == null ? 15 : 25, bold: true);
-      final normalCap = style(14);
-      final arrow = delta == 0 ? 0 : 22;
-      final narrow =
-          w < 378 ||
-          measure(amount, normal).width + arrow > w - m - 244 ||
-          measure(caption, normalCap).width > w - right - 188 ||
-          scaler.scale(14) > 18;
-      final font = narrow
-          ? style(current == null ? 15 : 21, bold: true)
-          : normal;
-      final separate =
-          narrow && measure(amount, font).width + arrow > w - m - 196;
-      final start = separate
-          ? m + 16
-          : narrow
-          ? 184.0
-          : 188.0;
-      final maxWidth = w - start - (narrow ? m + 9 : m + 56) - arrow;
-      final valueSize = measure(amount, font, math.max(1, maxWidth));
-      final axis = narrow ? 47.0 : 54.0;
-      final valueY = separate
-          ? 93.0
-          : narrow
-          ? axis - valueSize.height / 2
-          : 15.0;
-      final capStyle = narrow ? style(15) : normalCap;
-      final capX = narrow ? m + 16 : 188.0;
-      final capW = w - capX - (narrow ? m + 64 : right);
-      final capY = narrow
-          ? math.max(99.0, valueY + valueSize.height + 6)
-          : math.max(49.0, valueY + valueSize.height);
-      final capH = measure(caption, capStyle, math.max(1, capW)).height;
-      final barY = math.max(narrow ? 126.0 : 80.0, capY + capH + 7);
-      final h = barY + (narrow ? 22 : 28);
+      // Leave room for the entire stats target, even with a five-digit score.
+      var text = narrow ? value(22, 15) : value(28, 18);
+      var separate = !fits(text);
+      if (separate && elo != null) {
+        text = value(21, 14);
+        separate = !fits(text);
+      }
+      final points = Row(
+        mainAxisAlignment: separate
+            ? MainAxisAlignment.center
+            : MainAxisAlignment.start,
+        children: [
+          Flexible(child: Text.rich(text, textAlign: TextAlign.center)),
+          if (delta != 0) ...[gap(4), _Momentum(delta)],
+        ],
+      );
+      final discX = narrow
+          ? 97.0
+          : wide
+          ? 129.0
+          : 113.0;
       final anchors = RatingAnchors.of(c);
-      return SizedBox(
-        height: h,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Semantics(
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: margin),
+        child: box(
+          Stack(
+            children: [
+              Semantics(
                 button: true,
-                label: current == null
+                label: elo == null
                     ? '$amount. $caption'
-                    : 'Рейтинг $amount, уровень ${current.rank}. $caption${delta == 0 ? '' : '. Изменение ${signed(delta)} ELO'}',
+                    : 'Рейтинг $amount ELO, уровень $rank. ${elo.caption}${delta == 0 ? '' : '. Последнее изменение в истории ${signed(delta)} ELO'}',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onOpen,
                   child: ExcludeSemantics(
-                    child: Stack(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Positioned.fill(
-                          left: m,
-                          right: m,
-                          child: box(
-                            const SizedBox.expand(),
-                            key: const ValueKey('rating-glass'),
-                            padding: 0,
-                            colors: AppColors.elevated,
-                            radius: 20,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: SizedBox(
+                            height: 68,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              alignment: Alignment.centerLeft,
+                              children: [
+                                // Scale the artwork only. The card clips the left
+                                // end of the shaft; all five plates remain visible.
+                                Positioned(
+                                  left: narrow
+                                      ? -22
+                                      : wide
+                                      ? 0
+                                      : -5,
+                                  height: 49,
+                                  child: FittedBox(
+                                    child: Barbell(rank: rank ?? 0),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: discX - 22,
+                                  child: SizedBox.square(
+                                    key: anchors?.disc,
+                                    dimension: 44,
+                                    child: rank != null
+                                        ? levelIcon(rank, size: 44)
+                                        : current == null
+                                        ? const CircleAvatar(
+                                            backgroundColor: AppColors.card,
+                                            child: Icon(
+                                              Icons.add,
+                                              color: orange,
+                                            ),
+                                          )
+                                        : sportPlaceholder,
+                                  ),
+                                ),
+                                if (!separate)
+                                  Positioned(
+                                    left: valueLeft,
+                                    right: Space.touch,
+                                    child: points,
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                        Positioned(
-                          left: 0,
-                          top: axis - 33.5,
-                          child: ClipRect(
-                            clipper: _BarEntry(m),
-                            child: Barbell(rank: current?.rank ?? 0),
+                        if (separate)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              0,
+                              inset,
+                              Space.small,
+                            ),
+                            child: points,
                           ),
-                        ),
-                        Positioned(
-                          left: 124,
-                          top: axis - 25,
-                          child: SizedBox.square(
-                            key: anchors?.disc,
-                            dimension: 50,
-                            child: current == null
-                                ? const CircleAvatar(
-                                    backgroundColor: panel,
-                                    child: Icon(Icons.add, color: orange),
-                                  )
-                                : levelIcon(current.rank, size: 50),
-                          ),
-                        ),
-                        Positioned(
-                          left: start,
-                          top: valueY,
-                          width: maxWidth + arrow,
-                          child: Row(
-                            children: [
-                              Flexible(child: Text(amount, style: font)),
-                              if (delta != 0) ...[gap(4), _Momentum(delta)],
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          left: capX,
-                          top: capY,
-                          width: capW,
-                          child: Text(caption, style: capStyle),
-                        ),
-                        Positioned(
-                          left: capX,
-                          top: barY,
-                          right: narrow ? m + 16 : right,
-                          child: gauge(current?.fraction ?? 0),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(inset, 0, inset, 13),
+                          child: elo != null
+                              ? _LevelScale(elo, gap: narrow ? 6 : 11)
+                              : current == null
+                              ? hint
+                              : Row(
+                                  children: [
+                                    Expanded(flex: 2, child: hint),
+                                    gap(),
+                                    Expanded(
+                                      child: divisions(4, current.collected),
+                                    ),
+                                  ],
+                                ),
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              right: narrow ? m + 10 : m + 8,
-              top: narrow ? capY - 15 : 5,
-              child: SizedBox.square(
-                dimension: 48,
-                child: IconButton(
-                  tooltip: 'Статистика',
-                  onPressed: onStats,
-                  icon: SvgPicture.asset(
-                    'design/assets/home/stats.svg',
-                    width: 16,
-                    height: 16,
+              Positioned(
+                right: 0,
+                top: 11,
+                child: SizedBox.square(
+                  dimension: Space.touch,
+                  child: IconButton(
+                    tooltip: 'Статистика',
+                    onPressed: onStats,
+                    icon: SvgPicture.asset(
+                      'design/assets/home/stats.svg',
+                      width: 16,
+                      height: 16,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
+          key: const ValueKey('rating-glass'),
+          padding: 0,
+          colors: AppColors.ratingGradient,
+          radius: 20,
         ),
       );
     },
   );
 }
 
-/// Clip only the entrance of the shaft. The rotated fifth plate can extend
-/// below the unrotated 67 dp box, so the remaining edges stay unobstructed.
-class _BarEntry extends CustomClipper<Rect> {
-  const _BarEntry(this.x);
-  final double x;
+class _LevelScale extends StatelessWidget {
+  const _LevelScale(this.elo, {required this.gap});
+  final int elo;
+  final double gap;
+
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(x, -14, size.width + 14, size.height + 14);
-  @override
-  bool shouldReclip(_BarEntry old) => x != old.x;
+  Widget build(BuildContext context) {
+    final upper = elo.upper;
+    final style = TextStyle(
+      fontFamily: 'Roboto',
+      fontSize: 14,
+      height: 16 / 14,
+      color: muted,
+      fontWeight: FontWeight.w500,
+      fontFeatures: digits,
+    );
+    return Row(
+      spacing: gap,
+      children: [
+        Text(grouped(elo.lower), style: style),
+        Expanded(child: gauge(elo.fraction, height: 8)),
+        Text(
+          upper == null ? '∞' : grouped(upper),
+          style: upper == null
+              ? style.copyWith(fontSize: 18, height: 16 / 18)
+              : style,
+        ),
+      ],
+    );
+  }
 }
 
 class _Momentum extends StatelessWidget {
@@ -328,6 +405,16 @@ class _BarbellState extends State<Barbell> {
   Widget _load(int count, GlobalKey? anchor) => Stack(
     clipBehavior: Clip.none,
     children: [
+      // The registration video lands on the sleeve before the first
+      // direction is recorded. Keep the same target as the first plate.
+      if (count == 0 && anchor != null)
+        Positioned(
+          left: _first,
+          top: 0,
+          width: _plateWidth,
+          height: 67,
+          child: SizedBox(key: anchor),
+        ),
       for (int i = 0; i < count; i++)
         Positioned(
           left: _first + _plateWidth * i,

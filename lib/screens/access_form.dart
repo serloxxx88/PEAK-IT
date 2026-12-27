@@ -1,5 +1,25 @@
 part of 'access.dart';
 
+// Fill unused height before the actions. On a short viewport the whole
+// form scrolls and the fields keep their intrinsic height.
+Widget _formWithActions(List<Widget> fields, List<Widget> actions) => Column(
+  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.page - Space.action,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: fields,
+      ),
+    ),
+    if (actions.isNotEmpty)
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: actions),
+  ],
+);
+
 class _AccessForm extends StatefulWidget {
   const _AccessForm({required this.create});
   final bool create;
@@ -21,7 +41,10 @@ class _AccessFormState extends State<_AccessForm> {
   bool _level = false, _adult = false;
   String _group = '';
   final _weight = TextEditingController();
+  final _height = TextEditingController();
+  final _heightFocus = FocusNode();
   int? get _grams => RegistrationLevel.parseWeight(_weight.text);
+  int? get _heightCm => RegistrationLevel.parseHeight(_height.text);
   double _inset = 0;
   bool get _create => widget.create;
   String get _login => _text[0].text;
@@ -37,7 +60,11 @@ class _AccessFormState extends State<_AccessForm> {
       _failure?.problem != AccessProblem.denied &&
       _login.isNotEmpty &&
       _password.isNotEmpty &&
-      (!_level || (_grams != null && _group.isNotEmpty && _adult)) &&
+      (!_level ||
+          (_grams != null &&
+              (_height.text.trim().isEmpty || _heightCm != null) &&
+              _group.isNotEmpty &&
+              _adult)) &&
       (!_create ||
           (loginError(_login) == null &&
               passwordError(_password) == null &&
@@ -89,6 +116,8 @@ class _AccessFormState extends State<_AccessForm> {
   @override
   void dispose() {
     _weight.dispose();
+    _height.dispose();
+    _heightFocus.dispose();
     for (final node in _focus) {
       node.dispose();
     }
@@ -121,7 +150,7 @@ class _AccessFormState extends State<_AccessForm> {
       return;
     }
     final level = _level
-        ? RegistrationLevel(_grams!, _group, adult: _adult)
+        ? RegistrationLevel(_grams!, _group, adult: _adult, heightCm: _heightCm)
         : null;
     setState(() {
       _busy = true;
@@ -140,6 +169,7 @@ class _AccessFormState extends State<_AccessForm> {
       final entered = await store.enter(
         result,
         level: level,
+        recover: () => recoverAtLogin(context, result.profile),
         stillHere: () => _current,
         committing: () => setState(() => _committing = true),
       );
@@ -194,8 +224,10 @@ class _AccessFormState extends State<_AccessForm> {
         _checked.isEmpty &&
         _login.isEmpty &&
         !_focus.any((n) => n.hasFocus);
-    final theme = Theme.of(context).inputDecorationTheme;
     return Semantics(
+      // The keyboard hides the heading. Keep the whole editor attached when
+      // its position in the form changes, including its platform IME session.
+      key: ValueKey(i),
       label: _names[i],
       child: TextField(
         key: ValueKey('access-$i'),
@@ -226,14 +258,9 @@ class _AccessFormState extends State<_AccessForm> {
         },
         onTapOutside: (_) => FocusScope.of(context).unfocus(),
         decoration: InputDecoration(
-          fillColor: const Color(0xff19191b),
           constraints: const BoxConstraints(minHeight: 56),
-          enabledBorder: error != null
-              ? theme.errorBorder
-              : initial
-              ? theme.focusedBorder
-              : null,
-          focusedBorder: error != null ? theme.errorBorder : null,
+          enabledBorder: _accessBorder(active: initial, invalid: error != null),
+          focusedBorder: _accessBorder(active: true, invalid: error != null),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 12,
             vertical: 16,
@@ -279,15 +306,16 @@ class _AccessFormState extends State<_AccessForm> {
       constraints: BoxConstraints(minHeight: height),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
+        runSpacing: Space.inset,
         children: [
           if (text.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(2, 7, 2, 2),
+              padding: const EdgeInsets.fromLTRB(4, 7, 2, 2),
               child: Semantics(
                 liveRegion: true,
                 child: label(
                   text,
-                  size: 13,
+                  size: MediaQuery.sizeOf(context).width < 350 ? 13 : 14,
                   color: error != null
                       ? red
                       : matches
@@ -350,14 +378,15 @@ class _AccessFormState extends State<_AccessForm> {
     },
     child: Wrap(
       alignment: WrapAlignment.center,
-      spacing: 6,
+      spacing: 10,
+      runSpacing: Space.inset,
       children: [
-        label(_create ? 'Уже есть аккаунт?' : 'Нет аккаунта?', size: 15),
+        label(_create ? 'Уже есть аккаунт?' : 'Нет аккаунта?', size: 16),
         Text(
           _create ? 'Войти' : 'Создать аккаунт',
           style: const TextStyle(
             color: AppColors.orange,
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -373,6 +402,7 @@ class _AccessFormState extends State<_AccessForm> {
         child: action(
           'Перейти к выбору категории',
           _valid ? _submit : null,
+          fontSize: 17,
           accent: _valid,
         ),
       );
@@ -388,6 +418,7 @@ class _AccessFormState extends State<_AccessForm> {
       child: action(
         label,
         _valid ? _submit : null,
+        fontSize: 17,
         icon: icon,
         accent: _valid,
         busy: _busy,
@@ -397,21 +428,26 @@ class _AccessFormState extends State<_AccessForm> {
 
   Widget _fields(_Layout layout) {
     final keyboard = layout == _Layout.keyboard;
+    final narrow =
+        layout == _Layout.narrow ||
+        (layout == _Layout.login && MediaQuery.sizeOf(context).height < 840);
     return AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: _formWithActions(
+        [
           if (!keyboard) ...[
             _Heading(_create ? 'Регистрация' : 'Вход', form: true),
             gap(layout.titleGap),
           ],
           if (!_create && !keyboard) ...[
-            label(
-              'Введите данные аккаунта, созданного на этом телефоне.',
-              size: 16,
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: label(
+                'Введите данные аккаунта, созданного на этом телефоне.',
+                size: 16,
+              ),
             ),
-            gap(46),
+            gap(narrow ? 24 : 46),
           ],
           for (int i = 0; i < (_create ? 3 : 2); i++) ...[
             Padding(
@@ -432,14 +468,30 @@ class _AccessFormState extends State<_AccessForm> {
                     ? 32
                     : i == 2
                     ? 38
+                    : narrow
+                    ? 32
                     : 55,
               )
             else if (i == 0)
-              gap(keyboard ? 14 : 35),
+              gap(
+                keyboard
+                    ? 14
+                    : narrow
+                    ? 24
+                    : 37,
+              ),
           ],
-          _feedback(keyboard ? 6 : layout.feedback),
+          _feedback(
+            keyboard
+                ? 6
+                : _create
+                ? Space.inset
+                : Space.page,
+          ),
+        ],
+        [
           _submitButton(),
-          if (!_busy && !keyboard) ...[gap(24), _switch()],
+          if (!_busy && !keyboard) ...[gap(narrow ? 12 : 26), _switch()],
         ],
       ),
     );
@@ -449,6 +501,8 @@ class _AccessFormState extends State<_AccessForm> {
     layout: layout,
     busy: _busy,
     weight: _weight,
+    height: _height,
+    heightFocus: _heightFocus,
     group: _group,
     adult: _adult,
     error: _retry ? _feedback(0) : null,
@@ -475,6 +529,17 @@ class _AccessFormState extends State<_AccessForm> {
     // Keep the back button and logo outside the scrollable form even at
     // large font sizes. R21 crops the panorama above the first visible field.
     final header = keyboard ? height : top + 48;
+    final formTop = math.max(
+      0.0,
+      (_level ? _levelTop(layout, height) : height - layout.overlap) - header,
+    );
+    final formBottom = keyboard
+        ? 18.0
+        : padding.bottom + (_level ? Space.field : 21);
+    final available = math.max(
+      0.0,
+      box.maxHeight - header - formTop - formBottom,
+    );
     return Center(
       child: SizedBox(
         width: width,
@@ -488,7 +553,7 @@ class _AccessFormState extends State<_AccessForm> {
               child: Opacity(
                 opacity: keyboard ? .16 : 1,
                 child: SvgPicture.asset(
-                  'design/assets/auth/${layout.name}.svg',
+                  'design/assets/auth/${layout == _Layout.login ? "register" : layout.name}.svg',
                   fit: BoxFit.cover,
                   excludeFromSemantics: true,
                 ),
@@ -499,22 +564,20 @@ class _AccessFormState extends State<_AccessForm> {
               child: SingleChildScrollView(
                 controller: _scroll,
                 padding: EdgeInsets.fromLTRB(
-                  16,
-                  _level
-                      ? (_levelTop(layout, height) - header).clamp(
-                          0,
-                          double.infinity,
-                        )
-                      : height - header - layout.overlap,
-                  16,
-                  keyboard ? 18 : padding.bottom + 20,
+                  Space.action,
+                  formTop,
+                  Space.action,
+                  formBottom,
                 ),
-                child: _level ? _levelFields(layout) : _fields(layout),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: available),
+                  child: _level ? _levelFields(layout) : _fields(layout),
+                ),
               ),
             ),
             Positioned(
               top: top,
-              left: 4,
+              left: 7,
               right: 4,
               height: 48,
               child: Stack(
@@ -529,13 +592,14 @@ class _AccessFormState extends State<_AccessForm> {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerRight,
-                          child: label('Шаг ${_level ? 2 : 1} из 2', size: 13),
+                          child: label('Шаг ${_level ? 2 : 1} из 2', size: 14),
                         ),
                       ),
                     ),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: BackButton(
+                      style: IconButton.styleFrom(padding: EdgeInsets.zero),
                       color: Colors.white,
                       onPressed: () {
                         if (_level) {
@@ -569,11 +633,26 @@ class _AccessFormState extends State<_AccessForm> {
 }
 
 enum _Layout {
-  register(252 / 402, 14, 30, 4),
-  login(252 / 402, 14, 20, 98),
-  narrow(211 / 360, 10, 26, 4),
-  keyboard(90 / 360, -10, 0, 0);
+  register(252 / 402, 14, 32),
+  login(252 / 402, 14, 20),
+  narrow(211 / 360, 10, 26),
+  keyboard(90 / 360, -10, 0);
 
-  const _Layout(this.ratio, this.overlap, this.titleGap, this.feedback);
-  final double ratio, overlap, titleGap, feedback;
+  const _Layout(this.ratio, this.overlap, this.titleGap);
+  final double ratio, overlap, titleGap;
 }
+
+OutlineInputBorder _accessBorder({
+  required bool active,
+  required bool invalid,
+}) => OutlineInputBorder(
+  borderRadius: BorderRadius.circular(14),
+  borderSide: BorderSide(
+    color: invalid
+        ? red
+        : active
+        ? AppColors.orange
+        : const Color(0xff484951),
+    width: active || invalid ? 2 : 1,
+  ),
+);

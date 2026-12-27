@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../domain/journal.dart' show defaultGlass;
 import 'glass.dart';
 
 class PeakBottomNavigation extends StatefulWidget {
@@ -28,6 +29,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     ('profile', 'prof', 'Профиль'),
   ];
   static const _inset = 4.0;
+  static const _singleAt = 1 / 2.6;
   late final _lift = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 135),
@@ -36,11 +38,52 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
   late Listenable _motion;
   double? _drag;
   double? _settleFrom;
+  final _glyphs = <(ui.Image, ui.FragmentShader)>[];
 
   @override
   void initState() {
     super.initState();
     _motion = Listenable.merge([widget.controller, _lift]);
+    _loadSphere();
+  }
+
+  Future<void> _loadSphere() async {
+    try {
+      final program = await ui.FragmentProgram.fromAsset(
+        'shaders/tab_sphere.frag',
+      );
+      for (final button in _buttons) {
+        if (!mounted) return;
+        final icon = await vg.loadPicture(
+          SvgAssetLoader('design/assets/buttons/${button.$2}.svg'),
+          null,
+        );
+        if (!mounted) {
+          icon.picture.dispose();
+          return;
+        }
+        // Centre each SVG in a transparent 48 dp texture at 4x resolution.
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)
+          ..scale(4)
+          ..translate(24, 24);
+        final size = icon.size;
+        // SvgPicture uses the supplied height and the intrinsic aspect ratio.
+        canvas.scale(24 / size.height);
+        canvas.translate(-size.width / 2, -size.height / 2);
+        canvas.drawPicture(icon.picture);
+        icon.picture.dispose();
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(192, 192);
+        picture.dispose();
+        final shader = program.fragmentShader();
+        _glyphs.add((image, shader));
+        shader.setImageSampler(0, image, filterQuality: FilterQuality.low);
+      }
+      setState(() {});
+    } catch (error) {
+      debugPrint('Tab sphere unavailable: $error');
+    }
   }
 
   @override
@@ -53,6 +96,10 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
 
   @override
   void dispose() {
+    for (final (image, shader) in _glyphs) {
+      shader.dispose();
+      image.dispose();
+    }
     _lift.dispose();
     super.dispose();
   }
@@ -73,10 +120,88 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     if (commit) widget.onSelected(drag.round());
   }
 
+  Widget _icon(int index, {bool selected = true}) => SvgPicture.asset(
+    'design/assets/buttons/${_buttons[index].$2}.svg',
+    width: 25,
+    height: 24,
+    colorFilter: ColorFilter.mode(
+      selected ? Colors.white : const Color(0xFFC1C1C5),
+      BlendMode.srcIn,
+    ),
+  );
+
+  Widget _expandedTab(int index, bool selected, double lift, double caption) =>
+      Center(
+        child: Transform.scale(
+          scale: selected ? 1 + lift * .08 : 1,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _icon(index, selected: selected),
+                  if (caption > 0)
+                    Align(
+                      heightFactor: caption,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          _buttons[index].$3,
+                          style: TextStyle(
+                            height: 1.1,
+                            fontSize: 13,
+                            color: (selected ? Colors.white : GlassPanel.label)
+                                .withValues(alpha: caption),
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _turningIcons(double page, double blur) {
+    if (_glyphs.length != _buttons.length || page == page.roundToDouble()) {
+      return Center(child: _icon(page.round()));
+    }
+    return Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        for (var i = page.floor(); i <= page.ceil(); i++)
+          _project(i, i - page, blur),
+      ],
+    );
+  }
+
+  Widget _project(int i, double offset, double blur) {
+    // Keep the arc length and blur timing independent of the sphere radius.
+    final angle = offset * 29.6 / _TabSphere.radius;
+    final sigma = blur * (1 - math.cos(offset * 1.48));
+    return ImageFiltered(
+      key: ValueKey(i),
+      enabled: sigma > .01,
+      imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      child: CustomPaint(painter: _TabSphere(_glyphs[i].$2, angle)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = widget.fold;
     final reduced = MediaQuery.disableAnimationsOf(context);
+    final glass = GlassStyle.of(context);
+    final blur = glass.filtersEnabled && !MediaQuery.highContrastOf(context)
+        ? 2.4 * glass.blur / defaultGlass.blur
+        : 0.0;
     final radius = 32 - 7 * t;
     final compact = t > .8;
     final caption = (1 - 2.8 * t).clamp(0.0, 1.0);
@@ -84,7 +209,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
       key: const ValueKey('navigation-glass'),
       radius: radius,
       raised: true,
-      tint: const Color(0x4053575D),
+      tint: GlassPanel.rail,
       interactive: true,
       padding: const EdgeInsets.all(_inset),
       child: LayoutBuilder(
@@ -128,6 +253,18 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                                 .05 * lift) *
                             (1 - t);
                   final center = (position * (1 - t) + .5) * cell;
+                  // Once the other tabs have faded, keep one stationary hit
+                  // target and turn both neighbouring glyphs inside it.
+                  final single = t >= _singleAt;
+                  final phase = ui.lerpDouble(
+                    widget.currentIndex.toDouble(),
+                    position,
+                    const Interval(
+                      _singleAt,
+                      .8,
+                      curve: Curves.easeInOut,
+                    ).transform(t),
+                  )!;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -145,32 +282,20 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                               raised: lift > .2,
                               selection: true,
                               tint: Color.lerp(
-                                const Color(0x23FFFFFF),
-                                const Color(0x54FFFFFF),
+                                const Color(0x30FFFFFF),
+                                const Color(0x40FFFFFF),
                                 lift,
                               ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: Alignment(
-                                      (1 - position) * .84,
-                                      -1.15,
-                                    ),
-                                    radius: 1.55,
-                                    colors: const [
-                                      Color(0x20FFFFFF),
-                                      Color(0x00FFFFFF),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                              child: const SizedBox.expand(),
                             ),
                           ),
                         ),
                       for (final (index, button) in _buttons.indexed)
-                        if (!compact || index == widget.currentIndex)
+                        if (!single || index == widget.currentIndex)
                           Positioned(
-                            left: (index - position * t) * cell,
+                            left:
+                                ((single ? phase : index) - position * t) *
+                                cell,
                             width: cell,
                             top: 0,
                             bottom: 0,
@@ -179,10 +304,12 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                               child: Opacity(
                                 opacity: index == widget.currentIndex
                                     ? 1
-                                    : (1 - 2.6 * t).clamp(0, 1),
+                                    : (1 - t / _singleAt).clamp(0, 1),
                                 child: Semantics(
                                   key: ValueKey(
-                                    '${button.$1}-navigation-button',
+                                    single
+                                        ? 'compact-navigation-button'
+                                        : '${button.$1}-navigation-button',
                                   ),
                                   button: true,
                                   selected: index == widget.currentIndex,
@@ -209,72 +336,19 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                                     splashFactory: NoSplash.splashFactory,
                                     highlightColor: Colors.transparent,
                                     child: ExcludeSemantics(
-                                      child: Center(
-                                        child: Transform.scale(
-                                          scale: index == preview
-                                              ? 1 + lift * .08
-                                              : 1,
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 3,
-                                                  ),
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  SvgPicture.asset(
-                                                    'design/assets/buttons/${button.$2}.svg',
-                                                    width: 25,
-                                                    height: 24,
-                                                    colorFilter:
-                                                        ColorFilter.mode(
-                                                          index == preview
-                                                              ? Colors.white
-                                                              : const Color(
-                                                                  0xFFC1C1C5,
-                                                                ),
-                                                          BlendMode.srcIn,
-                                                        ),
-                                                  ),
-                                                  if (caption > 0)
-                                                    Align(
-                                                      heightFactor: caption,
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets.only(
-                                                              top: 3,
-                                                            ),
-                                                        child: Text(
-                                                          button.$3,
-                                                          style: TextStyle(
-                                                            height: 1.1,
-                                                            fontSize: 13,
-                                                            color:
-                                                                (index ==
-                                                                            preview
-                                                                        ? Colors
-                                                                              .white
-                                                                        : const Color(
-                                                                            0xFFC1C1C5,
-                                                                          ))
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          caption,
-                                                                    ),
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
+                                      child: single
+                                          ? _turningIcons(
+                                              reduced
+                                                  ? index.toDouble()
+                                                  : phase,
+                                              blur,
+                                            )
+                                          : _expandedTab(
+                                              index,
+                                              index == preview,
+                                              lift,
+                                              caption,
                                             ),
-                                          ),
-                                        ),
-                                      ),
                                     ),
                                   ),
                                 ),
@@ -291,4 +365,26 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
       ),
     );
   }
+}
+
+class _TabSphere extends CustomPainter {
+  const _TabSphere(this.shader, this.angle);
+  static const radius = 40.0;
+  final ui.FragmentShader shader;
+  final double angle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    shader
+      ..setFloat(0, size.width / 2)
+      ..setFloat(1, size.height / 2)
+      ..setFloat(2, math.cos(angle))
+      ..setFloat(3, math.sin(angle))
+      ..setFloat(4, radius);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(_TabSphere old) =>
+      old.angle != angle || old.shader != shader;
 }

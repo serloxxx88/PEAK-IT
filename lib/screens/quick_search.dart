@@ -73,7 +73,7 @@ final _sections = [
   _Result(
     'Фон',
     const BackgroundSettings(),
-    keywords: 'настройки оформление обои чёрный скала гора',
+    keywords: 'настройки оформление обои графит чёрный скала гора',
   ),
   _Result(
     'Liquid Glass',
@@ -146,18 +146,44 @@ class QuickSearch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      SizedBox(
-        height: 58,
-        child: NavigationToolbar(
-          middle: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: metric('Быстрый поиск', size: 20),
-          ),
-          trailing: TextButton(
-            onPressed: onClose,
-            child: const Text('Закрыть'),
-          ),
-        ),
+      LayoutBuilder(
+        builder: (context, bounds) {
+          const name = 'Быстрый поиск';
+          const exit = 'Закрыть';
+          const exitStyle = TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          );
+          final titleWidth = textWidth(
+            context,
+            name,
+            const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          );
+          final exitWidth = textWidth(context, exit, exitStyle);
+          final close = Padding(
+            padding: const EdgeInsets.only(right: Space.small),
+            child: TextButton(
+              onPressed: onClose,
+              child: const Text(exit, style: exitStyle),
+            ),
+          );
+          final title = metric(name, size: 20, align: TextAlign.center);
+          if (titleWidth + exitWidth + 56 > bounds.maxWidth) {
+            return Column(
+              children: [
+                Align(alignment: Alignment.centerRight, child: close),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: title,
+                ),
+              ],
+            );
+          }
+          return SizedBox(
+            height: 58,
+            child: NavigationToolbar(middle: title, trailing: close),
+          );
+        },
       ),
       Expanded(
         child: AppSurface(
@@ -177,13 +203,20 @@ class QuickSearch extends StatelessWidget {
                           .where((r) => words.every(r.searchable.contains))
                           .toList();
                 if (results.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: label(
-                        'Ничего не найдено',
-                        size: 16,
-                        align: TextAlign.center,
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      24,
+                      0,
+                      24,
+                      MediaQuery.paddingOf(context).bottom + 72,
+                    ),
+                    child: Center(
+                      child: SingleChildScrollView(
+                        child: label(
+                          'Ничего не найдено',
+                          size: 16,
+                          align: TextAlign.center,
+                        ),
                       ),
                     ),
                   );
@@ -195,7 +228,7 @@ class QuickSearch extends StatelessWidget {
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.fromLTRB(
                     16,
-                    5,
+                    0,
                     16,
                     MediaQuery.paddingOf(context).bottom + 100,
                   ),
@@ -208,7 +241,25 @@ class QuickSearch extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (first)
-                          Semantics(header: true, child: section(result.group)),
+                          Semantics(
+                            header: true,
+                            child: Padding(
+                              padding: i == 0
+                                  ? const EdgeInsets.fromLTRB(
+                                      Space.inset,
+                                      Space.page,
+                                      Space.inset,
+                                      Space.section,
+                                    )
+                                  : const EdgeInsets.fromLTRB(
+                                      Space.inset,
+                                      Space.section,
+                                      Space.inset,
+                                      Space.field,
+                                    ),
+                              child: title(result.group),
+                            ),
+                          ),
                         Container(
                           decoration: BoxDecoration(
                             color: AppColors.field,
@@ -228,13 +279,18 @@ class QuickSearch extends StatelessWidget {
                               children: [
                                 if (!first)
                                   Divider(
-                                    indent: result.exercise == null ? 16 : 76,
+                                    indent: result.exercise == null
+                                        ? Space.page
+                                        : 76,
                                     endIndent: 16,
                                   ),
                                 ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 5,
+                                  minVerticalPadding: 9,
+                                  horizontalTitleGap: 14,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: result.exercise == null
+                                        ? Space.page
+                                        : 14,
                                   ),
                                   onTap: () =>
                                       _open(context, result.destination),
@@ -247,7 +303,12 @@ class QuickSearch extends StatelessWidget {
                                   title: _match(result.title, words),
                                   subtitle: result.subtitle == null
                                       ? null
-                                      : label(result.subtitle!),
+                                      : Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 4,
+                                          ),
+                                          child: label(result.subtitle!),
+                                        ),
                                   trailing: const Icon(
                                     Icons.chevron_right_rounded,
                                     size: 19,
@@ -295,7 +356,12 @@ class QuickSearch extends StatelessWidget {
           TextSpan(text: name.substring(at)),
         ],
       ),
-      style: const TextStyle(fontWeight: FontWeight.w500),
+      style: const TextStyle(
+        fontSize: 16,
+        height: 1.35,
+        letterSpacing: 0,
+        fontWeight: FontWeight.w500,
+      ),
     );
   }
 }

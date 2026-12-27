@@ -32,8 +32,8 @@ void main() {
   if (strip.z < hit.z) hit = strip;
   if (search.z < hit.z) hit = search;
   float depth = -hit.z/uBounds.w;
-  float rim=1.0-smoothstep(0.0,8.0,depth);
-  float displacement = (3.4*rim + 0.6*rim*rim)*uBounds.w;
+  float rim=1.0-smoothstep(0.0,6.0,depth);
+  float displacement = (2.0*rim + 1.5*rim*rim)*uBounds.w;
   vec2 uv=clamp((pixel-hit.xy*displacement)/uSize,vec2(0.0),vec2(1.0));
   #ifdef IMPELLER_TARGET_OPENGLES
     uv.y=1.0-uv.y;
@@ -42,7 +42,8 @@ void main() {
   // Preserve the local colour underneath instead of tinting the glass grey.
   float y=dot(scene.rgb,vec3(0.2126,0.7152,0.0722));
   // Compress bright type below the surface without losing dark detail.
-  vec3 colour=mix(vec3(y),scene.rgb,1.26) / (1.0 + 1.65*y);
+  // Lift dark wallpaper detail while keeping bright backgrounds below white type.
+  vec3 colour=mix(vec3(y),scene.rgb,1.42) * (1.75 / (1.0 + 4.65*y));
   float light=dot(hit.xy,vec2(-0.57,-0.82));
   float reflection=0.07*rim*rim*light*light;
   fragColor=vec4(clamp(colour + reflection * scene.a, vec3(0.0), vec3(scene.a)),scene.a);

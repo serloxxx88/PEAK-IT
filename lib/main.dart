@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'screens/access.dart';
+import 'screens/navigation_shell.dart';
+import 'screens/restore_diary.dart';
 import 'screens/splash_screen.dart';
 import 'ui.dart';
 
@@ -50,13 +53,13 @@ class PeakItApp extends StatelessWidget {
         tertiary: AppColors.yellow,
         error: red,
         onError: Colors.white,
-        surface: panel,
+        surface: AppColors.background,
         onSurface: AppColors.text,
         onSurfaceVariant: muted,
-        surfaceContainerLowest: Colors.black,
-        surfaceContainerLow: AppColors.navigationBackground,
-        surfaceContainer: AppColors.field,
-        surfaceContainerHigh: panel,
+        surfaceContainerLowest: AppColors.background,
+        surfaceContainerLow: AppColors.card,
+        surfaceContainer: AppColors.card,
+        surfaceContainerHigh: AppColors.panel,
         surfaceContainerHighest: AppColors.panel,
         surfaceTint: Colors.transparent,
         outline: AppColors.navigationIcon,
@@ -72,10 +75,10 @@ class PeakItApp extends StatelessWidget {
       ),
       appBarTheme: const AppBarTheme(
         toolbarHeight: 58,
-        backgroundColor: AppColors.navigationBackground,
+        backgroundColor: AppColors.background,
         surfaceTintColor: Colors.transparent,
         scrolledUnderElevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        systemOverlayStyle: AppColors.systemBars,
         foregroundColor: Colors.white,
         centerTitle: true,
         titleTextStyle: TextStyle(
@@ -112,14 +115,14 @@ class PeakItApp extends StatelessWidget {
         labelStyle: TextStyle(color: Colors.white),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.field,
+        backgroundColor: AppColors.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: line),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: AppColors.field,
+        color: AppColors.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: line),
@@ -150,26 +153,90 @@ class PeakItApp extends StatelessWidget {
         contentTextStyle: TextStyle(color: Colors.white),
       ),
     ),
-    home: store.error == null
-        ? const SplashScreen()
-        : Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(store.error!),
-                    FilledButton(
-                      onPressed: main,
-                      child: const Text('Повторить'),
-                    ),
-                  ],
+    home: store.error == null ? const SplashScreen() : const _RecoveryScreen(),
+  );
+}
+
+class _RecoveryScreen extends StatefulWidget {
+  const _RecoveryScreen();
+  @override
+  State<_RecoveryScreen> createState() => _RecoveryScreenState();
+}
+
+class _RecoveryScreenState extends State<_RecoveryScreen> {
+  bool busy = false;
+
+  Future<void> run(Future<void> Function() task) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await task();
+      if (!mounted || store.error != null) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => store.profile == null
+              ? const AccessScreen()
+              : const NavigationShell(),
+        ),
+      );
+    } catch (_) {
+      hint('Не удалось сменить профиль. Попробуйте ещё раз.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final owner = store.backupOwner;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (owner != null) ...[
+                  title(owner.login ?? 'Гостевой дневник'),
+                  gap(),
+                ],
+                Text(store.error ?? ''),
+                gap(20),
+                action(
+                  'Повторить',
+                  busy ? null : () => run(store.open),
+                  accent: true,
                 ),
-              ),
+                if (owner != null) ...[
+                  gap(),
+                  action(
+                    'Восстановить из копии',
+                    busy ? null : () => run(() => restoreDiary(context)),
+                  ),
+                  gap(),
+                  action(
+                    'Вернуть предыдущий дневник',
+                    busy
+                        ? null
+                        : () =>
+                              run(() => restoreDiary(context, previous: true)),
+                  ),
+                  gap(),
+                  action(
+                    'Выбрать другой профиль',
+                    busy ? null : () => run(store.signOut),
+                  ),
+                  gap(),
+                  label('При выходе дневник останется на телефоне.'),
+                ],
+              ],
             ),
           ),
-  );
+        ),
+      ),
+    );
+  }
 }
 
 OutlineInputBorder _outline(Color stroke) => OutlineInputBorder(

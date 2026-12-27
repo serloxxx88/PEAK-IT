@@ -63,7 +63,7 @@ enum _Tool {
   ),
   frame(
     'Тип телосложения',
-    Icons.accessibility_new_outlined,
+    Icons.person_outline_rounded,
     [_Input.wrist],
     'Индекс Соловьёва использует обхват запястья.',
     'Измерьте запястье в самом узком месте. Средний диапазон по этой шкале для мужчин составляет 18–20 см, для женщин 15–17 см. Это условная классификация, по ней нельзя судить о здоровье или составе тела.',
@@ -78,7 +78,7 @@ enum _Tool {
   ),
   fat(
     'Процент жира в теле',
-    Icons.pie_chart_outline,
+    Icons.percent_rounded,
     [_Input.age, _Input.abdomen, _Input.triceps, _Input.thigh, _Input.side],
     'Оценка по четырём кожным складкам методом Джексона — Поллока.',
     'Измеряйте складки калипером в миллиметрах. Для каждой точки возьмите среднее нескольких замеров.\n\nЖивот — вертикально, примерно в 2,5 см справа от пупка.\nТрицепс — вертикально на задней стороне плеча, посередине между плечевым суставом и локтем.\nБедро — вертикально спереди между паховой складкой и коленом.\nБок — по диагонали над гребнем подвздошной кости.\n\nТочность сильно зависит от техники измерений.',
@@ -109,7 +109,7 @@ enum _Tool {
   ),
   calories(
     'Расход калорий',
-    Icons.timer_outlined,
+    Icons.trending_up_rounded,
     [_Input.weight, _Input.duration, _Input.pulse],
     'Оценка расхода энергии за тренировку по среднему пульсу.',
     'Используйте средний пульс за всё указанное время, включая отдых. При переменной нагрузке, например при силовой тренировке, погрешность может быть большой. Для пульса ниже 59 уд/мин эта формула неприменима.',
@@ -147,32 +147,55 @@ class Calculators extends StatelessWidget {
   const Calculators({super.key});
 
   @override
-  Widget build(BuildContext context) => page('Калькуляторы', [
-    for (final (name, tools) in const [
-      ('В зале', [_Tool.max, _Tool.discs, _Tool.units]),
-      (
-        'Параметры тела',
-        [_Tool.frame, _Tool.proportions, _Tool.fat, _Tool.step],
-      ),
-      (
-        'Пульс и энергозатраты',
-        [_Tool.pulse, _Tool.metabolism, _Tool.calories],
-      ),
-    ]) ...[
-      gap(name == 'В зале' ? 4 : 24),
-      Padding(padding: const EdgeInsets.only(left: 4), child: title(name)),
-      gap(13),
-      groupRows([
-        for (final tool in tools)
-          actionRow(
-            tool.title,
-            () => push(context, _Calculator(tool)),
-            leading: Icon(tool.icon, color: orange, size: 21),
-            height: 54,
-          ),
-      ], indent: 56),
-    ],
-  ]);
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).height < 840;
+    final wideText =
+        MediaQuery.textScalerOf(context).scale(16) * 8 >
+        MediaQuery.sizeOf(context).width - 125;
+    return page('Калькуляторы', [
+      for (final (name, tools) in const [
+        ('В зале', [_Tool.max, _Tool.discs, _Tool.units]),
+        (
+          'Параметры тела',
+          [_Tool.frame, _Tool.proportions, _Tool.fat, _Tool.step],
+        ),
+        (
+          'Пульс и энергозатраты',
+          [_Tool.pulse, _Tool.metabolism, _Tool.calories],
+        ),
+      ]) ...[
+        section(
+          name,
+          top: name == 'В зале'
+              ? 0
+              : compact
+              ? 18
+              : Space.section,
+          bottom: compact ? 11 : 14,
+        ),
+        groupRows(
+          [
+            for (final tool in tools)
+              actionRow(
+                tool.title,
+                () => push(context, _Calculator(tool)),
+                leading: wideText
+                    ? null
+                    : SizedBox(
+                        width: 25,
+                        child: Icon(tool.icon, color: orange, size: 22),
+                      ),
+                horizontalPadding: wideText ? Space.field : Space.page,
+                trailing: wideText ? const SizedBox.shrink() : null,
+                height: compact ? 49 : 54,
+              ),
+          ],
+          indent: wideText ? Space.field : Space.page + 25 + Space.page,
+          colors: AppColors.calendarGradient,
+        ),
+      ],
+    ], topPadding: Space.page);
+  }
 }
 
 class _Result {
@@ -377,36 +400,49 @@ class _CalculatorState extends State<_Calculator> {
     }
   }
 
-  Widget inputField(_Input input) {
+  Widget inputField(_Input input, {required bool largeText}) {
     final last = input == tool.inputs.last;
     final unit = input.useProfileUnit ? diary.unit : input.unit;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: TextFormField(
-        key: ValueKey(input.name),
-        controller: fields[input],
-        keyboardType: TextInputType.numberWithOptions(decimal: !input.integer),
-        textInputAction: last ? TextInputAction.done : TextInputAction.next,
-        decoration: InputDecoration(
-          labelText: input.title,
-          suffixText: unit.isEmpty ? null : unit,
-          hintText: input == _Input.reps ? '1–10' : null,
-          errorMaxLines: 2,
-          floatingLabelBehavior: FloatingLabelBehavior.always,
-        ),
-        onTap: () {
-          final edit = fields[input]!;
-          edit.selection = TextSelection(
-            baseOffset: 0,
-            extentOffset: edit.text.length,
-          );
-        },
-        onChanged: (_) {
-          if (result != null || error != null) setState(clearResult);
-        },
-        validator: (value) => input.validate(value, diary.lb),
-        autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-        onFieldSubmitted: last ? (_) => calculate() : null,
+      padding: EdgeInsets.only(bottom: largeText ? Space.page : Space.field),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (largeText) ...[label(input.title, bold: true), gap(Space.small)],
+          Semantics(
+            label: largeText ? input.title : null,
+            child: TextFormField(
+              key: ValueKey(input.name),
+              controller: fields[input],
+              keyboardType: TextInputType.numberWithOptions(
+                decimal: !input.integer,
+              ),
+              textInputAction: last
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: largeText ? null : input.title,
+                suffixText: unit.isEmpty ? null : unit,
+                hintText: input == _Input.reps ? '1–10' : null,
+                errorMaxLines: 2,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+              ),
+              onTap: () {
+                final edit = fields[input]!;
+                edit.selection = TextSelection(
+                  baseOffset: 0,
+                  extentOffset: edit.text.length,
+                );
+              },
+              onChanged: (_) {
+                if (result != null || error != null) setState(clearResult);
+              },
+              validator: (value) => input.validate(value, diary.lb),
+              autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+              onFieldSubmitted: last ? (_) => calculate() : null,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -424,82 +460,96 @@ class _CalculatorState extends State<_Calculator> {
           sex = option;
         }),
       ),
-      gap(18),
+      gap(Space.page),
     ],
   );
 
   @override
-  Widget build(BuildContext context) => PeakScaffold(
-    appBar: AppBar(title: const Text('Калькулятор')),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        child: Form(
-          key: form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(tool.icon, color: orange, size: 24),
-                  gap(),
-                  Expanded(child: title(tool.title)),
-                ],
-              ),
-              gap(),
-              label(tool.summary),
-              if (expanded) ...[gap(8), label(tool.description)],
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  onPressed: () => setState(() => expanded = !expanded),
-                  label: Text(expanded ? 'Свернуть' : 'Читать дальше'),
-                  icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                  iconAlignment: IconAlignment.end,
-                ),
-              ),
-              const Divider(),
-              gap(18),
-              for (final input in tool.inputs) inputField(input),
-              if (tool == _Tool.metabolism) ...[
-                box(
-                  item(
-                    'Физическая активность',
-                    chooseActivity,
-                    sub: '${activity.title} · ${activity.description}',
-                    tail: const Icon(Icons.expand_more, color: muted),
+  Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
+    return PeakScaffold(
+      appBar: AppBar(title: const Text('Калькулятор')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            Space.page,
+            Space.top,
+            Space.page,
+            28,
+          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Form(
+            key: form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (largeText)
+                  metric(tool.title, size: 16)
+                else
+                  Row(
+                    children: [
+                      Icon(tool.icon, color: orange, size: 24),
+                      gap(),
+                      Expanded(child: title(tool.title)),
+                    ],
                   ),
-                  padding: 5,
+                gap(),
+                label(tool.summary),
+                if (expanded) ...[gap(8), label(tool.description)],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () => setState(() => expanded = !expanded),
+                    label: Text(expanded ? 'Свернуть' : 'Читать дальше'),
+                    icon: Icon(
+                      expanded ? Icons.expand_less : Icons.expand_more,
+                    ),
+                    iconAlignment: IconAlignment.end,
+                  ),
                 ),
-                gap(14),
+                const Divider(),
+                gap(Space.page),
+                for (final input in tool.inputs)
+                  inputField(input, largeText: largeText),
+                if (tool == _Tool.metabolism) ...[
+                  box(
+                    item(
+                      'Физическая активность',
+                      chooseActivity,
+                      sub: '${activity.title} · ${activity.description}',
+                      tail: const Icon(Icons.expand_more, color: muted),
+                    ),
+                    padding: 5,
+                  ),
+                  gap(Space.field),
+                ],
+                if (tool.sex) sexPicker,
+                action('Рассчитать', calculate),
+                if (error != null || result != null) ...[
+                  gap(Space.page),
+                  Semantics(
+                    key: output,
+                    liveRegion: true,
+                    child: error != null
+                        ? label(error!, color: red)
+                        : _ResultCard(result!),
+                  ),
+                ],
               ],
-              if (tool.sex) sexPicker,
-              action('Рассчитать', calculate),
-              gap(18),
-              Semantics(
-                key: output,
-                liveRegion: true,
-                child: error != null
-                    ? label(error!, color: red)
-                    : result == null
-                    ? const SizedBox.shrink()
-                    : _ResultCard(result!),
-              ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ResultCard extends StatelessWidget {
   const _ResultCard(this.result);
   final _Result result;
   @override
-  Widget build(BuildContext context) => GlassPanel(
+  Widget build(BuildContext context) => contentPanel(
     raised: true,
     padding: const EdgeInsets.all(16),
     child: Column(

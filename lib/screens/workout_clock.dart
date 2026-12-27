@@ -121,6 +121,12 @@ class _WorkoutClockState extends State<_WorkoutClock> {
                             : clock(seconds),
                         style: time.copyWith(color: valueColor),
                       ),
+                      if (icon == Icons.timer_outlined)
+                        const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 22,
+                          color: orange,
+                        ),
                     ],
                   ),
                 ),
@@ -141,7 +147,7 @@ class _WorkoutClockState extends State<_WorkoutClock> {
               counter(
                 hint: workoutHint,
                 seconds: session.seconds(now),
-                icon: paused ? Icons.play_circle : Icons.pause_circle_outline,
+                icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                 accent: orange,
                 valueColor: paused ? orange : Colors.white,
                 onTap: toggleWorkout,
@@ -156,7 +162,7 @@ class _WorkoutClockState extends State<_WorkoutClock> {
                     ? Icons.pause_rounded
                     : Icons.play_arrow_rounded,
                 accent: rest > 0 ? green : muted,
-                valueColor: rest > 0 ? green : muted,
+                valueColor: rest > 0 ? green : AppColors.text,
                 onTap: toggleRest,
               ),
               divider,
@@ -169,7 +175,13 @@ class _WorkoutClockState extends State<_WorkoutClock> {
                   onPressed: extendRest,
                   child: const FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text('+15 с'),
+                    child: Text(
+                      '+15 с',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -200,11 +212,19 @@ class _WorkoutClockState extends State<_WorkoutClock> {
                 child: metric(stampClock(elapsed), size: 28),
               ),
             ),
-            button(
-              workoutHint,
-              paused ? Icons.play_circle : Icons.pause_rounded,
-              toggleWorkout,
-              orange,
+            gap(8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white24),
+                color: AppColors.panel,
+              ),
+              child: button(
+                workoutHint,
+                paused ? Icons.play_circle : Icons.pause_rounded,
+                toggleWorkout,
+                orange,
+              ),
             ),
           ],
         ),
@@ -270,27 +290,32 @@ class _WorkoutClockState extends State<_WorkoutClock> {
       ],
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
       child: box(
         ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 76),
           child:
-              MediaQuery.sizeOf(context).width < 365 ||
+              MediaQuery.sizeOf(context).width < 360 ||
                   MediaQuery.textScalerOf(context).scale(14) > 18
               ? Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [activity, const Divider(), countdown],
                 )
-              : IntrinsicHeight(
-                  child: Row(
-                    children: [
-                      Expanded(flex: rest > 0 ? 4 : 5, child: activity),
-                      const VerticalDivider(width: 24),
-                      Expanded(flex: 6, child: countdown),
-                    ],
-                  ),
+              : Row(
+                  children: [
+                    Expanded(flex: rest > 0 ? 4 : 5, child: activity),
+                    SizedBox(
+                      height: 72,
+                      child: VerticalDivider(
+                        width: MediaQuery.sizeOf(context).width < 380 ? 20 : 32,
+                      ),
+                    ),
+                    Expanded(flex: 6, child: countdown),
+                  ],
                 ),
         ),
+        colors: AppColors.calendarGradient,
+        padding: MediaQuery.sizeOf(context).height < 840 ? 10 : 16,
       ),
     );
   }

@@ -18,7 +18,10 @@ class ExercisePhoto extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(shape: BoxShape.circle, color: panel),
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.card,
+      ),
       foregroundDecoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(color: const Color(0x99D7D7DC), width: 1),
@@ -43,9 +46,10 @@ class ExerciseHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final images = exercise.images;
+    final height = MediaQuery.sizeOf(context).height < 820 ? 216.0 : 244.0;
     return box(
       SizedBox(
-        height: 244,
+        height: height,
         child: images.isEmpty
             ? const Center(
                 child: Icon(
@@ -61,14 +65,20 @@ class ExerciseHero extends StatelessWidget {
                     images.first,
                     fit: BoxFit.contain,
                     semanticLabel: exercise.name,
-                    cacheHeight: (244 * MediaQuery.devicePixelRatioOf(context))
-                        .round(),
+                    cacheHeight:
+                        (height * MediaQuery.devicePixelRatioOf(context))
+                            .round(),
                   ),
                   Positioned(
                     bottom: 12,
                     right: 12,
                     child: IconButton.filledTonal(
                       tooltip: 'Увеличить изображение',
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(48),
+                        side: const BorderSide(color: Colors.white38),
+                        backgroundColor: AppColors.card,
+                      ),
                       icon: const Icon(Icons.fullscreen),
                       onPressed: () => push(context, _Gallery(exercise, 0)),
                     ),
@@ -77,7 +87,7 @@ class ExerciseHero extends StatelessWidget {
               ),
       ),
       padding: 0,
-      color: const Color(0xff101012),
+      color: AppColors.ink,
     );
   }
 }
@@ -159,7 +169,6 @@ class _GalleryState extends State<_Gallery> {
   Widget build(BuildContext context) {
     final images = widget.exercise.images;
     return Scaffold(
-      backgroundColor: Colors.black,
       appBar: AppBar(
         title: Text(
           images.length == 1

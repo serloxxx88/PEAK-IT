@@ -1,3 +1,4 @@
+import '../domain/elo_scale.dart';
 import '../ui.dart';
 
 /// A suggested entry is only a starting point. The workout owns all writes.
@@ -28,6 +29,9 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   final weight = TextEditingController();
   final count = TextEditingController();
   final note = TextEditingController();
+  final equipment = TextEditingController();
+  Cable cable = Cable.unknown;
+  bool bothSides = false;
   bool lb = diary.lb;
   bool busy = false, warm = false, assisted = false, control = false;
   Effort? effort;
@@ -50,37 +54,45 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
 
   // Only working sets count towards a per-set target. For an edit, ignore
   // later rows and the row being edited.
-  int get goal {
+  int get workIndex {
     final m = widget.move;
-    final index = widget.editing
+    return widget.editing
         ? m.sets
               .takeWhile((a) => a != widget.initial)
               .where((a) => !a.warm)
               .length
         : m.work.length;
-    return index < m.target ? m.goalAt(index) : 0;
   }
 
   @override
   void initState() {
     super.initState();
     final old = widget.initial;
+    final previous =
+        old ?? widget.move.work.where((a) => !a.assisted).lastOrNull;
+    if (previous != null) {
+      cable = previous.cable;
+      equipment.text = previous.equipment;
+    }
     if (old == null) {
-      final last = widget.move.work.where((a) => !a.assisted).lastOrNull;
-      if (last != null && last.g > 0) weight.text = mass(last.g, lb);
+      final goal = widget.move.goalAt(workIndex);
+      if (previous != null && (previous.g > 0 || format == Format.body)) {
+        weight.text = mass(previous.g, lb);
+      }
       if (goal > 0) {
         count.text = '$goal';
-      } else if (last != null) {
-        count.text = '${format.timed ? last.seconds : last.reps}';
+      } else if (previous != null) {
+        count.text = '${format.timed ? previous.seconds : previous.reps}';
       }
       return;
     }
-    if (old.g > 0) weight.text = mass(old.g, lb);
+    if (old.g > 0 || format == Format.body) weight.text = mass(old.g, lb);
     count.text = '${format.timed ? old.seconds : old.reps}';
     warm = old.warm;
     effort = old.effort;
     assisted = old.assisted;
     if (widget.editing) {
+      bothSides = old.bothSides;
       control = old.control;
       note.text = old.note;
     }
@@ -91,6 +103,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     weight.dispose();
     count.dispose();
     note.dispose();
+    equipment.dispose();
     super.dispose();
   }
 
@@ -101,6 +114,10 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
 
   Entry readEntry() => Entry(
     legacyStrength: widget.editing && widget.initial!.legacyStrength,
+    eloV2: !widget.editing || widget.initial!.eloV2,
+    cable: cable,
+    bothSides: bothSides,
+    equipment: equipment.text.trim(),
     suggestionId: widget.editing
         ? widget.initial!.suggestionId
         : widget.suggestionId,
@@ -133,13 +150,21 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     if (busy) return;
     FocusScope.of(context).unfocus();
     final entry = readEntry();
+    if (!remove &&
+        store.sport != null &&
+        format == Format.body &&
+        sportLifts.containsKey(widget.move.ex.id) &&
+        weight.text.trim().isEmpty) {
+      _reportInputError(weight, 'Укажите добавочный вес. Без груза введите 0.');
+      return;
+    }
     if (!remove && !entry.valid(format)) {
       final invalidWeight =
           load == null ||
           (entry.g == 0 && format != Format.body && format != Format.time);
       _reportInputError(
         invalidWeight ? weight : count,
-        control
+        control && entry.legacyStrength
             ? 'Для контроля нужны вес и 1–10 повторов'
             : invalidWeight
             ? 'Проверьте вес. Максимум — ${display(2000000)}'
@@ -170,7 +195,81 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     }
   }
 
-  Widget number(TextEditingController edit, String caption) {
+  static const _numberStyle = TextStyle(
+    fontSize: 26,
+    fontWeight: FontWeight.w700,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  Widget numberPanel() => LayoutBuilder(
+    builder: (context, bounds) {
+      final loadName = switch (format) {
+        Format.body => 'Доп. вес',
+        Format.assist => 'Помощь',
+        _ => 'Вес',
+      };
+      final countName = format.timed ? 'Секунды' : 'Повторения';
+      final hasLoad = format != Format.time;
+      // The 402 dp design uses a more rounded panel and full-size circles.
+      final wide = bounds.maxWidth >= 402 - 2 * Space.page;
+      const caption = TextStyle(fontSize: 14);
+      // Both rows share the same columns, even when only one value is long.
+      final room = bounds.maxWidth - 2 * (Space.field + Space.touch);
+      final nameWidth = [
+        room * 1.15 / 2.15,
+        textWidth(context, countName, caption) + Space.small,
+        if (hasLoad)
+          textWidth(context, '$loadName, $unit', caption) + 16 + Space.small,
+      ].reduce((a, b) => a > b ? a : b);
+      final fieldWidth = room - nameWidth;
+      // Keep space for the caret. Long fractional loads may use smaller
+      // digits, but enlarged system text should reflow instead of shrinking.
+      final values = ['0000', if (hasLoad) weight.text, count.text];
+      bool fits(TextStyle style) =>
+          values.every((s) => textWidth(context, s, style) + 6 <= fieldWidth);
+      final style = [
+        _numberStyle,
+        if (MediaQuery.textScalerOf(context).scale(26) <= 26) ...[
+          _numberStyle.copyWith(fontSize: 21),
+          _numberStyle.copyWith(fontSize: 16),
+        ],
+      ].where(fits).firstOrNull;
+      Widget row(TextEditingController edit, String name) => number(
+        edit,
+        name,
+        nameWidth: style == null ? null : nameWidth,
+        diameter: wide ? 48 : 42,
+        style: style ?? _numberStyle,
+      );
+
+      return box(
+        Column(
+          children: [
+            if (hasLoad) ...[
+              row(weight, loadName),
+              const Divider(
+                height: 1,
+                indent: Space.page,
+                endIndent: Space.page,
+              ),
+            ],
+            row(count, countName),
+          ],
+        ),
+        padding: 0,
+        radius: wide ? 26 : 15,
+        colors: AppColors.calendarGradient,
+      );
+    },
+  );
+
+  Widget number(
+    TextEditingController edit,
+    String caption, {
+    required double? nameWidth,
+    required double diameter,
+    required TextStyle style,
+  }) {
     final decimal = edit == weight;
     void adjust(int delta) {
       final current = decimal ? parse(edit.text) ?? 0 : quantity;
@@ -188,99 +287,182 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       });
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (decimal)
-          PopupMenuButton<bool>(
-            tooltip: 'Единица веса',
-            initialValue: lb,
-            onSelected: changeUnit,
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: false, child: Text('Килограммы')),
-              PopupMenuItem(value: true, child: Text('Фунты')),
-            ],
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: label(
-                    '$caption, $unit',
-                    color: Colors.white,
-                    bold: true,
-                  ),
-                ),
-                const Icon(Icons.arrow_drop_down, color: muted),
+    final name = decimal ? '$caption, $unit' : caption;
+    final text = label(name);
+    final heading = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+      child: decimal
+          ? PopupMenuButton<bool>(
+              tooltip: 'Единица веса',
+              initialValue: lb,
+              onSelected: changeUnit,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Килограммы')),
+                PopupMenuItem(value: true, child: Text('Фунты')),
               ],
-            ),
-          )
-        else
-          label(caption, color: Colors.white, bold: true),
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Уменьшить · $caption',
-              onPressed: () => adjust(-1),
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.panel,
-                minimumSize: const Size.square(48),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: Space.touch,
+                  minHeight: Space.touch,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: text),
+                    const Icon(Icons.expand_more, color: muted, size: 16),
+                  ],
+                ),
               ),
-              icon: const Icon(Icons.remove_rounded),
+            )
+          : ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Space.touch),
+              child: Align(alignment: Alignment.centerLeft, child: text),
             ),
-            Expanded(
-              child: Semantics(
-                label: decimal ? '$caption, $unit' : caption,
-                child: TextField(
-                  controller: edit,
-                  keyboardType: TextInputType.numberWithOptions(
-                    decimal: decimal,
-                  ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                  onTap: () => edit.selection = TextSelection(
-                    baseOffset: 0,
-                    extentOffset: edit.text.length,
-                  ),
-                  textInputAction: decimal
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  onChanged: (_) => setState(() => error = null),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 6),
-                    hintText: '0',
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
+    );
+    Widget step(int delta) => IconButton(
+      tooltip: '${delta < 0 ? 'Уменьшить' : 'Увеличить'} · $caption',
+      onPressed: () => adjust(delta),
+      color: delta < 0 ? muted : orange,
+      style: IconButton.styleFrom(
+        side: const BorderSide(color: Colors.white24),
+        backgroundColor: AppColors.panel,
+        minimumSize: Size.zero,
+        fixedSize: Size.square(diameter),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        padding: EdgeInsets.zero,
+      ),
+      icon: Icon(delta < 0 ? Icons.remove_rounded : Icons.add_rounded),
+    );
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 80),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.field,
+        vertical: Space.small,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (nameWidth == null) heading,
+          Row(
+            children: [
+              if (nameWidth != null) SizedBox(width: nameWidth, child: heading),
+              step(-1),
+              Expanded(
+                child: Semantics(
+                  label: name,
+                  child: TextField(
+                    controller: edit,
+                    keyboardType: TextInputType.numberWithOptions(
+                      decimal: decimal,
+                    ),
+                    textAlign: TextAlign.center,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: style,
+                    onTap: () => edit.selection = TextSelection(
+                      baseOffset: 0,
+                      extentOffset: edit.text.length,
+                    ),
+                    textInputAction: decimal
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    onChanged: (_) => setState(() => error = null),
+                    decoration: const InputDecoration(
+                      contentPadding: EdgeInsets.only(left: 3),
+                      hintText: '0',
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
                   ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Увеличить · $caption',
-              onPressed: () => adjust(1),
-              color: orange,
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.panel,
-                minimumSize: const Size.square(48),
-              ),
-              icon: const Icon(Icons.add_rounded),
-            ),
-          ],
-        ),
-        if (_invalid == edit && error != null)
-          Semantics(
-            key: _message,
-            liveRegion: true,
-            child: label(error!, color: red),
+              step(1),
+            ],
           ),
-      ],
+          if (_invalid == edit && error != null)
+            Padding(
+              padding: const EdgeInsets.only(
+                left: Space.inset,
+                top: Space.small,
+              ),
+              child: Semantics(
+                key: _message,
+                liveRegion: true,
+                child: label(error!, color: red),
+              ),
+            ),
+        ],
+      ),
     );
+  }
+
+  Iterable<Widget> loadDetails(EloExercise rule) sync* {
+    String divided(int divisor) {
+      final value = load! / divisor / (lb ? pound : 1000);
+      return '${numText(value, lb ? 3 : 5)} $unit';
+    }
+
+    if (rule.cable) {
+      yield heading('Маркировка блока', '', top: Space.small);
+      yield choices(
+        {for (final c in Cable.values) c: c.title},
+        cable,
+        (value) => setState(() {
+          cable = value;
+          if (cable == Cable.unknown) control = false;
+        }),
+      );
+      yield gap(Space.small);
+      if (cable == Cable.unknown) {
+        yield label(
+          diary.usesSport
+              ? 'Укажите передачу одного стека или нагрузку на рукояти. При неизвестной схеме подход останется в дневнике без оценки силы.'
+              : 'Без маркировки подход сохранится без ELO.',
+        );
+      } else if ((load ?? 0) > 0) {
+        yield label('На рукояти · ${divided(cable.divisor!)}');
+      }
+      if (rule.id == 'cross') {
+        yield label(
+          'Введите меньший вес на одну сторону. При разной передаче выберите '
+          '«На рукояти» и укажите меньшую нагрузку после пересчёта.',
+        );
+      } else if (!rule.perSide) {
+        yield label('Для общей рукояти или каната введите вес один раз.');
+      }
+    } else if (rule.pair) {
+      yield gap(Space.small);
+      yield label(
+        (load ?? 0) > 0
+            ? 'Вес пары · по ${divided(2)} на гантель'
+            : 'Введите суммарный вес двух гантелей.',
+      );
+    } else if (rule.body) {
+      yield gap(Space.small);
+      yield label('Укажите только дополнительный груз. Без груза оставьте 0.');
+    } else if (rule.id == 'dbrow') {
+      yield gap(Space.small);
+      yield label('Введите вес одной гантели.');
+    }
+    if (rule.perSide) {
+      yield CheckboxListTile(
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Выполнено с обеих сторон'),
+        subtitle: const Text(
+          'Для ELO нужен хотя бы один повтор каждой стороной. Укажите результат более слабой стороны.',
+        ),
+        value: bothSides,
+        onChanged: (v) => setState(() {
+          bothSides = v!;
+          if (!bothSides) control = false;
+        }),
+      );
+    }
   }
 
   Widget effortSelector() {
@@ -294,7 +476,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 48),
             backgroundColor: active ? orange.withValues(alpha: .21) : null,
-            foregroundColor: active ? orange : muted,
+            foregroundColor: active ? orange : AppColors.text,
+            side: active ? const BorderSide(color: orange, width: .8) : null,
             padding: const EdgeInsets.symmetric(horizontal: 3),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -353,24 +536,52 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             ],
         ],
       ),
-      padding: 5,
+      padding: 4,
+      colors: AppColors.calendarGradient,
     );
   }
 
-  Widget metrics(Entry entry) {
+  Widget metrics(Entry entry, {required bool compact}) {
     final valid = entry.valid(format);
     final best = entry.best;
-    return box(
-      format == Format.weight
-          ? split(
-              metricCell(
-                'Тоннаж',
-                valid && !warm ? display(entry.g * entry.reps) : '—',
-              ),
-              metricCell(
-                'Расчётный 1ПМ',
-                valid && best != null ? display(best) : '—',
-              ),
+    final result = valid && best != null ? display(best) : '—';
+    final volume = valid && !warm ? display(entry.g * entry.reps) : '—';
+    return contentPanel(
+      padding: EdgeInsets.symmetric(
+        horizontal: Space.page,
+        vertical: compact ? 7 : Space.field,
+      ),
+      radius: 15,
+      child: format == Format.weight
+          ? LayoutBuilder(
+              builder: (context, bounds) {
+                final left = metricCell('Тоннаж', volume);
+                final right = metricCell('Расчётный 1ПМ', result);
+                final column = (bounds.maxWidth - 28) / 2;
+                const style = TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: digits,
+                );
+                if (textWidth(
+                          context,
+                          'Расчётный 1ПМ',
+                          const TextStyle(fontSize: 14),
+                        ) >
+                        column ||
+                    textWidth(context, volume, style) > column ||
+                    textWidth(context, result, style) > column) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      left,
+                      const Divider(height: Space.section),
+                      right,
+                    ],
+                  );
+                }
+                return split(left, right);
+              },
             )
           : metricCell(
               format.timed ? 'Время' : 'Повторения',
@@ -380,14 +591,49 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   ? clock(entry.seconds)
                   : '${entry.reps}',
             ),
-      padding: 13,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final exercise = widget.move.ex;
+    final rule = eloExercises[exercise.id];
+    final entry = readEntry();
+    final allowControl =
+        entry.legacyStrength && lifts.containsKey(exercise.id) ||
+        entry.eloV2 &&
+            rule != null &&
+            (!rule.cable || cable.divisor != null) &&
+            (!rule.perSide || bothSides);
+    final index = workIndex;
+    final setNumber = index + 1;
+    final goal = widget.move.goalAt(index);
+    final target = widget.move.target;
     final caption = widget.editing ? 'Сохранить' : 'Добавить подход';
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.height < 820;
+    final titleStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+      height: compact ? 1.16 : 1.4,
+    );
+    // Keep the comment with the numeric fields when the load selector needs
+    // a separate section of its own.
+    final beforeDetails =
+        entry.eloV2 && (rule?.cable == true || rule?.perSide == true);
+    final commentFirst =
+        size.height - MediaQuery.viewPaddingOf(context).vertical < 740 ||
+        textWidth(context, exercise.name, titleStyle) >
+            size.width - 2 * (Space.page + Space.inset);
+    final comment = TextField(
+      controller: note,
+      textInputAction: TextInputAction.done,
+      decoration: InputDecoration(
+        isDense: compact,
+        labelText: 'Комментарий',
+        suffixIcon: const Icon(Icons.article_outlined, color: muted, size: 20),
+      ),
+    );
     return PopScope(
       canPop: !busy,
       child: AbsorbPointer(
@@ -400,47 +646,58 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                metric(exercise.name, size: 22),
-                gap(3),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 8,
-                  children: [
-                    label(
-                      [
-                        'Подход ${widget.editing ? widget.move.sets.indexOf(widget.initial!) + 1 : widget.move.sets.length + 1}${widget.move.target > 0 ? ' из ${widget.move.target}' : ''}',
-                        if (goal > 0)
-                          'Цель $goal ${format.timed ? 'с' : 'повт.'}',
-                      ].join('  ·  '),
-                    ),
-                    if (goal > 0 && !warm)
-                      label(
-                        '${readEntry().valid(format) ? quantity : '—'} / $goal${format.timed ? ' с' : ''}',
-                        color: quantity >= goal ? green : muted,
-                      ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+                  child: Text(exercise.name, style: titleStyle),
                 ),
-                gap(16),
-                box(
-                  Column(
+                if (!compact) gap(3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: Space.small,
+                    runSpacing: Space.inset,
                     children: [
-                      if (format != Format.time) ...[
-                        number(weight, switch (format) {
-                          Format.body => 'Доп. вес',
-                          Format.assist => 'Помощь',
-                          _ => 'Вес',
-                        }),
-                        const Divider(height: 12),
-                      ],
-                      number(count, format.timed ? 'Секунды' : 'Повторения'),
+                      label(
+                        [
+                          if (warm)
+                            'Разминочный подход'
+                          else
+                            'Подход $setNumber${setNumber <= target ? ' из $target' : ''}',
+                          if (!warm && goal > 0)
+                            'Цель $goal ${format.timed ? 'с' : 'повт.'}',
+                        ].join('  ·  '),
+                      ),
+                      if (goal > 0 && !warm)
+                        label(
+                          '${entry.valid(format) ? quantity : '—'} / $goal${format.timed ? ' с' : ''}',
+                          color: quantity >= goal ? green : muted,
+                        ),
                     ],
                   ),
-                  padding: 9,
                 ),
-                heading('Усилие', 'Один вариант'),
+                gap(compact ? 8 : 15),
+                numberPanel(),
+                if (beforeDetails) ...[gap(Space.small), comment],
+                if (rule != null)
+                  if (entry.eloV2 || diary.sportVersion == 3)
+                    ...loadDetails(rule)
+                  else ...[
+                    gap(Space.small),
+                    label(
+                      'Этот подход сохранит прежние правила рейтинга. ELO 2.0 действует для новых подходов.',
+                    ),
+                  ],
+                heading(
+                  'Усилие',
+                  'Один вариант',
+                  top: compact ? Space.small : Space.page,
+                ),
                 effortSelector(),
+                if (!compact) gap(5),
                 if (!format.timed && format != Format.assist)
                   CheckboxListTile(
+                    visualDensity: compact ? VisualDensity.compact : null,
                     controlAffinity: ListTileControlAffinity.leading,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('С помощью или неполный'),
@@ -451,11 +708,18 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                       error = null;
                     }),
                   ),
-                if (widget.editing &&
-                    widget.initial!.legacyStrength &&
-                    lifts.containsKey(exercise.id) &&
-                    !warm &&
-                    !assisted)
+                if (!compact) gap(9),
+                if (!beforeDetails && commentFirst) ...[
+                  gap(Space.small),
+                  comment,
+                  gap(Space.section),
+                ],
+                metrics(entry, compact: compact && !commentFirst),
+                if (!beforeDetails && !commentFirst) ...[
+                  gap(compact ? Space.small : Space.field),
+                  comment,
+                ],
+                if (allowControl && !warm && !assisted)
                   CheckboxListTile(
                     controlAffinity: ListTileControlAffinity.leading,
                     contentPadding: EdgeInsets.zero,
@@ -468,9 +732,25 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     }),
                   ),
 
-                metrics(readEntry()),
-                gap(18),
-                field(note, 'Комментарий'),
+                if (rule != null && entry.eloV2)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    initiallyExpanded: entry.equipment.isNotEmpty,
+                    title: const Text('Техника и инвентарь'),
+                    subtitle: label('Для сравнения личных рекордов'),
+                    children: [
+                      TextField(
+                        controller: equipment,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          labelText: rule.cable
+                              ? 'Тренажёр, выход, рукоять'
+                              : 'Вариант выполнения',
+                        ),
+                      ),
+                      gap(Space.small),
+                    ],
+                  ),
                 if (widget.editing && widget.onDelete != null)
                   TextButton(
                     onPressed: busy ? null : () => commit(remove: true),
@@ -479,6 +759,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
               ],
             ),
           ],
+          topPadding: compact ? 2 : 12,
           actions: [
             IconButton(
               tooltip: caption,
@@ -491,13 +772,14 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             children: [
               if (_invalid == null && error != null) ...[
                 Semantics(liveRegion: true, child: label(error!, color: red)),
-                gap(6),
+                gap(Space.small),
               ],
               action(
                 caption,
                 busy ? null : commit,
                 accent: true,
                 icon: widget.editing ? Icons.check : Icons.add,
+                fontSize: 17,
               ),
             ],
           ),

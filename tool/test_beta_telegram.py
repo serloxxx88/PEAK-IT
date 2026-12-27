@@ -5,6 +5,7 @@ from contextlib import contextmanager, redirect_stdout
 from email import message_from_bytes, policy
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -65,7 +66,14 @@ class BetaPublicationTest(unittest.TestCase):
         with Path("lib/ui.dart").open("a", encoding="utf-8") as file:
             file.write(note + "\n")
         changelog = Path("CHANGELOG.md")
-        changelog.write_text("## Новая сборка\n\n" + note + "\n\n" + changelog.read_text(encoding="utf-8"), encoding="utf-8")
+        section = "Исправлено" if note.startswith("Исправлено") else "Добавлено"
+        entry = (
+            f"## 0.1-beta · Обновляем дневник.\nОт: {self.git('rev-parse', 'HEAD')}\n"
+            f"QA: не проводился.\n### {section}\n- {note}\n"
+            "### Проверить\n- Открыть дневник.\n### Известные проблемы\n- Нет данных.\n\n"
+        )
+        old = changelog.read_text(encoding="utf-8")
+        changelog.write_text(old.replace("## ", entry + "## ", 1), encoding="utf-8")
         return self.commit()
 
     def tags(self):
@@ -126,7 +134,8 @@ class BetaPublicationTest(unittest.TestCase):
         self.assertIn("message_id=84", self.git("cat-file", "-p", "refs/tags/telegram-beta/published/27"))
         self.assertEqual(self.calls[0]["document"], self.apk.as_uri())
         self.assertEqual(self.calls[0]["message_thread_id"], "42")
-        self.assertIn(self.baseline[:8], self.calls[0]["caption"])
+        self.assertIn("🆕 Добавлено\n• Добавлена настройка фона.", self.calls[0]["caption"])
+        self.assertNotIn("Прежняя запись.", self.calls[0]["caption"])
 
         beta.prepare()
         self.assertTrue(self.output_file.read_text().endswith("skip=true\n"))
@@ -138,8 +147,7 @@ class BetaPublicationTest(unittest.TestCase):
         self.assertIn("number=28", self.output_file.read_text())
         self.assertEqual(self.publish(number=28, topic=""), 0)
         self.assertNotIn("message_thread_id", self.calls[-1])
-        self.assertIn(self.current[:8], self.calls[-1]["caption"])
-        self.assertIn("Исправлено отображение таймера.", self.calls[-1]["caption"])
+        self.assertIn("🐛 Исправлено\n• Исправлено отображение таймера.", self.calls[-1]["caption"])
         self.assertNotIn("Добавлена настройка фона.", self.calls[-1]["caption"])
 
     def test_an_explicit_rejection_releases_pending_for_retry(self):
@@ -188,17 +196,29 @@ class BetaPublicationTest(unittest.TestCase):
             self.publish(number=31)
         self.assertEqual(len(self.calls), 1)
 
-    def test_caption_has_factual_fallback_and_utf16_limit(self):
-        self.assertEqual(beta.shorten("Т🚴Т", 3), "Т…")
-        Path("README.md").write_text("Документация\n", encoding="utf-8")
-        docs_commit = self.commit()
-        caption = beta.make_caption(docs_commit, self.current, "0.1-beta", 29)
-        self.assertIn("документация", caption)
+    def test_caption_uses_changelog_sections_and_release_metadata(self):
+        new = self.change_app("История тренировок. #42\n- Таймер.\n- Пауза.\n### Удалено\n- Старое меню.")
+        caption, entities = beta.make_caption(new, self.current, "0.1-beta", 29)
+        self.assertRegex(caption, r"^🚀 PEAK-IT v0\.1-beta \(29\)\n\d\d\.\d\d\.\d{4} · Android · Release")
+        self.assertIn("• История тренировок. #42\n• Таймер.\n• Пауза.\n\n🗑 Удалено", caption)
         self.assertNotIn("настройка фона", caption)
-        long_note = self.change_app("Длинное описание 🚴" * 150)
-        caption = beta.make_caption(long_note, docs_commit, "0.1-beta", 30)
-        self.assertLessEqual(len(caption.encode("utf-16-le")) // 2, 1024)
-        self.assertIn("…", caption)
+        self.assertTrue(caption.endswith("QA: не проводился."))
+        raw = caption.encode("utf-16-le")
+        bold = [raw[2*e["offset"]:2*(e["offset"]+e["length"])].decode("utf-16-le")
+                for e in json.loads(entities)]
+        self.assertEqual(bold[1:], ["🆕 Добавлено", "🗑 Удалено", "🧪 Проверить", "⚠️ Известные проблемы", "Статус:"])
+
+    def test_caption_rejects_stale_incomplete_or_oversized_notes(self):
+        with self.assertRaisesRegex(beta.ReleaseError, "последней"):
+            beta.make_caption(self.current, self.current, "0.1-beta", 29)
+        path = Path("CHANGELOG.md")
+        path.write_text(path.read_text(encoding="utf-8").replace("- Нет данных.", ""), encoding="utf-8")
+        incomplete = self.commit()
+        with self.assertRaisesRegex(beta.ReleaseError, "Известные проблемы"):
+            beta.make_caption(incomplete, self.baseline, "0.1-beta", 29)
+        long_note = self.change_app("Велотренировка " + "🚴" * 500)
+        with self.assertRaisesRegex(beta.ReleaseError, "1024"):
+            beta.make_caption(long_note, incomplete, "0.1-beta", 30)
 
 
 class TelegramResponseTest(unittest.TestCase):

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../ui.dart' show Space;
 import '../widgets/app_surface.dart';
 import '../widgets/liquid_dock.dart';
 import 'home_screen.dart';
@@ -30,6 +31,7 @@ class _NavigationShellState extends State<NavigationShell> {
   ];
   final _pagesController = PageController(initialPage: 1);
   final _query = TextEditingController();
+  late final _pastFold = List.filled(_pages.length, false);
   int _currentIndex = 1;
   bool _compact = false, _searching = false;
   double _travel = 0;
@@ -42,7 +44,7 @@ class _NavigationShellState extends State<NavigationShell> {
   }
 
   void _selectPage(int index) {
-    if (_compact) setState(() => _compact = false);
+    if (_compact && index == _currentIndex) setState(() => _compact = false);
     _travel = 0;
     if (MediaQuery.disableAnimationsOf(context)) {
       _pagesController.jumpToPage(index);
@@ -55,24 +57,38 @@ class _NavigationShellState extends State<NavigationShell> {
     );
   }
 
-  bool _scroll(ScrollUpdateNotification n) {
-    if (_searching ||
-        n.depth != 0 ||
-        n.metrics.axis != Axis.vertical ||
-        n.metrics.outOfRange) {
+  bool _scroll(int index, ViewportNotificationMixin notification) {
+    // Restoring or clamping a list can change its offset without a drag.
+    if (notification.depth != 0) return false;
+    final metrics = switch (notification) {
+      ScrollUpdateNotification n => n.metrics,
+      ScrollMetricsNotification n => n.metrics,
+      _ => null,
+    };
+    if (metrics == null ||
+        metrics.axis != Axis.vertical ||
+        metrics.outOfRange) {
       return false;
     }
-    final delta = n.scrollDelta ?? 0;
+    final pastFold = metrics.extentBefore > 24;
+    final crossed = _pastFold[index] != pastFold;
+    _pastFold[index] = pastFold;
+    if (_searching || index != _currentIndex) return false;
+    if (notification is! ScrollUpdateNotification) {
+      if (crossed) {
+        setState(() => _compact = pastFold);
+        _travel = 0;
+      }
+      return false;
+    }
+    final delta = notification.scrollDelta ?? 0;
     if (delta.sign != _travel.sign) _travel = 0;
     _travel += delta;
-    final atTop = n.metrics.extentBefore < 3;
+    final atTop = metrics.extentBefore < 3;
     if (_compact && (atTop || _travel < -14)) {
       setState(() => _compact = false);
       _travel = 0;
-    } else if (!_compact &&
-        !atTop &&
-        _travel > 22 &&
-        n.metrics.extentBefore > 24) {
+    } else if (!_compact && _travel > 22 && pastFold) {
       setState(() => _compact = true);
       _travel = 0;
     }
@@ -103,13 +119,7 @@ class _NavigationShellState extends State<NavigationShell> {
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarContrastEnforced: false,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
+      value: AppColors.systemBars,
       child: PopScope(
         canPop: !_searching,
         onPopInvokedWithResult: (popped, result) {
@@ -140,21 +150,28 @@ class _NavigationShellState extends State<NavigationShell> {
                             ),
                           ),
                           child: AppSurface(
-                            base: AppColors.home,
                             dockInset: bottom + (_compact ? 50 : height),
+                            // Keep the weekly total above the dock gradient.
+                            shortFade:
+                                _currentIndex == 1 &&
+                                HomeScreen.isCompact(context),
                             child: PageView(
                               key: const ValueKey('navigation-pages'),
                               controller: _pagesController,
                               onPageChanged: (index) => setState(() {
                                 _currentIndex = index;
-                                _compact = false;
+                                _compact = _pastFold[index];
                                 _travel = 0;
                               }),
                               children: [
-                                for (final page in _pages)
+                                for (final (index, page) in _pages.indexed)
                                   NotificationListener<
-                                    ScrollUpdateNotification
-                                  >(onNotification: _scroll, child: page),
+                                    ViewportNotificationMixin
+                                  >(
+                                    key: PageStorageKey(index),
+                                    onNotification: (n) => _scroll(index, n),
+                                    child: page,
+                                  ),
                               ],
                             ),
                           ),
@@ -182,8 +199,8 @@ class _NavigationShellState extends State<NavigationShell> {
                     ),
                     Positioned(
                       bottom: bottom,
-                      left: _searching ? 16 : 14,
-                      right: _searching ? 16 : 14,
+                      left: Space.action,
+                      right: Space.action,
                       child: Center(
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 465),

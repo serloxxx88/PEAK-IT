@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEAK-IT · ELO за тренировки</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1216;--panel:#171d22;--rule:#343e45;--text:#f5f7f8;--hint:#b3bfc9;--green:#b9fa79;--blue:#8dcaff;--orange:#ffb08d;--btn:#222b32}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,100%);margin:auto;padding:28px 20px 44px}
+header,.pair,.action,.buttons,.legend{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{margin-bottom:20px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.16;letter-spacing:-.04em;margin:6px 0}
+h2{font-size:21px;line-height:1.2;letter-spacing:-.02em}
+h3{font-size:16px}
+.kicker,.tag{font-size:12px;letter-spacing:.11em;text-transform:uppercase;font-weight:650;color:var(--green)}
+.tag{display:inline-block;border:1px solid #4f673d;border-radius:20px;padding:5px 10px}
+p,small,footer,label,.hint{color:var(--hint);font-size:14px}
+.box{padding:21px;border-radius:18px;border:1px solid var(--rule);background:var(--panel);min-width:0}
+.grid,.twins{display:grid;grid-template-columns:1.12fr 1fr;gap:16px}
+.twins{grid-template-columns:1fr 1fr;gap:12px}
+input,button,select{font:inherit;color:var(--text);padding:9px 11px;border:1px solid #47515b;border-radius:10px;background:var(--btn);min-width:0;max-width:100%}
+input,select{display:block;width:100%;margin-top:5px;font-size:16px}
+button,select,summary{cursor:pointer}
+button:hover,input:focus,select:focus{border-color:var(--green)}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+input[type=checkbox]{width:18px;display:inline;margin-right:8px;vertical-align:-3px;accent-color:var(--green)}
+.buttons,.legend,.action{justify-content:flex-start;gap:7px}
+.buttons button,.action button{font-size:14px;padding:7px 10px}
+.buttons [aria-pressed=true]{color:#10200c;background:var(--green);border-color:var(--green);font-weight:680}
+.space{margin-top:16px}
+.top{border-top:1px solid var(--rule);padding-top:15px;margin-top:16px}
+.small{font-size:13px}
+#moves .move,.headrow{display:grid;grid-template-columns:1.15fr 1fr 1fr 36px;gap:8px;align-items:center}
+.headrow{margin-top:12px;color:var(--hint);font-size:13px}
+.move input{margin-top:0}
+.move{margin-top:7px}
+.move button{padding:7px 5px}
+.move span{font-size:14px}
+[hidden]{display:none!important}
+#receipt{background:linear-gradient(145deg,#202c22,var(--panel) 55%);display:flex;flex-direction:column}
+.huge{font-size:clamp(36px,5vw,56px);font-weight:700;letter-spacing:-.05em;line-height:1.15;display:block;margin:10px 0 5px}
+.good{color:var(--green)}.bad{color:var(--orange)}.blue{color:var(--blue)}
+#breakdown .pair{margin:9px 0}#breakdown b{font-size:17px}
+#balance{font-size:26px;font-weight:670;letter-spacing:-.02em}
+#balanceRow{margin-top:auto;padding-top:20px}
+.track{height:7px;border-radius:10px;background:#33404a;overflow:hidden;margin:10px 0}
+.track i{display:block;background:var(--green);height:100%;border-radius:8px}
+#summary{padding:13px 15px;border-radius:12px;background:#11181c;margin:15px 0 8px}
+#summary p+p{margin-top:7px}
+#week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:17px 0 10px}
+#weekSummary{padding:10px 12px;border-left:3px solid var(--green);background:#1c2722;border-radius:4px 10px 10px 4px;font-size:14px}
+#weekSummary:empty{display:none}
+#week small{display:block;font-size:12px}
+#week label{background:#1e262d;border:1px solid var(--rule);border-radius:12px;padding:8px 7px;font-size:13px}
+#week select{font-size:14px;padding:9px 4px;margin:6px 0;width:100%;background:#151c21}
+#week strong{font-size:16px}#week .plan{border-color:#5a7743}#week .free{border-color:#416886}#week .miss,#week .partial,#week .swap{border-color:#875844}
+#startYear,#year{max-width:135px}
+#resetFields{border-left:3px solid var(--orange);padding-left:12px}
+#quarterEnd{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}
+#quarterEnd>div{border:1px solid var(--rule);padding:12px;border-radius:12px;background:#12191f}
+#quarterEnd b{display:block;font-size:clamp(20px,3vw,27px);letter-spacing:-.03em}
+#quarterEnd small{font-size:13px}
+#yearTable tbody tr:last-child td{border-bottom:0}
+@media(max-width:700px){#quarterEnd{grid-template-columns:1fr;gap:6px}#quarterEnd>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 12px}}
+.legend{gap:16px;color:var(--hint);font-size:13px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:currentColor}
+#chart{margin:10px 0;overflow:hidden}
+#chart svg{width:100%;height:auto;display:block}
+#chart text{fill:var(--hint);font:13px system-ui}
+
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--rule)}
+th{font-weight:500;color:var(--hint)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+summary{font-size:16px;font-weight:600}
+details p{margin:8px 0}
+footer{margin-top:18px;font-size:13px}
+@media(max-width:850px){#week{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.grid{grid-template-columns:1fr;gap:12px}main{padding:19px 12px}.box{padding:15px}header{margin-bottom:14px}#receipt{min-height:0}#week{grid-template-columns:repeat(3,minmax(0,1fr))}#moves .move,.headrow{grid-template-columns:1.1fr 1fr 1fr 31px}.move span{font-size:13px}.twins{gap:9px}.buttons button,.action button{font-size:13px;padding:8px}.tag{font-size:11px}}
+@media(max-width:415px){#week{grid-template-columns:1fr 1fr}.tag{display:none}.twins label{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><div class="kicker">PEAK-IT &nbsp; / &nbsp; Рейтинг</div><h1>ELO за тренировки</h1><p>Награды за занятия сгорают 1 января, 1 апреля, 1 июля и 1 октября. Штрафы остаются.</p></div>
+ <span class="tag">Модель для проверки</span>
+</header>
+<div class="grid">
+<section class="box" id="dayControls">
+ <div class="pair"><h2>Один день</h2><button id="reset">Сбросить</button></div>
+ <div class="buttons space" id="modes" role="group" aria-label="Сценарий дня">
+  <button data-mode="plan" aria-pressed="true">По плану</button>
+  <button data-mode="free" aria-pressed="false">Свободная</button>
+  <button data-mode="miss" aria-pressed="false">Пропуск</button>
+  <button data-mode="rest" aria-pressed="false">Отдых</button>
+  <button data-mode="pause" aria-pressed="false">Пауза</button>
+ </div>
+ <div class="twins space">
+  <label>Баланс до дня<input type="number" id="start" min="0" max="9999999" step="1" value="495"></label>
+  <label>Серия для бонуса<input type="number" id="series" min="-9999" max="9999" step="1" value="0"></label>
+ </div>
+ <p class="small">Укажите 3 для серии из трёх планов с перерывами, −2 для двух пропусков без тренировки между ними. Если серии нет, укажите 0. Новый квартал серию сохраняет.</p>
+ <label class="space" style="display:block"><input id="isReset" type="checkbox">Сегодня первый день квартала</label>
+ <div id="resetFields" hidden>
+  <label>Начислено за занятия в прошлом квартале<input id="earned" type="number" step="1" min="0" max="9999999" value="757"></label>
+  <p class="small">Включите бонусы. Укажите сумму до вычета штрафов. В балансе до дня они уже учтены.</p>
+  <button id="sampleReset" class="space">Пример · 3 864 − 757</button>
+ </div>
+ <div id="restFields" class="space">
+  <label><input id="yesterday" type="checkbox">Вчера была зачётная тренировка</label>
+  <p class="small">Если тренировки стоят в календаре рядом, сегодня за занятие положено ровно +8 ELO. Бонусная серия обнулится.</p>
+ </div>
+ <div id="planned" class="top">
+  <h3>Рабочие подходы</h3>
+  <div class="headrow" aria-hidden="true"><span>Позиция</span><span>Цель</span><span>Сделано</span><span></span></div>
+  <div id="moves"></div>
+  <div class="action space"><button id="addMove">+ Позиция</button><button id="example">Пример 3 + 2</button></div>
+  <p class="small space">Для упражнения с целью 0 достаточно одного рабочего подхода. Лишние подходы в одной позиции не закрывают другую.</p>
+ </div>
+ <div id="freeFields" hidden class="top">
+  <label>Рабочие подходы за тренировку<input id="freeCount" type="number" min="1" max="500" step="1" value="6"></label>
+  <label><input id="unfilled" type="checkbox">Сегодня есть невыполненный план</label>
+ </div>
+ <div id="extras" class="space">
+  <div class="twins">
+   <label>Другие подходы за день<input id="extra" type="number" min="0" max="500" step="1" value="0"></label>
+   <label>Изменение силы, ELO<input id="strength" type="number" min="-12720" max="12720" step="1" value="0"></label>
+  </div>
+  <p class="small">В первом поле учтите дополнительные упражнения и второе занятие. Во втором укажите отдельную прибавку или потерю за силовые результаты.</p>
+ </div>
+ <p id="noSession" class="top" hidden></p>
+</section>
+<section class="box" id="receipt" aria-live="polite">
+ <div class="kicker" id="dayTitle">За тренировку</div>
+ <strong id="reward" class="huge good"></strong>
+ <p id="caption"></p>
+ <div id="breakdown" class="top"></div>
+ <div id="summary"></div>
+ <div id="balanceRow">
+  <small>После закрытия дня</small>
+  <div class="pair"><span id="balance"></span><strong id="rank"></strong></div>
+  <div class="track"><i id="progress"></i></div>
+  <p id="toNext"></p>
+ </div>
+</section>
+</div>
+<section class="box space">
+ <div class="pair">
+  <div><h2>Четыре квартала</h2><p>Повторяйте выбранное расписание с 1 января по 31 декабря.</p></div>
+  <div class="twins">
+   <label>Год<input type="number" id="year" min="1900" max="9998" value="2026" step="1"></label>
+   <label>Стартовый ELO<input type="number" id="startYear" min="0" max="9999999" value="4134" step="1"></label>
+  </div>
+ </div>
+ <div class="buttons space" id="presets" role="group" aria-label="Расписание">
+  <button data-week="prrprrr">2 по плану</button><button data-week="prprprr">3 через день</button><button data-week="ppprrrr">3 подряд</button><button data-week="pprpprr">2 + отдых + 2</button><button data-week="ppppprr">5 подряд</button><button data-week="prrrrrp">Пн и Вс</button>
+  <button data-week="frfrfrr">3 свободные</button><button data-week="prprmrr">2 из 3 по плану</button>
+  <button data-week="pppmrmr">Два пропуска подряд</button><button data-week="pppmfmr">Свободная между пропусками</button>
+ </div>
+ <div id="week"></div>
+ <p class="small">Меняйте дни в списках. Под каждым днём показан итог занятий и штрафов за первую полную неделю года. «Часть» означает 3 из 9 подходов, «Вне плана» — свободное занятие при незакрытом плане.</p>
+ <div id="weekSummary" class="space" aria-live="polite"></div>
+ <div id="quarterEnd" aria-live="polite">
+  <div><small>31 декабря до сброса</small><b id="beforeYear"></b></div>
+  <div><small>Сгорает 1 января</small><b id="cutYear" class="bad"></b></div>
+  <div><small>1 января после сброса</small><b id="resultYear" class="good"></b></div>
+ </div>
+ <div class="legend"><span class="good"><i></i>Каждые 3 месяца</span><span class="blue"><i></i>Без сброса</span></div>
+ <div id="chart"></div>
+ <p id="forecast" aria-live="polite"></p>
+ <div class="scroll"><table id="yearTable">
+  <thead><tr><th>Дата сброса</th><th>Старт</th><th>Награды</th><th>Штрафы</th><th>До сброса</th><th>Сгорает</th><th>Остаток</th></tr></thead>
+  <tbody id="breakpoints"></tbody>
+ </table></div>
+ <p class="space small">Начальный баланс уже учитывает предыдущий сброс. В начале года нет серии, накануне был отдых. Сила постоянна, ручных корректировок и смены категории нет. «Награды» включают базу и бонусы. «Штрафы» показывают фактические списания. Остаток рассчитан до событий новой даты.</p>
+</section>
+<details class="box space">
+ <summary>Как проверить начисление</summary>
+ <p><b>Сброс.</b> В первый день каждого квартала из баланса вычитаются все награды за занятия прошлого квартала вплоть до нуля. Силовые результаты, записи, бонусная серия и череда пропусков сохраняются. Ранее списанные штрафы не возвращаются. Если накопилась награда 100 ELO и уже списано 30 ELO, сгорает до 100 ELO.</p>
+ <p><b>База.</b> Для награды за день нужны три рабочих подхода или выполненный короткий план. Разминка и черновики не входят. После второго занятия обновляется та же награда.</p>
+ <p><b>Дни подряд.</b> Если вчера и сегодня выполнены условия зачёта, сегодня за тренировку начисляется ровно +8 ELO. То же правило действует на каждый следующий день подряд. Бонусы за план и серию равны нулю, счётчик бонусной серии сбрасывается. После одного календарного дня без зачётной тренировки возвращается обычная шкала. Переход с воскресенья на понедельник тоже учитывается.</p>
+ <p><b>План.</b> Нужно выполнить не меньше 60% назначенных подходов с округлением вверх. При обычном начислении за план добавляется 5 ELO, а за каждое предыдущее выполнение в бонусной серии ещё 1 ELO, максимум 10. Выполненный план на соседней дате защищает от штрафа.</p>
+ <p><b>Пропуск.</b> За первый пропуск списывается 20 ELO, за каждый следующий до зачётной тренировки — 30. Отдых и пауза сохраняют бонусную серию и череду пропусков. Баланс не опускается ниже нуля.</p>
+ <p><b>Свободная тренировка.</b> Три рабочих подхода прекращают череду пропусков. Если к концу этого же дня обязательный план остался невыполненным, спишется до 20 ELO. При достаточном балансе итог составит −5 ELO после отдыха или −12 ELO при тренировках в соседние дни.</p>
+</details>
+<footer>Проект правил. Калькулятор работает без сети и не меняет историю приложения. Дневной и годовой расчёты независимы.</footer>
+</main>
+<script>
+
+
+const levels=[0,200,400,600,800,1000,1200,1400,1650,2000]
+const level=points=>levels.filter(t=>points>=t).length
+const signed=x=>x>0?'+'+x:x===0?'0':'−'+Math.abs(x)
+const sum=items=>items.reduce((a,b)=>a+b,0)
+const minimum=3
+const streakBonus=n=>Math.min(Math.max(0,n-1),10)
+const cost=n=>n===1?20:30
+function coverage(targets,done){
+ const plan=targets.map(n=>Math.max(1,n))
+ const credited=sum(plan.map((n,i)=>Math.min(n,done[i]??0)))
+ const required=Math.ceil(3*sum(plan)/5)
+ return {credited,required,passed:required>0&&credited>=required}
+}
+// Same-ID edits replace a record. Only completed sessions with work count.
+function dayFacts(day){
+ const sessions=[...new Map(day.entries.map(e=>[e.id,e])).values()]
+  .filter(e=>e.finished&&e.work>0&&!day.paused)
+ const work=sum(sessions.map(e=>e.work))
+ const linked=sessions.find(e=>e.done)
+ const check=day.slot&&!day.paused?coverage(day.targets,linked?.done??[]):null
+ return {work,check}
+}
+// The only running balance is the visible one. Debits cannot create debt.
+function settle(balance,streak,day,closed=true,trainedYesterday=false){
+ const {work,check}=dayFacts(day)
+ const strength=day.paused?0:(day.strength??0)
+ const afterStrength=Math.max(0,balance+strength)
+ const active=work>=minimum||!!check?.passed
+ const adjacent=active&&trainedYesterday
+ const base=adjacent?8:active?15:0
+ const status=!check?'neutral':check.passed?'passed':closed?'missed':'open'
+ // Positive values count bonus-eligible plans, negative values count missed slots.
+ // Settle a date once, using the prior date's state even after edits within the day.
+ if(adjacent||(active&&streak<0))streak=0
+ if(status==='passed'&&!adjacent)streak++
+ if(status==='missed')streak=Math.min(streak,0)-1
+ const plan=status==='passed'&&!adjacent?5:0
+ const chain=plan?streakBonus(streak):0
+ const bonus=plan+chain
+ const requested=status==='missed'?cost(-streak):0
+ const penalty=Math.min(afterStrength+base+bonus,requested)
+ const delta=base+bonus-penalty
+ const beforeManual=afterStrength+delta
+ const total=(day.manual??[]).reduce((r,x)=>Math.max(0,r+x),beforeManual)
+ return {balance:total,streak,active,adjacent,status,check,work,base,plan,chain,bonus,penalty,requested,delta,
+  strengthDelta:afterStrength-balance,manualDelta:total-beforeManual}
+}
+function standardDay(mode){
+ const work=mode==='partial'?3:mode==='plan'?9:mode==='free'||mode==='swap'?5:0
+ const slot=['plan','partial','swap','miss'].includes(mode)
+ const done=mode==='plan'?[3,3,3]:mode==='partial'?[3,0,0]:null
+ return {slot,targets:[3,3,3],paused:mode==='pause',entries:work?[{id:'a',work,finished:true,done}]:[]}
+}
+const DAY=86400000
+function dateTag(day){
+ const d=new Date(day*DAY)
+ return [d.getUTCDate(),d.getUTCMonth()+1].map(n=>String(n).padStart(2,'0')).join('.')
+}
+function weekDay(day){
+ return (new Date(day*DAY).getUTCDay()+6)%7
+}
+// On the first date of the new quarter, expire only the previous gross rewards.
+// Penalties have already affected balance. Never deduct them twice or refund them.
+function expire(balance,earned){
+ const removed=Math.min(balance,earned)
+ return {removed,balance:balance-removed}
+}
+function project(week,initial,year){
+ const jan=Date.UTC(year,0,1)/DAY
+ const boundaries=[0,3,6,9,12].map(month=>Date.UTC(year,month,1)/DAY)
+ const points=[{t:0,balance:initial,keep:initial}]
+ const quarters=[],preview=[]
+ const monday=jan+(7-weekDay(jan))%7
+ let balance=initial,keep=initial,streak=0,trainedYesterday=false
+ for(let q=0;q<4;q++){
+  const from=boundaries[q],until=boundaries[q+1],opening=balance
+  let base=0,bonus=0,loss=0
+  for(let day=from;day<until;day++){
+   const input=standardDay(week[weekDay(day)])
+   const r=settle(balance,streak,input,true,trainedYesterday)
+   balance=r.balance
+   keep=Math.max(0,keep+r.base+r.bonus-r.requested)
+   streak=r.streak
+   trainedYesterday=r.active
+   base+=r.base
+   bonus+=r.bonus
+   loss+=r.penalty
+   if(day>=monday&&day<monday+7)preview.push(r)
+   points.push({t:day+1-jan,balance,keep})
+  }
+  const earned=base+bonus
+  const reset=expire(balance,earned)
+  quarters.push({from,until,opening,base,bonus,earned,loss,before:balance,removed:reset.removed,after:reset.balance,streak,keep})
+  balance=reset.balance
+  points.push({t:until-jan,balance,keep})
+ }
+ return {year,jan,quarters,points,preview,monday}
+}
+
+const $=id=>document.getElementById(id)
+const num=x=>x.toLocaleString('ru-RU')
+const amount=x=>x<0?'bad':x>0?'good':'hint'
+const get=id=>Number($(id).value)
+const valid=e=>e.value!==''&&e.validity.valid
+let mode='plan'
+function addMove(target,work){
+ const row=document.createElement('div')
+ row.className='move'
+ row.innerHTML='<span></span><input type="number" step="1" min="0" max="500" value="'+target+'"><input type="number" step="1" min="0" max="500" value="'+work+'"><button type="button">×</button>'
+ row.querySelector('button').onclick=()=>{row.remove();labelMoves();showDay()}
+ $('moves').append(row)
+ labelMoves()
+}
+function labelMoves(){
+ const rows=[...$('moves').children]
+ rows.forEach((row,i)=>{
+  const label='Упр. '+(i+1)
+  row.children[0].textContent=label
+  row.children[1].setAttribute('aria-label',label+' · цель')
+  row.children[2].setAttribute('aria-label',label+' · выполнено')
+  row.children[3].setAttribute('aria-label','Убрать упражнение '+(i+1))
+  row.children[3].disabled=rows.length===1
+ })
+}
+function switchMode(value){
+ mode=value
+ const noSession=mode==='pause'||mode==='miss'||mode==='rest'
+ $('modes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
+ $('planned').hidden=mode!=='plan'
+ $('freeFields').hidden=mode!=='free'
+ $('extras').hidden=noSession
+ $('restFields').hidden=noSession
+ $('noSession').hidden=!noSession
+ $('noSession').textContent=mode==='rest'?'Сегодня нет обязательного плана и зачётной тренировки.':mode==='pause'?'Пауза сохраняет серию. Календарный сброс по-прежнему действует.':'В расписании есть занятие, но к концу дня план остался невыполненным. До конца дня списания нет.'
+ showDay()
+}
+function resetDay(){
+ $('isReset').checked=false;$('earned').value=757
+ $('start').value=495;$('series').value=0;$('strength').value=0
+ $('yesterday').checked=false;$('extra').value=0;$('freeCount').value=6;$('unfilled').checked=false
+ $('moves').replaceChildren()
+ for(let n=0;n<3;n++)addMove(3,3)
+ switchMode('plan')
+}
+function showDay(){
+ $('resetFields').hidden=!$('isReset').checked
+ const inputs=[...$('dayControls').querySelectorAll('input[type=number]')].filter(e=>!e.closest('[hidden]'))
+ if(!inputs.every(valid)){
+  $('dayTitle').textContent='Проверьте ввод'
+  $('caption').textContent='Заполните все видимые поля целыми числами в допустимом диапазоне.'
+  for(const id of ['reward','breakdown','summary','balance','rank','toNext'])$(id).textContent=''
+  $('progress').style.width='0%'
+  return
+ }
+ const opening=get('start'),streak=get('series'),first=$('isReset').checked
+ const earned=first?get('earned'):0
+ const {balance:start,removed}=expire(opening,earned)
+ const targets=[],done=[]
+ if(mode==='plan')for(const row of $('moves').children){
+  targets.push(+row.children[1].value)
+  done.push(+row.children[2].value)
+ }
+ const slot=mode==='plan'||mode==='miss'||(mode==='free'&&$('unfilled').checked)
+ if(slot&&!targets.length)targets.push(3,3,3)
+ const work=mode==='plan'?sum(done):mode==='free'?get('freeCount'):0
+ const extra=mode==='free'||mode==='plan'?get('extra'):0
+ const day={targets,slot,paused:mode==='pause',strength:work+extra>0?get('strength'):0,
+  entries:[{id:'first',work,finished:true,done:mode==='plan'?done:null},{id:'other',work:extra,finished:true}]}
+ const r=settle(start,streak,day,true,$('yesterday').checked)
+ const row=(name,n)=>'<div class="pair"><span>'+name+'</span><b class="'+amount(n)+'">'+signed(n)+'</b></div>'
+ $('dayTitle').textContent='Изменение рейтинга за день'
+ const change=r.balance-opening
+ $('reward').textContent=signed(change)+' ELO'
+ $('reward').className='huge '+amount(change)
+ $('caption').textContent=day.paused?'Пауза · серия сохранена':r.check?
+  (r.check.passed?'План выполнен':'План не закрыт')+' · зачтено '+r.check.credited+' при минимуме '+r.check.required:
+  'День без обязательного плана'
+ $('breakdown').innerHTML=(first?row('Сброс за прошлый квартал',-removed):'')+row((r.adjacent?'Дни подряд':'База')+' · рабочих подходов за день '+r.work,r.base)+row('Бонус за план',r.plan)+row('Бонус за серию',r.chain)+row('Пропуск после закрытия дня',-r.penalty)+row('Отдельно за силу',r.strengthDelta)
+ const notes=[]
+ if(first)notes.push('После сброса до событий дня остаётся '+num(start)+' ELO. '+(removed<earned?'Списали только доступный остаток. Долга нет.':'Штрафы уже учтены в начальном балансе.'))
+ if(r.adjacent)notes.push('Вы тренировались вчера и сегодня. За сегодня +8 ELO, бонусная серия обнулена. Этот сброс серии не списывает очки.')
+ if(streak<0&&r.base)notes.push('Зачётная тренировка прервала серию пропусков.')
+ if(r.status==='missed'){
+  notes.push('До закрытия дня на счету '+num(start+r.strengthDelta+r.base)+' ELO. За пропуск № '+(-r.streak)+' полагается штраф '+r.requested+' ELO.'+(r.penalty<r.requested?' Спишется только '+r.penalty+'. Остаток не переносится.':''))
+ }else if(r.status==='passed'){
+  if(r.adjacent)notes.push('План выполнен, штрафа нет.')
+  else notes.push('Планов в бонусной серии — '+r.streak+'.')
+ }else if(mode==='rest'){
+  notes.push('Отдых сохраняет серию.')
+ }else if(!day.paused){
+  if(!r.adjacent)notes.push(r.base?'За свободную тренировку начислена база. Бонусная серия сохраняется.':'Для зачёта свободного дня нужны три рабочих подхода.')
+ }else notes.push('За день паузы награда и штраф равны нулю.')
+ if(r.active)notes.push('За план завтра полагается +8 ELO. После дня отдыха без пропусков — +'+(20+streakBonus(r.streak+1))+' ELO.')
+ if(r.streak<0)notes.push('Ещё один пропуск до зачётной тренировки обойдётся в 30 ELO.')
+ if(r.work&&!r.base)notes.push('До базовой награды не хватает рабочих подходов — '+(minimum-r.work)+'.')
+ if(extra)notes.push('Все подходы за эту дату дают одну общую награду.')
+ if(day.strength!==r.strengthDelta)notes.push('Снижение рейтинга ограничено нулём.')
+ $('summary').innerHTML=notes.map(s=>'<p>'+s+'</p>').join('')
+ const rank=level(r.balance),limit=levels[rank]
+ $('balance').textContent=num(opening)+' → '+num(r.balance)
+ $('rank').textContent='Уровень '+rank
+ $('progress').style.width=(limit?(r.balance-levels[rank-1])/(limit-levels[rank-1])*100:100)+'%'
+ $('toNext').textContent=limit?'До следующего уровня '+num(limit-r.balance)+' ELO':'Уровень максимальный. Рейтинг продолжает расти.'
+}
+$('modes').onclick=e=>{if(e.target.dataset.mode)switchMode(e.target.dataset.mode)}
+$('dayControls').oninput=showDay
+$('addMove').onclick=()=>{addMove(3,0);showDay()}
+$('example').onclick=()=>{$('moves').replaceChildren();addMove(3,2);addMove(2,1);$('extra').value=0;showDay()}
+$('reset').onclick=resetDay
+$('sampleReset').onclick=()=>{
+ $('start').value=3864
+ $('earned').value=757
+ $('series').value=0
+ switchMode('rest')
+}
+const types={p:['plan','План'],f:['free','Свободная'],m:['miss','Пропуск'],r:['rest','Отдых'],a:['partial','Часть'],s:['swap','Вне плана'],z:['pause','Пауза']}
+const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+const selectDays=weekdays.map(name=>{
+ const label=document.createElement('label')
+ label.innerHTML=name+'<select aria-label="'+name+' · тип дня">'+Object.entries(types).map(([v,pair])=>'<option value="'+v+'">'+pair[1]+'</option>').join('')+'</select><strong></strong><small></small>'
+ $('week').append(label)
+ return label.querySelector('select')
+})
+
+function chart({jan,quarters,points}){
+ const width=Math.max(300,$('chart').clientWidth),height=225,bottom=188
+ const values=points.flatMap(t=>[t.keep,t.balance])
+ const low=Math.min(...values),max=Math.max(...values)
+ const step=Math.max(1,Math.ceil((max-low)/4))
+ const left=10+num(low+step*4).length*8,right=width-15
+ const x=t=>left+(right-left)*t/points.at(-1).t
+ const y=v=>bottom-(v-low)/(4*step)*(bottom-14)
+ const label=(x,y,v,anchor='end')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+v+'</text>'
+ let body=''
+ for(let i=0;i<=4;i++){
+  const v=low+step*i
+  body+='<path d="M'+left+' '+y(v)+' H'+right+'" stroke="#35414b"/>'+label(left-8,y(v)+4,num(v))
+ }
+ for(const [i,d] of [jan,...quarters.map(q=>q.until)].entries()){
+  const column=x(d-jan)
+  body+='<path d="M'+column+' 14 V'+bottom+'" stroke="#53616b" stroke-dasharray="3 5"/>'
+  body+=label(column,211,width<480?['янв','апр','июл','окт','янв'][i]:dateTag(d),i===0?'start':i===4?'end':'middle')
+ }
+ for(const [key,color] of [['keep','#8dcaff'],['balance','#b9fa79']]){
+  const path=points.map(({t,[key]:value},i)=>(i?'L':'M')+x(t).toFixed(2)+' '+y(value).toFixed(2)).join(' ')
+  body+='<path d="'+path+'" stroke="'+color+'" stroke-width="2.4" fill="none" stroke-linejoin="round"'+(key==='keep'?' stroke-dasharray="6 4"':'')+'/>'
+ }
+ for(const q of quarters){
+  body+='<circle cx="'+x(q.until-jan)+'" cy="'+y(q.after)+'" r="4" fill="#b9fa79"/>'
+ }
+ $('chart').innerHTML='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Рейтинг с квартальным сбросом и без него. Остатки приведены в таблице ниже.">'+body+'</svg>'
+}
+function showYear(){
+ if(!valid($('startYear'))||!valid($('year'))){
+  $('resultYear').textContent='Проверьте год и ELO'
+  for(const id of ['beforeYear','cutYear','chart','forecast','breakpoints','weekSummary'])$(id).textContent=''
+  for(const select of selectDays){
+   select.nextElementSibling.textContent='—'
+   select.parentNode.querySelector('small').textContent=''
+  }
+  return
+ }
+ const start=get('startYear'),year=get('year')
+ const spec=selectDays.map(s=>s.value).join('')
+ const result=project(selectDays.map(s=>types[s.value][0]),start,year)
+ const {quarters,preview,monday}=result,end=quarters.at(-1)
+ $('presets').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.week===spec)))
+ selectDays.forEach((s,i)=>{
+  s.parentNode.className=types[s.value][0]
+  const n=preview[i].delta
+  s.nextElementSibling.textContent=signed(n)
+  s.nextElementSibling.className=amount(n)
+  s.parentNode.querySelector('small').textContent=preview[i].adjacent?'Дни подряд':''
+ })
+ $('weekSummary').textContent=dateTag(monday)+' – '+dateTag(monday+6)+' · за неделю '+signed(sum(preview.map(r=>r.delta)))+' ELO. За год начислено '+num(sum(quarters.map(q=>q.earned)))+', штрафы составили '+num(sum(quarters.map(q=>q.loss)))+' ELO.'
+ $('beforeYear').textContent=num(end.before)+' ELO'
+ $('cutYear').textContent=signed(-end.removed)+' ELO'
+ $('resultYear').textContent=num(end.after)+' ELO'
+ chart(result)
+ $('forecast').textContent='Без сбросов к концу года было бы '+num(end.keep)+' ELO. После сброса 1 января '+(year+1)+' года останется '+num(end.after)+' ELO, уровень '+level(end.after)+'.'
+ $('breakpoints').innerHTML=quarters.map(q=>{
+  const date=dateTag(q.until)+'.'+new Date(q.until*DAY).getUTCFullYear()
+  return '<tr><td>'+date+'</td><td>'+num(q.opening)+'</td><td>'+signed(q.earned)+'</td><td>'+signed(-q.loss)+'</td><td>'+num(q.before)+'</td><td class="bad">'+signed(-q.removed)+'</td><td class="good">'+num(q.after)+'</td></tr>'
+ }).join('')
+}
+function useWeek(code){
+ selectDays.forEach((s,i)=>s.value=code[i])
+ showYear()
+}
+$('presets').onclick=e=>{if(e.target.dataset.week)useWeek(e.target.dataset.week)}
+$('week').onchange=showYear
+$('startYear').oninput=showYear
+$('year').oninput=showYear
+window.addEventListener('resize',showYear)
+resetDay()
+useWeek('prprmrr')
+</script>
+</body>
+</html>

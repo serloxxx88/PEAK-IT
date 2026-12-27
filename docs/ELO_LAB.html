@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PEAK-IT · Расчёт ELO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101316;color:#f5f6f7;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:28px 18px 60px}header,.row,.fields,.buttons{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:25px}h1,h2,p{margin:0}b.brow,small{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#b8f777}h1{font-size:clamp(24px,4vw,36px);letter-spacing:-1px}h2{font-size:19px;margin-bottom:14px}section{border:1px solid #333a41;background:#191e23;border-radius:18px;padding:20px;margin-top:14px}.grid{display:grid;align-items:start;grid-template-columns:1fr 1fr;gap:14px}.fields>*{flex:1 1 98px;min-width:0}.fields .wide{flex:2 1 240px}label,p,#list em,footer{font-size:14px;color:#b6c1cc;font-style:normal}input,select,button{background:#242c33;color:white;padding:11px;border:1px solid #45505a;border-radius:9px;font:inherit;max-width:100%}input,select{display:block;width:100%;margin-top:5px;font-size:16px}button{cursor:pointer}button:hover,button:focus{border-color:#b8f777}.primary{background:#b8f777;color:#142010;font-weight:650}#total{font-size:54px;line-height:1.15;letter-spacing:-2px}#rank,#delta{color:#b8f777;font-weight:700}.row{justify-content:space-between}#parts>div{margin-top:17px}.bar{height:7px;overflow:hidden;border-radius:10px;background:#30383e;margin:6px 0}.bar i{display:block;height:100%;background:#a4d5ff}#parts>div:nth-child(2) i{background:#c9aeff}#parts>div:nth-child(3) i{background:#ffbf78}.buttons{margin:15px 0}.buttons button{padding:7px 10px;font-size:14px}#list>div{border-top:1px solid #34404a;padding:10px 0}#list button{padding:5px 10px;font-size:13px}#list em{display:block}footer{margin-top:20px}#note{margin-top:10px}#delta{font-size:18px;margin:12px 0}#profile{margin-top:10px}#list .row div{flex:1}button:disabled{opacity:.5}#stats{margin:10px 0}#error{color:#ffcb98} @media(max-width:740px){.grid{grid-template-columns:1fr;gap:0}section{padding:15px}.fields{gap:10px}main{padding:20px 12px}.fields .wide{flex-basis:100%}}
+table{font-size:14px;border-collapse:collapse;white-space:nowrap;width:100%}td,th{padding:9px;text-align:right;border-bottom:1px solid #394148}td:first-child,th:first-child{text-align:left;background:#191e23;position:sticky;left:0}th,td:nth-child(2){color:#b8f777}summary{cursor:pointer;font-size:18px;font-weight:650}summary+p{margin:12px 0}
+section,.grid>*{min-width:0}#setup,#resistance{margin-top:7px}#resistance{color:#b8f777;font-weight:600}#cable select{font-size:15px}#curve{margin:12px 0 5px}#curve svg{width:100%;display:block}#curve text{fill:#b6c1cc;font:12px system-ui}#target{color:#b8f777;font-weight:600;margin:9px 0}#plates{margin:8px 0 12px}.scroll{overflow:auto;max-height:620px}#sides th{position:sticky;top:0;background:#242c33;z-index:1}#sides td{padding:7px}#sides tr.hit td{background:#263527}#sides button{padding:3px 8px}#loading{margin:10px 0}#allMarks td:first-child,#allMarks th:first-child{max-width:14em;white-space:normal}#allMarks button{padding:3px 0;text-align:left;background:none;border:0;color:#e3ecf2}#allMarks button:hover{text-decoration:underline}#allMarks button:focus-visible{outline:2px solid #b8f777}
+@media(max-width:480px){#allMarks td:first-child,#allMarks th:first-child{max-width:9em}td,th{padding:6px}#sides{font-size:13px}}
+</style>
+<main>
+<header><div><b class="brow">PEAK-IT &nbsp; / &nbsp; ELO 2.0</b><h1>Сколько даёт рекорд?</h1></div><p>Жим лёжа · М80 · 13 ступеней от 40 до 200 кг</p></header>
+<section><div class="fields">
+<label>Шкала<select id="sex"><option value="M">Мужская</option><option value="F">Женская</option></select></label>
+<label>Масса тела, кг<input id="mass" type="number" min="30" max="250" step="0.1" value="80"></label>
+<label>Рост, см<input id="height" type="number" min="110" max="240" value="180"></label>
+<label>Дисциплина<input id="disc" type="number" min="-300" max="300" step="1" value="0"></label>
+</div><p id="profile"></p>
+<div class="buttons"><button id="early">Жим 40 → 90 кг</button><button id="late">Жим 110 → 145 кг</button><button id="cableDemo">Верхняя тяга · 60 кг · 2:1</button><button id="starter">Старт без тройки</button><button id="trained">Опытный любитель</button><button id="example">Жим 100 × 1 при 78 кг</button><button id="clear">Очистить подходы</button></div>
+<p>Примеры заменяют текущий набор. В двух примерах перехода первый вес уже записан, второй готов к проверке для мужчины 80 кг. Смена профиля пересчитывает все подходы для одного человека на одну дату.</p><div id="error" role="alert"></div></section>
+<div class="grid">
+<section><h2>Проверить подход</h2><div class="fields"><label class="wide">Упражнение<select id="move"></select></label></div>
+<div id="cable" hidden style="margin-top:12px">
+<label>Что указано на тренажёре?<select id="ratio">
+<option value="">Выберите маркировку или передачу</option>
+<option value="handle">Уже указана нагрузка на рукояти</option>
+<option value="1">Вес плит · 1:1</option>
+<option value="2">Вес плит · 2:1</option>
+<option value="4">Вес плит · 4:1</option>
+</select></label>
+<p id="setup"></p><p id="resistance" aria-live="polite"></p></div>
+<div class="fields" style="margin-top:12px"><label><span id="unit"></span><input id="weight" type="number" min="0" max="999" step=".001" value="40"></label>
+<label>Повторения<input id="reps" type="number" min="1" step="1" value="1"></label></div>
+<p id="note"></p>
+<div id="delta" aria-live="polite"></div><button id="add" class="primary">Добавить подход</button>
+<h2 style="margin:22px 0 0">Как растут очки</h2><p id="caption"></p>
+<div id="curve"></div><p>Зелёная линия показывает ступени упражнения, пунктир — равномерную прибавку. Кружок отмечает прежний результат, точка — текущий.</p>
+<p id="target"></p><p id="plates"></p>
+<details id="loading" open hidden><summary id="tableTitle">Все ступени</summary>
+<p>Нажмите на вес для проверки. Прибавки указаны от предыдущей ступени для лучшего доступного места. Для блоков шаг дан на рукояти. Итог за подход зависит от остальных рекордов.</p>
+<div class="scroll"><table id="sides"></table></div></details>
+<p>Достаточно одного полного повтора. Между ступенями можно поставить личный рекорд. Новые очки за вес появятся на следующем пороге.</p></section>
+<div><section><small>Рейтинг после добавленных подходов</small><div class="row"><strong id="total"></strong><span id="rank"></span></div><p id="stats"></p><div id="parts"></div>
+<p style="margin-top:20px">В каждом разделе выбирается самая выгодная пара из разных подгрупп. Пределы составляют 400 и 200 очков. Изоляция подходит только для второго места.</p></section>
+<section><h2>Добавленные подходы</h2><div id="list"></div></section></div></div>
+<section><details><summary>Все 36 упражнений · пороги в кг</summary><p id="allLabel"></p><div style="overflow:auto"><table id="allMarks"></table></div></details></section>
+<footer>Все данные остаются на этой странице до её закрытия или обновления. В расчёт не входят ручные поправки, срок действия результатов и история смены массы. Звёздочка означает упражнение из прежнего каталога. Пороги экспериментальные.</footer>
+</main>
+<script>
+const raw=`bench|Жим штанги лёжа|Ж|Грудь|ш|40|112.5|20|52.5
+incline|Наклонный жим штанги|Ж|Грудь|ш|32|110|16|50
+dbpress|Жим гантелей лёжа|Ж|Грудь|п|12.8|52|6.4|24
+dbincline|Наклонный жим гантелей|Ж|Грудь|п|11.2|50|4.8|25
+dip|Отжимания на брусьях|Ж|Грудь|т|80|170|60|105
+shoulder|Жим гантелей сидя|Ж|Над головой|п|9.6|40|4.8|19
+laterals|Махи в стороны стоя|Ж|Дельты|п|4.8|21|2.4|12
+french|Французский жим лёжа|Ж|Трицепс|ш|16|45|8|25
+cross|Сведение рук в кроссовере|Ж|Грудь|б|5|40|2.5|22.5
+atlas054|Отведение руки в сторону на нижнем блоке|Ж|Дельты|б|2.5|20|1.5|12.5
+atlas098|Разгибание рук на верхнем блоке с прямой рукоятью|Ж|Трицепс|б|10|55|5|30
+rope|Разгибание рук на верхнем блоке с канатом|Ж|Трицепс|б|7.5|45|2.5|25
+atlas102|Разгибание рук с канатом из-за головы|Ж|Трицепс|б|5|42.5|2.5|22.5
+barrow|Тяга штанги в наклоне|Т|К поясу|ш|32|112.5|16|55
+dbrow|Тяга гантели одной рукой|Т|К поясу|о|12.8|56|6.4|27
+atlas033|Тяга с опорой грудью|Т|К поясу|п|9.6|42|4.8|21
+pull|Подтягивания прямым хватом|Т|Вертикальная тяга|т|80|150|60|95
+chin|Подтягивания обратным хватом|Т|Вертикальная тяга|т|80|155|60|100
+atlas070|Сгибание рук с EZ-грифом|Т|Бицепс|ш|20|57.5|8|30
+atlas072|Сгибание с гантелями стоя|Т|Бицепс|п|8|28|3.2|16
+dbcurl|Сгибание с гантелями сидя|Т|Бицепс|п|6.4|25|3.2|14
+hammer|Молотки|Т|Бицепс|п|8|31|4|15.5
+latWide|Тяга верхнего блока к груди широким хватом|Т|Вертикальная тяга|б|30|130|15|75
+atlas021|Тяга верхнего блока к груди узким хватом|Т|Вертикальная тяга|б|30|130|15|75
+atlas023|Тяга верхнего блока к груди обратным хватом|Т|Вертикальная тяга|б|30|130|15|75
+rowV|Тяга горизонтального блока с V-рукоятью|Т|К поясу|б|30|140|15|80
+pullover|Пуловер на верхнем блоке стоя|Т|Вертикальная тяга|б|7.5|52.5|5|30
+face|Тяга каната к лицу|Т|Задние дельты|б|7.5|47.5|5|32.5
+cablecurl|Сгибание рук на нижнем блоке стоя|Т|Бицепс|б|7.5|50|2.5|25
+squat|Присед со штангой|Н|Присед|ш|48|140|24|85
+deadlift|Классическая становая|Н|Тазобедренная тяга|ш|64|177.5|32|102.5
+rdl|Румынская тяга|Н|Тазобедренная тяга|ш|40|160|24|85
+atlas164|Тяга на прямых ногах с гантелями|Н|Тазобедренная тяга|п|11.2|52|6.4|28
+dbLungeForward|Выпады с гантелями|Н|Выпад|п|6.4|34|3.2|22
+split|Болгарский сплит-присед|Н|Выпад|п|6.4|36|3.2|24
+atlas159|Выпады со штангой|Н|Выпад|ш|24|85|12|55`
+// Convert the original ceiling anchors to single-rep loads.
+const barMass=id=>id==='atlas070'?10:20
+function plates(w,bar){
+ let left=(w-bar)/2
+ if(left<0||left%2.5!==0)return null
+ const list=[]
+ for(const size of [20,15,10,5,2.5]){
+  const count=Math.floor(left/size)
+  if(count)list.push((count>1?count+' × ':'')+String(size).replace('.',','))
+  left-=count*size
+ }
+ return list.join(' + ')||'без блинов'
+}
+const data=raw.split('\n').map(l=>{
+ const [id,name,g,f,u,...base]=l.split('|')
+ const v=base.map(Number)
+ // Cable rows already contain pilot handle loads for each reference profile.
+ if(u!=='б')for(const i of [1,3]){
+  v[i]=u==='т'?v[i-1]+(v[i]-v[i-1])*(200/142.5):v[i]*(200/112.5)
+ }
+ const aux=['Дельты','Задние дельты','Трицепс','Бицепс'].includes(f)||['cross','pullover'].includes(id)
+ return {id,name,g,f,u,v,aux,cable:u==='б',legacy:['face','split','deadlift'].includes(id)}
+})
+const groups=['Ж','Т','Н'], titles=['Жимы','Тяги верха','Ноги и таз']
+const levels=[0,200,400,600,800,1000,1200,1400,1650,1950]
+// Pilot coefficient for the reward curve, independent of body-mass scaling.
+const curvature=2
+const ceilTenth=x=>Math.ceil(x*10-1e-8)/10
+const points=(q,cap)=>Math.floor(cap*q+1e-9)
+function fraction(x){
+ return .1+.9*Math.expm1(curvature*x)/Math.expm1(curvature)
+}
+// Relative positions follow the reference 40–200 kg bench press.
+const profile=[0,1,2,4,6,8,10,12,14,17,21,26,32]
+function makeGoals(lo,hi,bar){
+ // Integer tenths keep both endpoints exact. Try the coarsest suitable grid first.
+ const start=Math.round(lo*10), end=Math.round(hi*10), span=end-start
+ const count=bar?Math.min(12,Math.floor(span/100)+1):12
+ for(const unit of (bar?[50]:[25,10,5,1])){
+  if(!bar&&span<unit*24)continue
+  let prev=start
+  const gaps=[]
+  for(let i=1;i<=count;i++){
+   const t=i*12/count, j=Math.ceil(t)
+   const position=profile[j]-(j-t)*(profile[j]-profile[j-1])
+   const next=i===count?end:Math.round((start+span*position/32)/unit)*unit
+   if(next>prev)gaps.push(next-prev)
+   prev=next
+  }
+  // Sorting gaps removes downward steps introduced by rounding.
+  gaps.sort((a,b)=>a-b)
+  let current=start
+  const goals=[lo,...gaps.map(gap=>(current+=gap)/10)]
+  if(bar)return goals
+  if(goals.length!==13||!goals.slice(1,-1).every(w=>Math.round(w*10)%unit===0))continue
+  // Even the first jump should earn a point in the lower-value slot.
+  if(points(quality(goals[1],lo,hi),200)>20)return goals
+ }
+ throw new RangeError('Не удалось рассчитать ступени')
+}
+function scale(e,m,female){
+ const [a,b]=e.v.slice(female?2:0), k=(m/(female?60:80))**(2/3)
+ const bar=e.u==='ш'?barMass(e.id):0, body=e.u==='т'
+ const round=x=>bar?bar+5*Math.max(0,Math.ceil((x-bar)/5-1e-9)):ceilTenth(x)
+ const lo=body?0:round(a*k), hi=round(body?Math.max(0,b*k-m):b*k)
+ if(hi<=lo)throw new RangeError('Проверьте границы шкалы '+e.id)
+ return {bar,lo,hi,goals:makeGoals(lo,hi,bar)}
+}
+function quality(weight,lo,hi){
+ if(weight<lo)return 0
+ if(weight>=hi)return 1
+ return fraction((weight-lo)/(hi-lo))
+}
+function calc(id,w,r,m,female){
+ const e=data.find(x=>x.id===id)
+ const {bar,lo,hi,goals}=scale(e,m,female)
+ const eligible=Number.isInteger(r)&&r>=1&&Number.isFinite(w)&&w>=0&&(e.u==='т'||w>0)
+ const tier=eligible?goals.filter(g=>w>=g).length:0
+ const credited=tier?goals[tier-1]:null
+ const q=tier?quality(credited,lo,hi):0
+ return {...e,w,r,q,eligible,goals,tier,bar,lo,hi,credited}
+}
+// Keep the scale selection with each entry. calc() receives only comparable loads.
+function divisor(mode){
+ if(mode==='handle')return 1
+ return ['1','2','4'].includes(mode)?Number(mode):null
+}
+function fromEntry([id,input,r,mode],m,female){
+ const cable=data.find(e=>e.id===id).cable
+ const ratio=cable?divisor(mode):1
+ const w=ratio?input/ratio:NaN
+ return {...calc(id,w,r,m,female),input,mode,ratio}
+}
+function score(rows,d){
+ const parts=groups.map(g=>{
+  const list=rows.filter(e=>e.g===g&&e.q>0).sort((a,b)=>b.q-a.q||a.id.localeCompare(b.id))
+  // A strong isolation result may beat a weaker base in the same family.
+  const first=list[0], other=list.find(e=>e.f!==first?.f)
+  let best={main:null,second:first,s:points(first?.q||0,200)}
+  for(const main of list){
+   if(main.aux)continue
+   const second=main.f===first.f?other:first
+   const s=points(main.q,400)+points(second?.q||0,200)
+   if(s>best.s||(s===best.s&&!best.main))best={main,second,s}
+  }
+  return best
+ })
+ const s=parts.reduce((n,p)=>n+p.s,0),total=Math.max(0,Math.min(2100,s+d))
+ return {parts,s,total,l:levels.filter(v=>v<=total).length}
+}
+// Skip milestones already covered by this record or a stronger alternative.
+function nextGain(a,rows,d,total){
+ for(const weight of a.goals.slice(a.tier)){
+  const q=quality(weight,a.lo,a.hi)
+  const delta=score(rows.concat({...a,q}),d).total-total
+  if(delta>0)return {weight,delta}
+ }
+ return null
+}
+const $=id=>document.getElementById(id)
+const num=x=>(x===0?0:x).toLocaleString('ru-RU',{maximumFractionDigits:5})
+const unit={ш:'Вместе с грифом, кг',п:'Одна из пары, кг',о:'Одна рука, кг',т:'Доп. груз, кг',б:'На рукояти, кг'}
+let sets=[]
+for(const [i,g] of groups.entries()){
+ const o=document.createElement('optgroup')
+ o.label=titles[i]
+ for(const e of data.filter(e=>e.g===g)) o.append(new Option((e.cable?'Блок · ':'')+e.name+(e.legacy?' *':''),e.id))
+ $('move').append(o)
+}
+function preset(mode){
+ const f=$('sex').value==='F'
+ sets=[];$('disc').value=0
+ if(mode==='cableDemo'){
+  $('sex').value='M';$('mass').value=80;$('height').value=180
+  $('move').value='latWide';$('ratio').value='2';$('weight').value=60;$('reps').value=1
+ }else if(mode==='early'||mode==='late'){
+  $('sex').value='M';$('mass').value=80;$('height').value=180
+  sets=[['bench',mode==='early'?40:110,1]]
+ }else if(mode==='example'){
+  $('sex').value='M';$('mass').value=78;$('height').value=197
+  sets=[['bench',100,1]]
+ }else if(mode!=='clear'){
+  $('mass').value=f?60:80
+  if(mode==='starter'){
+   sets=['dbpress','dbrow','dbLungeForward','rdl'].map(id=>[id,calc(id,0,1,f?60:80,f).goals[0],8])
+   $('disc').value=46
+  }else{
+   sets=[['dbpress',f?16:32,8],['shoulder',f?10:20,8],['barrow',f?35:65,8],['hammer',f?8:16,8],['dbLungeForward',f?12:20,8],['rdl',f?55:90,8]]
+   $('disc').value=220
+  }
+ }
+ if(sets.length){
+  const [id,w,r]=sets[0];$('move').value=id;$('weight').value=mode==='early'?90:mode==='late'?145:w;$('reps').value=r
+ }
+ update()
+}
+function update(){
+ const m=+$('mass').value,f=$('sex').value==='F',d=+$('disc').value
+ const e=data.find(x=>x.id===$('move').value),r=+$('reps').value,w=+$('weight').value
+ const mode=e.cable?$('ratio').value:null
+ const ratio=e.cable?divisor(mode):1
+ const stack=e.cable&&ratio&&mode!=='handle'
+ $('weight').max=e.cable?2000:999
+ $('unit').textContent=stack?(e.id==='cross'?'Один стек, кг':'Вес плит, кг'):unit[e.u]
+ $('cable').hidden=!e.cable
+ $('resistance').textContent=''
+ $('setup').textContent=e.id==='cross'?'Укажите нагрузку одной стороны. Для двух независимых тросов берём меньшую из нагрузок на рукоятях.':e.id==='atlas054'?'Укажите результат более слабой руки.':'Один трос с общей рукоятью или канатом. Вес учитывается один раз на обе руки.'
+ const valid=id=>$(id).value!==''&&$(id).validity.valid
+ const ok=['mass','height','disc'].every(valid)
+ $('error').textContent=ok?'':'Проверьте профиль. Диапазон модели 30–250 кг, 110–240 см, дисциплина от −300 до 300.'
+ $('add').disabled=true
+ $('loading').hidden=true
+ for(const id of ['plates','allMarks','allLabel','total','rank','stats','profile','parts','list','curve','caption','target','sides','note','delta']) $(id).textContent=''
+ if(!ok)return
+ $('profile').textContent='Коэффициент массы × '+num((m/(f?60:80))**(2/3))+'. Рост '+$('height').value+' см сохраняем для проверки справедливости шкалы. В этой версии рост не меняет очки.'
+ $('allLabel').textContent=(f?'Ж':'М')+' · '+num(m)+' кг · от 1 повтора. Выберите упражнение для просмотра всех ступеней. Проценты показывают долю от максимума за упражнение. Гантели указаны за один снаряд, на турнике и брусьях — добавленный груз. На блоках указана нагрузка на рукояти, в кроссовере — на одну сторону. В штангу входит прямой гриф 20 кг или EZ-гриф 10 кг.'
+ $('allMarks').innerHTML='<thead><tr><th>Упражнение</th><th>Ступеней</th><th>Старт</th><th>≥25%</th><th>≥50%</th><th>≥75%</th><th>100%</th></tr></thead><tbody>'+data.map(v=>{
+  const {lo,hi,goals}=scale(v,m,f)
+  const weights=[lo,...[.25,.5,.75].map(t=>goals.find(w=>quality(w,lo,hi)>=t-1e-12)),hi]
+  return '<tr><td><button data-move="'+v.id+'">'+(v.cable?'Блок · ':'')+v.name+(v.legacy?' *':'')+'</button></td><td>'+goals.length+'</td>'+weights.map(x=>'<td>'+num(x)+'</td>').join('')+'</tr>'
+ }).join('')+'</tbody>'
+ const rows=sets.map(s=>fromEntry(s,m,f)),now=score(rows,d)
+ $('total').textContent=now.total+' ELO'; $('rank').textContent='Уровень '+now.l+' из 10'
+ $('stats').textContent='Сила '+now.s+' / 1800 · дисциплина '+(d>=0?'+':'')+d+(now.l<10?' · до следующего уровня '+(levels[now.l]-now.total):'')
+ $('parts').innerHTML=now.parts.map((p,i)=>'<div><div class="row"><b>'+titles[i]+'</b>'+p.s+' / 600</div><div class="bar"><i style="width:'+p.s/6+'%"></i></div><p>'+(p.main?.name||'База свободна')+' · '+(p.second?.name||'Второе место свободно')+'</p></div>').join('')
+ if(!rows.length) $('list').textContent='Добавьте первый подход или выберите пример.'
+ rows.forEach((v,i)=>{
+  const div=document.createElement('div')
+  div.className='row'
+  const part=now.parts[groups.indexOf(v.g)]
+  const slot=part.main===v?'База':part.second===v?'Второе место':v.q?'Вне двух лучших':'Ниже старта'
+  const transmission=!v.cable?'':v.mode==='handle'?'на рукояти · ':num(v.input)+' кг на стеке · '+v.mode+':1 → '
+  div.innerHTML='<div><b>'+v.name+'</b> · '+transmission+(v.u==='п'?'2 × ':v.u==='т'?'+':'')+num(v.w)+' кг × '+v.r+'<em>'+v.f+' · '+slot+' · '+v.tier+'/'+v.goals.length+'</em></div>'
+  const btn=document.createElement('button');btn.textContent='Убрать';btn.onclick=()=>{sets.splice(i,1);update()};div.append(btn);$('list').append(div)
+ })
+ if(!valid('weight')||!valid('reps')||(!w&&e.u!=='т')){$('delta').textContent='Проверьте вес и число повторений.';return}
+ if(!ratio){
+  $('delta').textContent='Выберите передачу этого троса по маркировке. Если нагрузка на рукояти уже указана, выберите её напрямую.'
+  return
+ }
+ const a=fromEntry([e.id,w,r,mode],m,f), next=score(rows.concat(a),d)
+ if(e.cable)$('resistance').textContent=(stack?num(w)+' кг ÷ '+ratio+' = ':'')+num(a.w)+' кг на рукояти'+(e.id==='cross'?' с одной стороны':'')+'.'
+ $('note').textContent=e.f+' · '+(e.aux?'только второе место':'базовое движение')+(e.u==='п'?'. В дневнике пара '+num(w*2)+' кг':'')+(['dbrow','split','atlas159','dbLungeForward'].includes(e.id)?'. Введите результат более слабой стороны':'')
+ $('delta').textContent='+'+(next.total-now.total)+' ELO · сила +'+(next.s-now.s)+' · ступень '+a.tier+'/'+a.goals.length
+ if(a.tier&&a.w>a.credited)$('delta').textContent+=' · зачёт по '+num(a.credited)+' кг'
+ $('add').disabled=false
+ const cap=e.aux?200:400
+ const best=g=>points(quality(g,a.lo,a.hi),cap)
+ $('caption').textContent=unit[e.u]+' · '+(e.aux?'второе место':'основное место')+' · до '+cap+' очков.'+' Очки начисляются за достигнутые ступени.'+(e.u==='т'?' Ноль значит без дополнительного веса.':'')
+ const target=nextGain(a,rows,d,next.total)
+ if(target){
+  const load=stack?num(target.weight*ratio)+' кг на стеке ('+num(target.weight)+' кг на рукояти)':num(target.weight)+' кг'
+  $('target').textContent='Следующая цель для ELO · '+load+' × 1. Ещё +'+target.delta+' ELO после текущего подхода.'+(e.cable?' Если такой плитки нет, подойдёт ближайший больший вес.':'')
+ }else $('target').textContent=a.q===1?'Достигнут верхний порог упражнения.':'При текущих результатах это упражнение больше не прибавит ELO.'
+ if(a.bar){
+  const layout=plates(w,a.bar)
+  const hint=layout===null?'Этот вес не собрать с заданными блинами. ':num(w)+' кг · на сторону '+layout+'.'
+  $('plates').textContent='Гриф '+a.bar+' кг. '+hint+(target?' Для '+num(target.weight)+' кг на сторону '+plates(target.weight,a.bar)+'.':'')
+ }
+ drawCurve(a,cap,rows.filter(v=>v.id===a.id).sort((a,b)=>b.q-a.q)[0])
+ $('loading').hidden=false
+ $('tableTitle').textContent='Все ступени ('+a.goals.length+')'+(a.bar?' и блины':'')
+ $('sides').innerHTML='<thead><tr>'+(stack?'<th>Стек, кг</th><th>Рукоять, кг</th>':'<th>Кг</th>')+'<th>Шаг, кг</th>'+(e.aux?'':'<th>База</th>')+'<th>Второе</th><th>+ очки</th>'+(a.bar?'<th>На сторону, кг</th>':'')+'</tr></thead><tbody>'+a.goals.map((g,i)=>{
+  const q=quality(g,a.lo,a.hi)
+  const numInput=g*ratio
+  const gap=i?'+'+num(g-a.goals[i-1]):'—'
+  const change=best(g)-(i?best(a.goals[i-1]):0)
+  return '<tr class="'+(i===a.tier-1?'hit':'')+'"><td><button data-weight="'+numInput+'">'+num(numInput)+'</button></td>'+(stack?'<td>'+num(g)+'</td>':'')+'<td>'+gap+'</td>'+(e.aux?'':'<td>'+points(q,400)+'</td>')+'<td>'+points(q,200)+'</td><td>+'+change+'</td>'+(a.bar?'<td>'+plates(g,a.bar)+'</td>':'')+'</tr>'
+ }).join('')+'</tbody>'
+}
+function drawCurve(a,cap,previous){
+ const x=w=>38+290*(w-a.lo)/(a.hi-a.lo),y=q=>152-128*q
+ const tick=(px,py,t,anchor='end')=>'<text x="'+px+'" y="'+py+'" text-anchor="'+anchor+'">'+t+'</text>'
+ const line=a.goals.map((w,i)=> (i?'H'+x(w)+' V':'M38 ')+y(quality(w,a.lo,a.hi))).join(' ')
+ const dot=a.tier?'<circle cx="'+x(Math.min(a.w,a.hi))+'" cy="'+y(a.q)+'" r="5" fill="#b8f777" stroke="#191e23" stroke-width="2"/>':''
+ const before=previous?.tier&&previous.w!==a.w
+ const startDot=before?'<circle cx="'+x(Math.min(previous.w,a.hi))+'" cy="'+y(previous.q)+'" r="4" fill="#191e23" stroke="#b8f777" stroke-width="2"/>':''
+ const value=points(a.q,cap)
+ const label=(before?points(previous.q,cap)+' → ':'')+value+' из '+cap+' очков'
+ $('curve').innerHTML='<svg viewBox="0 0 344 182" role="img" aria-label="Вес от '+num(a.lo)+' до '+num(a.hi)+' кг. Текущий результат '+value+' из '+cap+' очков.">'+
+  [1,.5,.1].map(q=>'<path d="M38 '+y(q)+'h290" stroke="#38434c"/>'+tick(31,y(q)+4,q*cap)).join('')+
+  '<path d="M38 '+y(.1)+' L328 24" stroke="#95a0ab" stroke-dasharray="4 4"/><path d="'+line+'" stroke="#b8f777" stroke-width="2" fill="none"/>'+startDot+dot+
+  tick(38,168,num(a.lo)+' кг','start')+tick(328,168,num(a.hi)+' кг')+tick(38,16,label,'start')+'</svg>'
+}
+$('sides').onclick=event=>{
+ const weight=event.target.dataset.weight
+ if(weight===undefined)return
+ $('weight').value=weight
+ update()
+}
+$('allMarks').onclick=event=>{
+ const id=event.target.dataset.move
+ if(!id)return
+ $('move').value=id
+ $('move').oninput()
+ $('move').focus()
+}
+for(const id of ['early','late','cableDemo','starter','trained','example','clear'])$(id).onclick=()=>preset(id)
+for(const el of document.querySelectorAll('input,select')) el.oninput=update
+$('move').oninput=()=>{
+ const x=data.find(e=>e.id===$('move').value)
+ const r=1
+ $('ratio').value=''
+ if(!$('mass').validity.valid||!$('mass').value){update();return}
+ const first=scale(x,+$('mass').value,$('sex').value==='F').lo
+ $('weight').value=first
+ $('reps').value=r
+ update()
+}
+$('add').onclick=()=>{if($('add').disabled)return;sets.push([$('move').value,+$('weight').value,+$('reps').value,$('ratio').value]);update()}
+update()
+</script></html>

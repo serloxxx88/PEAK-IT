@@ -2,20 +2,29 @@ import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
 
-/// The opaque amber fill keeps text legible regardless of what scrolls below.
+/// Only the floating dock provides a filtered background for the amber tint.
 class PrimarySurface extends StatelessWidget {
-  const PrimarySurface({super.key, required this.child});
+  const PrimarySurface({
+    super.key,
+    required this.child,
+    this.overGlass = false,
+  });
   final Widget child;
+  final bool overGlass;
+
+  static final _tinted = [
+    for (final color in AppColors.amber) color.withValues(alpha: .95),
+  ];
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const ShapeDecoration(
-      shape: StadiumBorder(),
+    decoration: ShapeDecoration(
+      shape: const StadiumBorder(),
       gradient: LinearGradient(
-        begin: Alignment(-1, -1),
-        end: Alignment(-.35, 3.2),
-        colors: AppColors.amber,
-        stops: [0, .28, .65, 1],
+        begin: const Alignment(-1, -1),
+        end: const Alignment(-.35, 3.2),
+        colors: overGlass ? _tinted : AppColors.amber,
+        stops: const [0, .28, .65, 1],
       ),
     ),
     child: DecoratedBox(
@@ -43,13 +52,14 @@ class WorkoutButton extends StatelessWidget {
     required this.onPressed,
     this.label = 'Начать тренировку',
     this.compact = false,
+    this.overGlass = false,
     this.onPause,
     this.paused = false,
   });
 
   final VoidCallback? onPressed, onPause;
   final String label;
-  final bool compact, paused;
+  final bool compact, paused, overGlass;
 
   static double height(BuildContext context) =>
       56 + (MediaQuery.textScalerOf(context).scale(17) - 17).clamp(0, 40) * 2.5;
@@ -70,6 +80,7 @@ class WorkoutButton extends StatelessWidget {
       key: const ValueKey('workout-accessory'),
       height: height(context),
       child: PrimarySurface(
+        overGlass: overGlass,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

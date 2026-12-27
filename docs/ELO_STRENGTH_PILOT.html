@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PEAK-IT · Система ELO · исследование и калькулятор</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1316;--surface:#161e22;--line:#354249;--soft:#b6c3ca;--green:#c6f66c;--text:#f4f6f7;--peach:#f7b67f}
+*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:15px/1.53 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:30px 24px 60px}
+header,.row,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}a{color:#a7d6fc;text-underline-offset:3px}a:hover{color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4.2vw,48px);letter-spacing:-.043em;font-weight:720;line-height:1.13;margin:9px 0 10px}
+h2{font-size:22px;letter-spacing:-.03em;line-height:1.25}h3{font-size:16px;letter-spacing:-.01em}p{color:var(--soft)}p+p{margin-top:9px}small,.small{font-size:13px;color:var(--soft)}
+.kicker{letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700;color:var(--green)}
+.grid{display:grid;grid-template-columns:minmax(0,1.52fr) minmax(0,1fr);gap:15px}.panel{padding:21px;border-radius:17px;border:1px solid var(--line);background:var(--surface);min-width:0}
+.flow>*+*{margin-top:15px}.separate{padding-top:15px;border-top:1px solid var(--line)}
+input,button,select{font:inherit;color:var(--text);accent-color:var(--green);min-width:0;max-width:100%}input[type=range]{width:100%;margin:7px 0 0;cursor:pointer}
+output{color:var(--green);font-weight:680;white-space:nowrap}button,select{cursor:pointer;background:#233038;border:1px solid #48565e;border-radius:9px;padding:8px 11px;font-size:14px}
+button[aria-pressed=true]{background:var(--green);color:#152210;border-color:var(--green)}button:hover,select:hover{border-color:var(--green)}:focus-visible{outline:2px solid var(--green);outline-offset:3px}label{display:block;color:#dfe6e9;font-size:14px}select{display:block;width:100%;margin-top:7px}
+label .row{flex-wrap:nowrap}button{padding:6px 9px}.group{display:grid;gap:12px}
+.keyfig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.keyfig>div{background:#101618;border-radius:11px;padding:12px}.keyfig b{display:block;font-size:clamp(22px,2.4vw,32px);line-height:1.15;letter-spacing:-.035em;margin-top:3px}
+.good{color:var(--green)}.warn{color:var(--peach)}.callout{background:#1d2b24;border-left:3px solid var(--green);padding:12px 15px;border-radius:3px 11px 11px 3px;color:#dcecdc}
+
+.scroll{overflow:auto}table{border-collapse:collapse;font-size:14px;width:100%;white-space:nowrap;text-align:right}td,th{padding:11px 9px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--soft);font-weight:550}td:first-child,th:first-child{text-align:left;padding-left:1px}td:last-child,th:last-child{padding-right:2px}tbody tr:last-child td{border-bottom:0}td b{color:var(--green)}.space{margin-top:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sectionTitle{margin:32px 0 14px}article p,.refs p{margin-top:6px}article p{font-size:14px}.refs{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}.refs div{border-top:1px solid var(--line);padding-top:12px}
+.refs p{font-size:14px}summary{cursor:pointer;font-size:17px;font-weight:650}summary+p{margin-top:12px}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.group{grid-template-columns:1fr 1fr;gap:14px 22px}.config .hint{display:none}}
+@media(max-width:680px){main{padding:20px 11px 35px}.panel{padding:15px}.two,.refs,.group{grid-template-columns:1fr}.group{gap:11px}.keyfig{grid-template-columns:1fr;gap:6px}.keyfig>div{display:flex;align-items:center;justify-content:space-between;padding:8px 10px}.keyfig b{margin-top:0;font-size:21px}.keys{gap:6px 12px}.row{gap:7px}h2{font-size:20px}.small{font-size:12px}body{font-size:14px}}
+
+.grid{align-items:start}.muted{color:var(--soft)}.brand{font-weight:850;font-size:19px;letter-spacing:-.05em}.brand em{font-style:normal;color:var(--green)}
+.topline{padding-bottom:13px;border-bottom:1px solid var(--line);margin-bottom:22px}
+header p{max-width:760px} .buttons{display:flex;flex-wrap:wrap;gap:7px;margin:17px 0}
+input[type=text]{border:1px solid #48565e;background:#101618;color:var(--text);border-radius:8px;width:100%;margin-top:7px;padding:8px 10px}
+input[aria-invalid=true]{border-color:#ff9677}
+.lift,.config{display:grid;grid-template-columns:minmax(0,1fr) 108px;column-gap:13px}
+.lift{padding:14px 0;border-top:1px solid var(--line);row-gap:6px;min-width:0}
+.lift:last-child{padding-bottom:0}.lift small{grid-column:1/-1}.lift label:first-child{color:var(--soft)}
+.lift select,.lift input,.config input,.config select{height:42px;width:100%;font-size:15px;text-overflow:ellipsis}
+.config{grid-template-columns:1fr 1fr}.highlight{font-size:clamp(38px,5vw,63px);color:var(--green);font-weight:740;line-height:1.04;letter-spacing:-.05em}
+.stat{background:#101618;padding:15px;border-radius:12px}.stat p{margin-top:8px}.stat .small{margin-bottom:6px}
+.bar{margin-top:10px}.bar div{display:flex;justify-content:space-between;font-size:14px;gap:6px}.bar strong{font-weight:600;white-space:nowrap}
+.bar .rail{width:100%;height:8px;background:linear-gradient(to right,#37464c 39.8%,#bacbd3 39.8%,#bacbd3 40.2%,#37464c 40.2%,#37464c 69.8%,#bacbd3 69.8%,#bacbd3 70.2%,#37464c 70.2%);border-radius:6px;overflow:hidden;margin-top:5px}
+.bar span.fill{background:var(--green);border-radius:6px}.bar span.limited{background:var(--peach)}
+details + details{margin-top:12px}.flow>summary+p{margin-top:12px}strong{color:var(--text)}.left{text-align:left}
+tbody th{text-align:left;padding-top:16px;font-weight:650;color:var(--green)}td a{color:var(--text)}.levelnow{background:#253825;color:var(--green)}
+.badge{font-size:13px;border:1px solid var(--line);border-radius:99px;color:var(--green);padding:4px 11px}
+.formula{padding:12px 14px;border:1px solid var(--line);border-radius:9px;color:var(--green);font-weight:600}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.config{grid-template-columns:1fr 1fr}.stat p{max-width:650px}}
+@media(max-width:530px){.lift{grid-template-columns:minmax(0,1fr) 78px;column-gap:8px}.lift label,.config label{font-size:13px}.lift select,.lift input,.config input,.config select{font-size:14px;padding:6px}.panel{padding:14px}.bar div{font-size:13px}.config{column-gap:9px}.lift select{grid-column:1/-1}.highlight{font-size:36px}.row .kicker{letter-spacing:.08em}summary{font-size:16px}}
+@media(max-width:380px){.lift{grid-template-columns:1fr;row-gap:8px}.config{grid-template-columns:1fr} .lift label:last-of-type{display:flex;align-items:center;gap:15px}.lift input{margin-top:0;width:100px}}
+
+.weekgrid,.peergrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}.peergrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;text-align:left}
+.weekgrid button{font-size:13px;border-radius:7px;line-height:1.26;padding:6px 1px;background:#111719}
+.weekgrid button span{display:block;font-weight:680}
+.weekgrid button[data-kind=F]{background:#243e4b;color:#c3eaff}.weekgrid button[data-kind=P]{background:#273d26;color:var(--green)}
+.weekgrid button[data-kind=M],.weekgrid button[data-kind=X]{background:#432f29;color:#ffc591}
+.weekgrid .newQ{outline:2px solid #e5bf74;outline-offset:0}.weekgrid .highlightDay{box-shadow:inset 0 0 0 1px white}
+#calendarStats td{white-space:normal}#calendarStats td:last-child{white-space:nowrap}#calendar .two>div{min-width:0}
+@media(max-width:680px){.weekgrid{gap:4px}.weekgrid button{font-size:12px}.peergrid{grid-template-columns:1fr}#calendar input{height:42px}.weekgrid small{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<div class="row topline"><span class="brand">PEAK<em>-IT</em></span><span class="badge">Модель для проверки · 27.12.2026</span></div>
+<header><div>
+<div class="kicker">Итоговое исследование · Сила и регулярность</div>
+<h1>10-й уровень и рост до 5 000 ELO</h1>
+<p><strong>10-й уровень начинается с 2 000 ELO.</strong> Дальше рейтинг растёт в том же уровне. Ориентир 3 500 — начало профессионального уровня, 5 000 — выдающаяся разносторонняя сила.</p>
+<p>Выбери по одному движению из каждой группы. Посмотри, как влияют на рейтинг вес тела, баланс силовых и регулярность за последние восемь недель. Выбор готового силового примера также устанавливает шесть тренировок за восемь недель. Расчёт работает локально, без доступа к дневнику.</p>
+<p><a href="#federations">Сравнение с нормативами ↓</a> · <a href="#calendar">Календарь и сезон ↓</a> · <a href="#real">Проверка на соревнованиях ↓</a></p>
+</div></header>
+<div id="presets" class="buttons" aria-label="Примеры"></div>
+<div class="grid">
+<section class="panel flow">
+<div class="row"><h2>Результаты</h2><button id="empty">Очистить веса</button></div>
+<div class="config">
+<label>Группа<select id="sex"><option value="0">Мужчины</option><option value="1">Женщины</option></select></label>
+<label>Масса тела, кг<input id="mass" type="text" inputmode="decimal" value="70" autocomplete="off"></label>
+</div>
+<p class="small" id="help">Укажи реальный вес хотя бы одного полного самостоятельного повтора. У гантелей вводи вес одной. Для одностороннего движения бери меньший результат двух сторон.</p>
+<div id="inputs"></div>
+</section>
+<section class="panel flow" aria-label="Расчёт">
+<div class="stat" aria-live="polite">
+<div class="row"><div class="small">Спортивный рейтинг</div><span class="small" id="level"></span></div>
+<div class="highlight" id="score">—</div>
+<p id="status"></p></div>
+<div><div class="row"><a href="#calendar">Регулярность за 56 дней ↓</a><output id="weektext"></output></div>
+<p id="factor" class="small"></p></div>
+<div class="separate"><h3>Сила по направлениям</h3><div id="bars"></div></div>
+<div class="separate" id="calc"></div>
+<p class="callout" id="hint"></p>
+</section>
+</div>
+<section class="panel flow space" id="calendar">
+<div class="row"><h2>Как занятия меняют рейтинг</h2><span class="badge">56 дней · 31 августа – 25 октября 2026</span></div>
+<p>Выбери расписание или меняй отдельные дни. Первый день квартала отмечен рамкой. Силовые берутся из формы выше и считаются действующими все восемь недель.</p>
+<div class="buttons" id="schedules"><button data-mode="six">Раз в неделю × 6</button><button data-mode="free">Свободные 3 раза в неделю</button><button data-mode="plan">План через день</button><button data-mode="daily">Каждый день</button><button data-mode="gap">Пропуски плана</button><button data-mode="burst">Шесть дней подряд</button><button data-mode="none">Стереть пример</button></div>
+<div class="two">
+<div class="flow">
+<label>Что поставить на выбранную дату<select id="brush">
+<option value="F">С · Свободная тренировка</option>
+<option value="P">П · План выполнен</option>
+<option value="M">− · Пропуск обязательного плана</option>
+<option value="X">С− · Свободная, обязательный план пропущен</option>
+<option value="-">Отдых или меньше трёх подходов без зачёта</option>
+</select></label>
+<div id="cells" class="weekgrid"></div>
+<p class="small" id="dayNote" aria-live="polite"></p>
+</div>
+<div class="flow">
+<div class="two"><label>Личный баланс на старте<input type="text" inputmode="numeric" id="opening" value="0"></label>
+<div class="stat"><div class="small">Спортивный ELO</div><h2 id="sport" class="good"></h2></div></div>
+<div id="calendarStats"></div>
+<p class="callout" id="carry"></p>
+<p class="small">В октябре на места в сезоне влияет только октябрь. В личном балансе остаётся половина положительного остатка сентября. Штрафы уже вычтены. Силовой рейтинг на границе квартала не сбрасывается.</p>
+<p class="small">В этом примере до 31 августа нет зачётных дней и серии. Дневник уже определил факт выполнения плана и зачёта дня. Смена даты пересчитывает весь календарь, включая серию и штрафы.</p>
+</div></div>
+</section>
+<details class="panel flow space"><summary>Какое место я займу среди своих</summary>
+<p>Учебный пример. Введи число других участников с действующим результатом в твоей группе, весовой категории и той же версии рейтинга. В столбец равных себя не включай. Начальные значения условные.</p>
+<div class="peergrid"><label>Выше<input id="higher" type="text" inputmode="numeric" value="12"></label><label>Столько же ELO<input id="tied" type="text" inputmode="numeric" value="2"></label><label>Ниже<input id="lower" type="text" inputmode="numeric" value="85"></label></div>
+<p class="callout" id="rankDemo"></p>
+<p class="small">Группа рассчитывается здесь по введённой массе. В приложении нужна подтверждённая категория. Даже при полном профиле симулятор не знает настоящих соперников и не подключён к базе PEAK-IT.</p>
+</details>
+<section class="panel flow space">
+<div class="row"><h2>Что нужно для выбранного рейтинга</h2><div class="buttons" style="margin:0"><button id="to2">2 000 ELO</button><button id="to35">3 500 ELO</button><button id="to5">5 000 ELO</button></div></div>
+<p id="requirement"></p>
+<div class="scroll"><table><thead><tr><th>Текущая программа</th><th>Введено, кг</th><th>Минимум, кг</th><th>При равной силе, кг</th></tr></thead><tbody id="requirements"></tbody></table></div>
+<p id="requirementNote" class="small"></p>
+</section>
+<h2 class="sectionTitle" id="goalTitle">Ориентиры в килограммах</h2>
+<div class="panel flow">
+<p>При полной регулярности четыре одинаковые оценки дают такой же общий ELO. Внутри группы учитывается лучший балл. Нажми на название упражнения, чтобы открыть источник ориентира.</p>
+<div class="scroll"><table><thead><tr><th>Упражнение</th><th>200</th><th>2 000</th><th>3 500</th><th>5 000</th></tr></thead><tbody id="goals"></tbody></table></div>
+<p class="small">Для штанги указан полный вес с грифом, для гантелей — одна гантель, для блоков — сопротивление на рукояти, знак «+» означает дополнительный вес. Три соревновательных движения выделены цветом. Остальные 19 требуют проверки на парных результатах участников PEAK-IT.</p>
+<details><summary>Ещё 14 упражнений для личных рекордов и тренировок</summary>
+<p>Махи в стороны стоя · Французский жим лёжа · Сведение рук в кроссовере · Отведение руки в сторону на нижнем блоке · Разгибание рук на верхнем блоке с прямой рукоятью · Разгибание рук на верхнем блоке с канатом · Разгибание рук с канатом из-за головы · Сгибание рук с EZ-грифом · Сгибание с гантелями стоя · Сгибание с гантелями сидя · Молотки · Пуловер на верхнем блоке стоя · Тяга каната к лицу · Сгибание рук на нижнем блоке стоя.</p>
+<p>Они учитываются в рабочих подходах, достижениях и сезонной активности. Изолированным упражнением нельзя закрыть целое направление силы.</p>
+</details></div>
+
+<div class="two space">
+<section class="panel flow">
+<h2>Десять уровней</h2>
+<p>Пороги уровней закреплены по действующей шкале приложения. На 2 000, 3 500 и 5 000 уровень один и тот же — десятый.</p>
+<div class="scroll"><table><thead><tr><th>Уровень</th><th>От ELO</th><th>Жим, кг</th></tr></thead><tbody id="levels"></tbody></table></div>
+<p class="small">В первом уровне возможны оценки ниже первой медали. Для остальных показан минимальный жим с шагом 5 кг, который даёт нужный балл по жиму. У двух уровней он может совпасть.</p>
+</section>
+<section class="panel flow">
+<h2>Откуда взялись пороги</h2>
+<p>Мужчина 70 кг, жим 100 кг. Это 1,43 массы тела. В таблице StrengthLog для этого веса середина распределения равна 78 кг, граница верхней четверти — 94 кг. У Strength Level промежуточный ориентир составляет 85 кг, продвинутый — 110 кг. В соревновательной категории до 74 кг жим 1,43 находится между 30-м и 40-м процентилями.</p>
+<p>Для 2 000 ELO взят 30-й процентиль соревновательных заявок, для 3 500 — 80-й. Для 5 000 использован масштаб международных результатов. Это ориентиры для проектирования рейтинга. Профессиональный статус по килограммам определить нельзя.</p>
+<div class="scroll"><table><thead><tr><th>Мужчина 70 кг</th><th>2 000</th><th>3 500</th><th>5 000</th></tr></thead><tbody>
+<tr><td>Жим лёжа</td><td>100</td><td>135</td><td>185</td></tr>
+<tr><td>Тяга в наклоне</td><td>95</td><td>120</td><td>165</td></tr>
+<tr><td>Присед</td><td>150</td><td>190</td><td>245</td></tr>
+<tr><td>Становая</td><td>180</td><td>225</td><td>280</td></tr>
+<tr><td>Сумма троеборья</td><td><b>430</b></td><td><b>550</b></td><td><b>710</b></td></tr>
+</tbody></table></div>
+<p class="small">Тяга в наклоне входит в рейтинг PEAK-IT. В сумму троеборья идут только присед, жим и становая. По результатам из дневника разряд не присваивается.</p>
+</section></div>
+<section class="panel flow space">
+<h2>Как различать спортсменов внутри 10-го уровня</h2>
+<p><strong>2 000–3 499.</strong> Высший уровень для любителей. <strong>3 500–4 999.</strong> Ориентир начала профессионального уровня. <strong>От 5 000.</strong> Выдающийся уровень во всех четырёх движениях. В профиле следует показывать точный ELO рядом с уровнем и местом в категории.</p>
+<div class="scroll"><table><thead><tr><th>Сумма троеборья, кг</th><th>2 000</th><th>3 500</th><th>5 000</th><th>ФПР · I</th><th>КМС</th><th>МС</th><th>МСМК</th></tr></thead><tbody>
+<tr><td>М 70 · до 74</td><td>430</td><td>550</td><td>710</td><td>425</td><td>475</td><td>600</td><td>705</td></tr>
+<tr><td>М 80 · до 83</td><td>465</td><td>600</td><td>770</td><td>465</td><td>515</td><td>665</td><td>770</td></tr>
+<tr><td>М 90 · до 93</td><td>505</td><td>645</td><td>840</td><td>490</td><td>550</td><td>710</td><td>810</td></tr>
+<tr><td>Ж 60 · до 63</td><td>265</td><td>350</td><td>440</td><td>240</td><td>315</td><td>365</td><td>440</td></tr>
+</tbody></table></div>
+<p class="small">Первые три столбца показывают контрольные суммы при равных оценках направлений и полной регулярности. Последние четыре — <a href="https://sudact.ru/law/prikaz-minsporta-rossii-ot-09042026-n-299/prilozhenie-n-48/normy-i-usloviia-ikh-vypolneniia_4/">нормативы классического троеборья, приложение 48, строки 25, 28, 30 и 33</a>. Атлет может выбрать другие упражнения.</p>
+</section>
+<h2 class="sectionTitle" id="real">Проверка на 800 выступлениях</h2>
+<section class="panel flow">
+<p class="callout">Стаж и посещаемость сами по себе не дают 10-й уровень. Среди 724 завершённых выступлений на двух чемпионатах мира 56 совместимы с отметкой 5 000 по трём соревновательным движениям. Для общего рейтинга дополнительно нужны тяга верха и регулярность.</p>
+<div class="scroll"><table><thead><tr><th>Источник</th><th>Стартов</th><th>≥ 2 000</th><th>≥ 3 500</th><th>≥ 5 000</th></tr></thead><tbody>
+<tr><td>Англия · три турнира Novice 2024</td><td>76</td><td>42</td><td>4</td><td>0</td></tr>
+<tr><td>ЧМ IPF 2025 · мужчины</td><td>202</td><td>197</td><td>153</td><td>7</td></tr>
+<tr><td>ЧМ IPF 2025 · женщины</td><td>176</td><td>175</td><td>151</td><td>20</td></tr>
+<tr><td>ЧМ IPF 2026 · мужчины</td><td>178</td><td>170</td><td>142</td><td>8</td></tr>
+<tr><td>ЧМ IPF 2026 · женщины</td><td>168</td><td>166</td><td>146</td><td>21</td></tr>
+</tbody></table></div>
+<p><strong>Как читать таблицу.</strong> Числа показывают верхнюю границу при фиксированной тройке и допущении, что тяга верха даёт 5 000, а регулярность полная. Реальные баллы четвёртой группы и дневники спортсменов неизвестны. Для программ с заменами эта граница неприменима. Участники соревнований отличаются от всей аудитории зала. Число выступлений может включать одних и тех же спортсменов в разные годы.</p>
+<p>5 000 — очень строгий фильтр. В 2026 году по отдельности его прошли в жиме 31, в приседе 190, в становой 137 из 346. Одновременно все три прошли 29. В открытых тяжёлых категориях мужчин свыше 120 кг и женщин свыше 84 кг не прошёл никто. Поэтому до проверки на пользователях сравнивать места стоит в пределах пола и весовой категории.</p>
+<p class="small">Протоколы IPF · <a href="https://www.powerlifting.sport/fileadmin/ipf/data/results/2025/classic-powerlifting/Results_Men_Final.pdf">мужчины 2025</a> · <a href="https://www.powerlifting.sport/fileadmin/ipf/data/results/2025/classic-powerlifting/Results_Women_Final.pdf">женщины 2025</a> · <a href="https://www.powerlifting.sport/fileadmin/ipf/data/results/2026/classic/Men_Results_07.pdf">мужчины 2026</a> · <a href="https://www.powerlifting.sport/fileadmin/ipf/data/results/2026/classic/Women_Results_08.pdf">женщины 2026</a>. Англия, только при указанном возрасте от 18 лет · <a href="https://www.openpowerlifting.org/m/epa/2469">ST September</a> · <a href="https://www.openpowerlifting.org/m/epa/2462">YNE</a> · <a href="https://www.openpowerlifting.org/m/epa/2475">Greater London</a>. <a href="ELO_SYSTEM_RESEARCH.md">Методика, допущения и контрольные расчёты</a>.</p>
+</section>
+<section class="panel flow space">
+<h2>Хватит ли упражнений в программе</h2>
+<div class="scroll"><table><thead><tr><th>Шаблон PEAK-IT</th><th>Покрытие</th><th class="left">Чего не хватает</th></tr></thead><tbody>
+<tr><td>Всё тело · старт</td><td>1 из 4</td><td class="left">Жим, присед или выпад, тазобедренная тяга</td></tr>
+<tr><td>Силовой фитнес</td><td>4 из 4</td><td class="left">Все четыре есть</td></tr>
+<tr><td>Бодибилдинг</td><td>3 из 4</td><td class="left">Тазобедренная тяга</td></tr>
+<tr><td>Базовое троеборье</td><td>4 из 4</td><td class="left">При известной передаче блока</td></tr>
+</tbody></table></div>
+<p>В стартовом шаблоне обе тяги блока относятся к одной группе. Для полного зачёта подойдут, например, жим гантелей лёжа, болгарский сплит-присед и румынская тяга. Для «Бодибилдинга» достаточно одной дополнительной румынской тяги. Можно выполнить их в свободных занятиях в разные дни. Любое движение с неизвестным сопротивлением остаётся в дневнике. Состав готовых программ сохранён.</p>
+</section>
+<div class="row sectionTitle" id="federations"><h2>Проверка по нормативам жима</h2><a href="#presets" class="small">К калькулятору ↑</a></div>
+<section class="panel flow">
+<p class="callout">При весе 70 кг жим 100 кг уже превышает I юношеский на присланной таблице. В классическом жиме ФПР он совпадает с III спортивным. При сопоставимых результатах в остальных трёх группах и полной регулярности это начало 10-го уровня.</p>
+<p>Здесь собраны контрольные значения в килограммах. Они не меняют формулу выше. Категории определены по массе участника. Для 70, 80 и 90 кг это до 74, 83 и 93 кг. Для женщины 60 кг — до 63 кг. У WPF и WRPF те же участники попадают в категории до 75, 82,5, 90 и 60 кг соответственно.</p>
+<h3>Россия и другие системы разрядов</h3>
+<div class="scroll"><table><thead><tr><th>Норматив жима, кг</th><th>М 70</th><th>М 80</th><th>М 90</th><th>Ж 60</th></tr></thead><tbody>
+<tr><td><a href="https://fpr-info.ru/ru/standards">ФПР</a> · жим со скриншота, I юн.</td><td>95</td><td>105</td><td>115</td><td>—</td></tr>
+<tr><td><a href="https://fpr-info.ru/ru/standards">ФПР</a> · классика, I юн.</td><td>90</td><td>95</td><td>105</td><td>50</td></tr>
+<tr><td>ФПР · классика, III</td><td>100</td><td>115</td><td>122,5</td><td>55</td></tr>
+<tr><td>ФПР · классика, II</td><td>110</td><td>125</td><td>135</td><td>60</td></tr>
+<tr><td>ФПР · классика, I</td><td>127,5</td><td>140</td><td>150</td><td>67,5</td></tr>
+<tr><td>ФПР · классика, КМС</td><td>140</td><td>160</td><td>172,5</td><td>85</td></tr>
+<tr><td>ФПР · классика, МС</td><td>170</td><td>190</td><td>197,5</td><td>97,5</td></tr>
+<tr><td><a href="https://zan.gov.kz/api/documents/178425/rus/download/pdf#page=66">Казахстан</a> · III</td><td>95</td><td>105</td><td>115</td><td>60</td></tr>
+<tr><td>Казахстан · КМС</td><td>135</td><td>150</td><td>165</td><td>80</td></tr>
+<tr><td><a href="https://powerlifting.dp.ua/normatyvy/">Украина</a> · III</td><td>100</td><td>107,5</td><td>115</td><td>65</td></tr>
+<tr><td>Украина · КМС</td><td>142,5</td><td>152,5</td><td>162,5</td><td>90</td></tr>
+<tr><td><a href="https://www.pzkfits.pl/wp-content/uploads/2021/04/Normy-na-klasy-sportowe-w-wyciskaniu-lezac-klasycznym-2021.pdf">Польша</a> · класс III</td><td>107,5</td><td>115</td><td>122,5</td><td>52,5</td></tr>
+<tr><td>Польша · класс I</td><td>142,5</td><td>152,5</td><td>162,5</td><td>70</td></tr>
+<tr><td><a href="https://wpfpowerlifting.ru/normativi/norm-wpf1/norm-wpf-am2/norm-wpf-am-open/">WPF</a> · I юн., с кистевыми бинтами</td><td>67,5</td><td>72,5</td><td>77,5</td><td>35</td></tr>
+<tr><td><a href="https://belarus-powerlifting.by/dokumenty/normativy-zhim-lezha-wrpf/">WRPF</a> · КМС, с допинг-контролем</td><td>117,5</td><td>127,5</td><td>132,5</td><td>57,5</td></tr>
+<tr><td>WRPF · КМС, без допинг-контроля</td><td>135</td><td>142,5</td><td>152,5</td><td>67,5</td></tr>
+</tbody></table></div>
+<p class="small">В разделе ФПР «Жим» разрешена поддерживающая майка. В классике используется неподдерживающая футболка. Женской строки на присланном изображении нет. <a href="https://legalacts.ru/doc/pravila-vida-sporta-pauerlifting-utv-prikazom-minsporta-rossii-ot_1/">Правила, пп. 1.1.5–1.1.6</a> · <a href="https://sudact.ru/law/prikaz-minsporta-rossii-ot-09042026-n-299/prilozhenie-n-48/normy-i-usloviia-ikh-vypolneniia_4/">ЕВСК, приложение 48</a>.</p>
+<p class="small">Для Казахстана использована опубликованная редакция 2023 года, для Украины — таблица регионального подразделения ФПУ и <a href="https://docs.dtkt.ua/doc/z1501-23?page=12">классификация</a>, для Польши — таблица PZKFiTS с датой действия с 2018 года. По WRPF взята копия таблиц на сайте организатора в Беларуси. <a href="https://wrpf.pro/razryadnye-normativy-wrpf-wepf-waf-wsf/">Федерация разделяет дивизионы</a>. Эти документы служат для сопоставления масштаба. Одинаковые названия разрядов в разных системах не означают равной трудности или государственного признания.</p>
+<h3>Квалификация на соревнования по классическому жиму, Open</h3>
+<div class="scroll"><table><thead><tr><th>Норматив жима, кг</th><th>М 70</th><th>М 80</th><th>М 90</th><th>Ж 60</th></tr></thead><tbody>
+<tr><td><a href="https://www.powerlifting.ca/_files/ugd/5767ca_09f6188e1f034b96a8cdb1308d8f2fac.pdf">Канада</a> · региональный отбор 2026</td><td>115</td><td>127,5</td><td>132,5</td><td>57,5</td></tr>
+<tr><td><a href="https://www.powerlifting.ca/_files/ugd/5767ca_09f6188e1f034b96a8cdb1308d8f2fac.pdf">Канада</a> · национальный отбор 2026</td><td>132,5</td><td>142,5</td><td>152,5</td><td>65</td></tr>
+<tr><td><a href="https://www.britishpowerlifting.org/qualifying-totals-2026/">Великобритания</a> · национальный отбор 2026</td><td>135</td><td>145</td><td>155</td><td>65</td></tr>
+<tr><td><a href="https://www.ffforce.fr/medias/fichiers/Saison%202026/Force%20Athletique/Modalit%C3%A9s%20de%20s%C3%A9lections/DC%20modalit%C3%A9%202026.pdf#page=4">Франция</a> · отбор на ЧЕ 2026</td><td>175</td><td>190</td><td>205</td><td>102,5</td></tr>
+<tr><td><a href="https://www.ffforce.fr/medias/fichiers/Saison%202026/Force%20Athletique/Modalit%C3%A9s%20de%20s%C3%A9lections/DC%20modalit%C3%A9%202026.pdf#page=4">Франция</a> · отбор на ЧМ 2026</td><td>185</td><td>202,5</td><td>215</td><td>110</td></tr>
+<tr><td><a href="https://powerlifting-america.com/wp-content/uploads/2026/12/Powerlifting-America-2027-Bench-Worlds-Qualifying-Criteria-1.pdf#page=6">США</a> · автоматический отбор на ЧМ 2027</td><td>187,5</td><td>202,5</td><td>215</td><td>112,5</td></tr>
+<tr><td><b>PEAK-IT · 2 000, ровный профиль</b></td><td>100</td><td>110</td><td>120</td><td>55</td></tr>
+<tr><td><b>PEAK-IT · 3 500, ровный профиль</b></td><td>135</td><td>145</td><td>155</td><td>75</td></tr>
+<tr><td><b>PEAK-IT · 5 000, ровный профиль</b></td><td>185</td><td>200</td><td>220</td><td>110</td></tr>
+</tbody></table></div>
+<p>В США дополнительно нужна победа в категории на национальном чемпионате 2027 года. Для Франции приведены минимумы отбора сборной. Допуск в Open, национальный спортивный разряд и процентиль соревновательных заявок отвечают на разные вопросы. Таблицы выше относятся к отдельному жиму и не используют сумму троеборья.</p>
+<p>При полной регулярности жим мужчины 70 кг на 95 кг даёт 1 850 баллов по жимовому направлению. При остальных трёх результатах ровно по 2 000 итог составит 1 962. Если два результата равны 2 000 и третий равен 2 150, получится ровно 2 000.</p>
+<details class="flow"><summary>Проверка всей мужской таблицы со скриншота</summary>
+<div class="scroll"><table><thead><tr><th>Категория, кг</th><th>I юн. на скриншоте</th><th>III спорт. на скриншоте</th><th>I юн. классика</th><th>Масса для примера</th><th>Мин. для 2 000</th><th>Ровные 2 000</th><th>3 500</th><th>5 000</th></tr></thead><tbody>
+<tr><td>до 53</td><td>62,5</td><td>72,5</td><td>—</td><td>53</td><td>80</td><td>85</td><td>110</td><td>155</td></tr>
+<tr><td>до 59</td><td>72,5</td><td>85</td><td>75</td><td>59</td><td>85</td><td>90</td><td>120</td><td>165</td></tr>
+<tr><td>до 66</td><td>80</td><td>92,5</td><td>85</td><td>66</td><td>90</td><td>95</td><td>130</td><td>180</td></tr>
+<tr><td>до 74</td><td>95</td><td>112,5</td><td>90</td><td>70</td><td>95</td><td>100</td><td>135</td><td>185</td></tr>
+<tr><td>до 83</td><td>105</td><td>122,5</td><td>95</td><td>80</td><td>105</td><td>110</td><td>145</td><td>200</td></tr>
+<tr><td>до 93</td><td>115</td><td>135</td><td>105</td><td>90</td><td>115</td><td>120</td><td>155</td><td>220</td></tr>
+<tr><td>до 105</td><td>122,5</td><td>145</td><td>115</td><td>100</td><td>125</td><td>130</td><td>170</td><td>235</td></tr>
+<tr><td>до 120</td><td>132,5</td><td>155</td><td>120</td><td>110</td><td>130</td><td>135</td><td>180</td><td>250</td></tr>
+<tr><td>свыше 120</td><td>140</td><td>165</td><td>125</td><td>125</td><td>140</td><td>150</td><td>195</td><td>270</td></tr>
+</tbody></table></div>
+<p class="small">Веса для примера выбраны внутри соответствующих категорий. Строка до 53 кг воспроизводит сравнение по скриншоту, отдельной такой строки в мужской классике на странице ФПР нет. Для открытой категории взят пример 125 кг. Модель опирается на точную массу внутри группы, при этом 5-килограммовая сетка создаёт дискретные переходы.</p>
+<p>Проверен диапазон массы 40–160 кг с шагом 0,01 кг. При полной регулярности минимальный жим штанги для 10-го уровня в каждой сравнимой категории достигает I юн. классического жима ФПР. В некоторых точках у границ категорий он ниже I юн. из присланной таблицы на величину до 7,5 кг. Например, при 110 кг он составляет 130 кг против 132,5 кг на скриншоте, разница 2,5 кг. Шкала следует точной массе с округлением нагрузки и не использует разряд как обязательное условие. Если жимовое направление закрыто гантелями или брусьями, реальный жим штанги неизвестен.</p>
+</details>
+<p><strong>Как показывать достижение.</strong> Рядом с жимом указывать выполненный вес и ближайший норматив. Если есть подтверждённый жим по соревновательным правилам, можно отметить соответствие весовому порогу. Если есть только гантели, это отдельное достижение. Для присвоения разряда важны условия официального мероприятия. По <a href="https://www.powerlifting.sport/rules/codes/info/technical-rules">правилам IPF</a> есть требования к глубине движения, остановке штанги и выполнению команд судьи.</p>
+</section>
+<h2 class="sectionTitle">Как считать рейтинг</h2>
+<details class="panel flow" open><summary>Четыре движения, баланс и посещаемость</summary>
+<p>Сейчас все 36 упражнений складываются. Если каждое на седьмой ступени полной сетки, по тарифу выходит 22 × 130 + 14 × 91 = 4 134. На максимуме 14 вспомогательных упражнений дадут 3 920. Один реальный жим не доказывает, что спортсмен сделал остальные 35 результатов.</p>
+<p>В проекте каждый действующий результат переводится в балл своей группы. Лучший жим конкурирует со всеми жимами. Тяга блока и подтягивания конкурируют между собой. Так же выбираем лучшие результаты в приседах или выпадах и в тазобедренных тягах. При нехватке данных показываем отдельные оценки и список пустых групп. Упражнения, которые человек не выполняет, балл не снижают, если у него есть другой результат этого направления.</p>
+<div class="formula">До 5 000 берём минимум из трёх чисел — среднее четырёх оценок с учётом до 5 000 за каждую, вторую по величине оценку и самую низкую оценку ÷ 0,9.<br>Итог = сила × (0,85 + 0,15 × минимум из единицы и доли C / 42).</div>
+<p>Округляем итог вниз один раз. При полной регулярности для 2 000 нужны среднее от 2 000, как минимум два направления от 2 000 и каждое от 1 800. Для 3 500 требуются среднее от 3 500, минимум два направления от 3 500 и каждое от 3 150. Для 5 000 нужны все четыре результата от 5 000. Это не позволяет компенсировать три отстающих направления одним рекордом.</p>
+<p><strong>После 5 000.</strong> Когда все четыре направления достигли этой отметки, добавляем по 10 ELO за каждый процент превышения цели в самом слабом направлении. Дробные проценты учитываются. Если один результат выше цели на 20%, а остальные ровно на цели, останется 5 000. Если все четыре выросли на 10% по учитываемому весу, получится 5 100 при полной регулярности. На турнике и брусьях сравниваем общую массу тела и отягощения. Рост сверх 5 000 предложен для сохранения различий в верхней части таблицы.</p>
+<p>За каждую зачётную дату берём саму дату и шесть предыдущих дней. Объединяем эти отрезки и считаем число разных дат C внутри последних 56 дней. Первая тренировка даёт до 7 единиц регулярности, следующая через день добавляет 2, на следующий день — 1. При C от 42 действует полный коэффициент. Дробление тренировок и календарный сдвиг окна сами по себе его не увеличивают.</p>
+<p>Зачёт даёт минимум три рабочих подхода за день или выполненный короткий план. Учитываем свободные и плановые тренировки. Доля силы — настройка рейтинга. Она не оценивает физиологическую потерю силы.</p>
+<p>Три группы по 3 500 и одна на 2 000 дают 2 222 при полной активности. Если все четыре на 2 000, будут 1 900 при C = 28 и 2 000 при C ≥ 42. Сверх этого за посещения баллы спортивного рейтинга не растут. Рекорды со сроком подтверждения учитываем отдельно от посещаемости.</p>
+</details>
+<details class="panel flow"><summary>Формулы весов и качество данных</summary>
+<p><strong>Жим, присед, становая.</strong> Для 2 000 и 3 500 используем 30-й и 80-й процентили результатов отдельных движений из таблиц исследования van den Hoek. Коэффициенты в этом порядке для мужчин до 74 кг равны 1,41 / 2,08 / 2,51 и 1,86 / 2,71 / 3,17. Для женщин до 63 кг — 0,86 / 1,52 / 1,89 и 1,20 / 2,07 / 2,46. Умножаем на опорную массу, затем масштабируем. Процентиль по отдельному движению не определяет процентиль суммы или рейтинга.</p>
+<p><strong>Ориентир 5 000.</strong> На массе 80 кг у мужчин сохраняем жим 200 кг. На массе 60 кг у женщин берём жим 110 кг. Это близко к французским ориентирам отбора на чемпионат мира в отдельном жиме. Для проверки общей сложности взяли суммы уровня МСМК по классическому троеборью ФПР, 770 и 440 кг. Остаток распределён между приседом и становой в пропорции, близкой к данным 80-го процентиля, с шагом 5 кг. Получились 200 / 265 / 305 и 110 / 150 / 180 кг. Разбивка на движения проектная. Участнику сборной по троеборью не обязательно жать как специалисту по жиму.</p>
+<p><strong>Остальные 19 упражнений.</strong> Для 2 000 сохраняем точку между Intermediate и Advanced из Strength Level. Доля пути соответствует жиму — 60% для мужчин и 8/19 для женщин. Для 3 500 берём 75% расстояния от этой точки до Elite, для 5 000 — 125% масштабированного и округлённого Elite. В упражнениях с собственным весом для 5 000 сначала увеличиваем округлённый дополнительный вес при опорной массе на 25%, потом масштабируем общую нагрузку. Это приближения. Для тяги на прямых ногах с гантелями использована близкая румынская тяга. Для блоков особенно важна проверка оборудования.</p>
+<p><strong>Масса тела.</strong> Сырые цели умножаем на (масса / опорная масса) в степени ⅔. Опора для 2 000 и 3 500, а также для замен на 5 000 равна 70 кг у мужчин и 60 кг у женщин. В трёх соревновательных движениях на 5 000 используем 80 и 60 кг. В подтягиваниях и на брусьях масштабируем сумму собственного и дополнительного веса, затем вычитаем собственный. Для 200 точкой отсчёта берём меньшую из нуля и пересчитанной разницы опорной и собственной массы с округлением вверх. Внутренние опорные значения могут быть отрицательными. В таблице минимум 0 кг означает полное повторение без помощи. Если оно уже превышает одну из целей, выдаём достигнутую оценку. Между внутренними целями оставляем хотя бы одно деление. Рост отдельно не повышает балл.</p>
+<p><strong>Старт.</strong> Для 200 использованы исходные стартовые нагрузки PEAK-IT при 80 кг у мужчин и 60 кг у женщин с тем же показателем ⅔. Минимальный гриф весит 20 кг. Мужской жим при 80 кг идёт от 40 кг за 200 баллов до 200 кг за 5 000.</p>
+<p><strong>Сетка.</strong> Округление целей вверх по 5 кг для штанги, по 2,5 кг для блока и дополнительного веса, по 1 кг для гантели. Штанга учитывается по достигнутой кратной пяти отметке. Подход 97,5 кг остаётся в дневнике, порог для расчёта равен 95 кг. У гантелей в этом калькуляторе вводим одну, при чтении дневника для пары делим суммарный вес на два. На блоке делим маркировку стека на 1, 2 или 4 по известной передаче. Двойные блоки требуют отдельной схемы нагрузки. При неизвестной схеме засчитываем только дневник и рекорд.</p>
+<p><strong>Балл движения.</strong> Между четырьмя целями линейно интерполируем оценку. Ниже положительной стартовой цели оценка равна 200 × зачтённый вес / стартовый вес. Первая медаль по-прежнему начинается с достижения стартовой цели. Пустое поле оставляет профиль неполным. Шкала медалей из 13 ступеней может существовать отдельно. Если рабочая штанга поднята на несколько повторений, считается только фактически поднятый вес. Расчётный максимум на один повтор в рейтинг не попадает.</p>
+<p><strong>Проверка на массе 90 кг.</strong> Для жима прямой пересчёт 30-го и 80-го процентилей категории до 93 кг даёт 122,4 и 158,4 кг. Модель от 70 кг даёт 120 и 155 кг после округления. Для приседа значения 180 и 228,6 против 175 и 225 кг, для становой 208,8 и 259,2 против 210 и 265 кг. Вне диапазонов 59–120 кг у мужчин и 47–84 кг у женщин отмечаем повышенную неопределённость.</p>
+</details>
+<details class="panel flow"><summary>Что остаётся за тренировки и как проходит квартал</summary>
+<p>В профиле отдельно видны спортивный ELO, очки текущего сезона и история занятий за всё время. На спортивную оценку влияет регулярность. Прежние +15 за свободную тренировку, +20…30 за план, +8 за соседний день и штрафы −20/−30 предлагается проводить по балансу сезона. За день выдаём одну награду, правила серии сохраняем. Штраф ограничен текущим остатком, долга нет. Это меняет прежнее правило списания из общего рейтинга.</p>
+<p>В качестве пилота 1 января, 1 апреля, 1 июля и 1 октября оставляем половину положительного остатка сезона с округлением вниз, один раз. Штрафы до этого уже вычтены. При 600 очках и списании 80 переносится 260. Число тренировок, заработанные за карьеру очки, история штрафов, рекорды, лучшая позиция и закрытые сезоны сохраняются. Серия и окно восьми недель продолжаются через границу квартала.</p>
+<p>Соревнование за места сезона ведём по результату самого квартала без переноса, а личный баланс с переносом используем для достижений. В зачёте квартала каждый начинает с нуля и получает те же награды и штрафы с нижней границей ноль. Сама смена квартала не забирает силовой уровень. Даже 1 000 свободных тренировок без улучшения силовых не дают постоянной надбавки к спортивному ELO.</p>
+</details>
+<details class="panel flow"><summary>Место среди своих и контроль результатов</summary>
+<p><strong>Две разные величины.</strong> ELO — фиксированная шкала результата. Место считаем по реальным активным взрослым участникам той же группы и весовой категории PEAK-IT на ту же дату и версию формулы. Один человек даёт одну текущую запись. Место равно единице плюс число участников с большим ELO. При равенстве место общее. Долю обойдённых считаем как число участников строго ниже, делённое на число остальных. Показываем объём группы. При менее чем 100 участниках процент не выводим. Возрастной фильтр возможен при достаточном числе сравнений.</p>
+<p><strong>Что допускаем к сравнению.</strong> Нужны четыре действующих оценки, подтверждённая весовая категория и хотя бы один зачёт за последние 56 дней. Ориентир для допуска в официальную таблицу — единая техника и проверяемые результаты для всех четырёх движений. До проверки показываем личный балл, помеченный как предварительный. Для верхних мест нужны зачтённый протокол или проверка записи подхода с согласием спортсмена. Возможен обычный рабочий подход. Ручные корректировки и неподтверждённое оборудование исключаем. Сами цифры в дневнике не защищают от вымышленного веса.</p>
+<p><strong>Стандарты движения.</strong> Для жима — касание груди с контролем и полное выпрямление, для приседа — заданная глубина, для становой — завершённая фиксация. Для тяги в наклоне — согласованный угол корпуса, касание и отсутствие разгона ногами. Для подтягиваний — полное разгибание внизу, подбородок над перекладиной, без раскачки. Стандарт амплитуды, техника и оборудование должны быть заранее показаны в карточке каждой альтернативы.</p>
+<p><strong>Подтверждение формы.</strong> В расчёте примеров все введённые результаты действуют. Для внедрения сохраняем действующие сроки PEAK-IT, включая 56 активных дней без подтверждения либо два контрольных дня ниже цели в пределах 28 активных дней и затем 28 дней на восстановление. После истечения используем лучший оставшийся действующий результат, при его отсутствии показываем неполный профиль. Пауза приостанавливает сроки рекордов. Для рейтинга активных участников календарь восьми недель идёт дальше. Возвращение не требует удаления рекордов.</p>
+</details>
+<details class="panel flow"><summary>Что проверить перед внедрением</summary>
+<p><strong>Сначала расчёт на копии.</strong> Сохраняем исходные записи, периоды веса и группы, технические признаки, место и предыдущую версию оценок. Для каждого результата используем подтверждённую массу его периода на дату подхода. Текущий вес в калькуляторе одинаков для всех четырёх движений. Исторические записи без массы, единиц, техники или подходящего оборудования не используем в сравнении. Старый баланс не суммируем с новым. Перед переходом показываем разницу и проверяем откат, правки задним числом и повторный импорт.</p>
+<p><strong>Сопоставимость программ.</strong> На добровольных данных сопоставить результаты одних и тех же людей в альтернативных движениях в пределах 28 дней. Отдельно проверить группы, массу, опыт и оборудование. Сравнить медианы разностей, разброс и доли прохождения 2 000 / 3 500 / 5 000. Проверку вести на других людях, не использованных при настройке. Проверить, насколько растёт оценка при выборе лучшего из многих вариантов. Если в одной программе медианное преимущество превышает 5% выбранного ориентира, пересмотреть веса упражнений. При дефиците данных оставлять оценки предварительными.</p>
+<p><strong>Чувствительность.</strong> Десять действующих отсечек уровней фиксированы. Проверки требуют веса для 2 000, 3 500 и 5 000, коэффициент 0,9, ограничение вторым результатом, окно восьми недель, поправка до 15% за регулярность и темп роста после 5 000. Сравнить долю людей без четвёртого движения, долю упёршихся в слабую группу, устойчивость мест после округления и различия между программами с блоками и свободными весами. Не подгонять долю высших уровней под заранее выбранную квоту.</p>
+</details>
+<h2 class="sectionTitle">Источники и пределы точности</h2>
+<div class="refs">
+<div><a href="https://doi.org/10.1016/j.jsams.2024.07.005">van den Hoek и соавт., 2024</a> · <a href="https://www.jsams.org/article/S1440-2440%2824%2900246-9/pdf">Таблицы исследования</a>
+<p>809 986 соревновательных заявок в классическом пауэрлифтинге с допинг-контролем. Один атлет мог выступать многократно. Выборка не представляет всех посетителей зала.</p></div>
+<div><a href="https://fpr-info.ru/ru/standards">Федерация пауэрлифтинга России</a>
+<p>Нормативы классического троеборья для сравнения суммы трёх соревновательных движений. Звания и разряды требуют выполнения правил соревнований.</p></div>
+<div><a href="https://www.strengthlog.com/bench-press-strength-standards-kg/">StrengthLog</a> · <a href="https://strengthlevel.com/strength-standards/bench-press/kg">Strength Level</a>
+<p>Контекст результатов у пользователей тренировочных сервисов. Самоотбор, разная техника и возможные оценки одноповторных максимумов ограничивают сравнение. Для замен ссылки встроены в таблицу ориентиров.</p></div>
+<div><a href="https://pubmed.ncbi.nlm.nih.gov/17058532/">Масса тела и силовые результаты</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/32681399/">Воспроизводимость одного повтора</a>
+<p>Степень ⅔ — приближение, возможны систематические различия по массе. В обзоре 32 работ медианный коэффициент вариации повторных тестов составил 4,2%. Разница в несколько баллов не доказывает превосходство по силе.</p></div>
+</div>
+<p class="small space separate">Аналитическая модель PEAK-IT для взрослых. Данные не отправляются и не сохраняются. Границы уровней совпадают с приложением. Коэффициенты требуют проверки на дневниках. Правила приложения и записи спортсменов в этом расчёте не меняются.</p>
+</main>
+<script>
+
+const lifts=[
+ {"id":"bench","name":"Жим штанги лёжа","g":0,"gear":"bar","start":[40,20],"anchors":[[98.7,140.7],[51.6,79.8]],"slug":"","side":false},
+ {"id":"incline","name":"Наклонный жим штанги","g":0,"gear":"bar","start":[32,16],"anchors":[[87.6,119],[46.158,76]],"slug":"incline-bench-press","side":false},
+ {"id":"dbpress","name":"Жим гантелей лёжа","g":0,"gear":"pair","start":[12.8,6.4],"anchors":[[42.8,62],[22.789,38]],"slug":"dumbbell-bench-press","side":false},
+ {"id":"dbincline","name":"Наклонный жим гантелей","g":0,"gear":"pair","start":[11.2,4.8],"anchors":[[40.6,56],[21.947,35]],"slug":"incline-dumbbell-bench-press","side":false},
+ {"id":"dip","name":"Отжимания на брусьях","g":0,"gear":"body","start":[80,60],"anchors":[[62.2,101],[25.421,58]],"slug":"dips","side":false},
+ {"id":"shoulder","name":"Жим гантелей сидя","g":0,"gear":"pair","start":[9.6,4.8],"anchors":[[33,48],[17.105,27]],"slug":"dumbbell-shoulder-press","side":false},
+ {"id":"barrow","name":"Тяга штанги в наклоне","g":1,"gear":"bar","start":[32,16],"anchors":[[91.4,127],[49.737,78]],"slug":"bent-over-row","side":false},
+ {"id":"dbrow","name":"Тяга гантели одной рукой","g":1,"gear":"single","start":[12.8,6.4],"anchors":[[47,69],[24.368,38]],"slug":"dumbbell-row","side":true},
+ {"id":"atlas033","name":"Тяга с опорой грудью","g":1,"gear":"pair","start":[9.6,4.8],"anchors":[[41,64],[24.211,40]],"slug":"chest-supported-dumbbell-row","side":false},
+ {"id":"pull","name":"Подтягивания прямым хватом","g":1,"gear":"body","start":[80,60],"anchors":[[42.4,71],[14.895,38]],"slug":"pull-ups","side":false},
+ {"id":"chin","name":"Подтягивания обратным хватом","g":1,"gear":"body","start":[80,60],"anchors":[[42.8,70],[14.632,33]],"slug":"chin-ups","side":false},
+ {"id":"latWide","name":"Тяга верхнего блока к груди широким хватом","g":1,"gear":"cable","start":[30,15],"anchors":[[90.2,123],[51.895,76]],"slug":"lat-pulldown","side":false},
+ {"id":"atlas021","name":"Тяга верхнего блока к груди узким хватом","g":1,"gear":"cable","start":[30,15],"anchors":[[97.2,130],[57.316,82]],"slug":"close-grip-lat-pulldown","side":false},
+ {"id":"atlas023","name":"Тяга верхнего блока к груди обратным хватом","g":1,"gear":"cable","start":[30,15],"anchors":[[99,135],[56.737,83]],"slug":"reverse-grip-lat-pulldown","side":false},
+ {"id":"rowV","name":"Тяга горизонтального блока с V-рукоятью","g":1,"gear":"cable","start":[30,15],"anchors":[[92.4,128],[52.158,79]],"slug":"seated-cable-row","side":false},
+ {"id":"squat","name":"Присед со штангой","g":2,"gear":"bar","start":[48,24],"anchors":[[145.6,203.7],[91.2,134.4]],"slug":"","side":false},
+ {"id":"deadlift","name":"Классическая становая","g":3,"gear":"bar","start":[64,32],"anchors":[[175.7,236.6],[113.4,159]],"slug":"","side":false},
+ {"id":"rdl","name":"Румынская тяга","g":3,"gear":"bar","start":[40,24],"anchors":[[131,184],[76.684,116]],"slug":"romanian-deadlift","side":false},
+ {"id":"atlas164","name":"Тяга на прямых ногах с гантелями","g":3,"gear":"pair","start":[11.2,6.4],"anchors":[[48.6,72],[32.053,52]],"slug":"dumbbell-romanian-deadlift","side":false},
+ {"id":"dbLungeForward","name":"Выпады с гантелями","g":2,"gear":"pair","start":[6.4,3.2],"anchors":[[35.4,57],[22.211,39]],"slug":"dumbbell-lunge","side":true},
+ {"id":"split","name":"Болгарский сплит-присед","g":2,"gear":"pair","start":[6.4,3.2],"anchors":[[37.4,57],[24.211,41]],"slug":"dumbbell-bulgarian-split-squat","side":true},
+ {"id":"atlas159","name":"Выпады со штангой","g":2,"gear":"bar","start":[24,12],"anchors":[[90.6,138],[57.421,92]],"slug":"barbell-lunge","side":true}
+]
+const groups=['Жим','Тяга верха','Присед или выпад','Тазобедренная тяга']
+const levels=[0,200,400,600,800,1000,1200,1400,1650,2000]
+const primary=['bench','barrow','squat','deadlift']
+const alternate=['dbpress','pull','split','rdl']
+const entry=id=>lifts.find(e=>e.id===id)
+const tick=e=>e.gear==='bar'?5:e.gear==='cable'||e.gear==='body'?2.5:1
+const unit=e=>e.gear==='body'?'кг сверх массы тела':e.gear==='cable'?'кг на рукояти':e.gear==='bar'?'кг вместе с грифом':'кг на одну гантель'
+function marks(e,mass,sex){
+ const ref=sex?60:70,k=(mass/ref)**(2/3),up=v=>Math.ceil(v/tick(e)-1e-8)*tick(e)
+ const initial=e.gear==='body'?Math.min(0,up(ref*k-mass)):Math.max(e.gear==='bar'?20:0,up(e.start[sex]*(mass/(sex?60:80))**(2/3)))
+ const [first,elite]=e.anchors[sex]
+ const base={bench:[[130.2,72],[200,110]],squat:[[189.7,124.2],[265,150]],deadlift:[[221.9,147.6],[305,180]]}[e.id]
+ const scaled=v=>up(e.gear==='body'?(v+ref)*k-mass:v*k)
+ const amateur=Math.max(scaled(first),initial+tick(e))
+ const pro=Math.max(scaled(base?base[0][sex]:first+0.75*(elite-first)),amateur+tick(e))
+ const peak=Math.max(base?up(base[1][sex]*(mass/(sex?60:80))**(2/3)):e.gear==='body'?scaled(up(elite)*1.25):up(scaled(elite)*1.25),pro+tick(e))
+ return [initial,amateur,pro,peak]
+}
+function value(e,kg,marks,mass){
+ const [lo,a,b,c]=marks
+ if(kg===null)return null
+ const v=e.gear==='bar'?Math.floor(kg/5+1e-8)*5:kg
+ if(v<lo)return lo>0?Math.max(0,200*v/lo):0
+ if(v>=c)return 5000+1000*(v-c)/(c+(e.gear==='body'?mass:0))
+ if(v>=b)return 3500+1500*(v-b)/(c-b)
+ if(v>=a)return 2000+1500*(v-a)/(b-a)
+ return 200+1800*(v-lo)/(a-lo)
+}
+function factorFor(weeks){return (34+Math.min(weeks,6))/40}
+function total(values,weeks){
+ if(values.some(v=>v===null))return null
+ const ranked=values.slice().sort((a,b)=>a-b)
+ const weakest=ranked[0],secondBest=ranked[2]
+ const mean=ranked.reduce((sum,v)=>sum+Math.min(v,5000),0)/4
+ const strength=Math.min(mean,weakest*10/9,secondBest)+Math.max(0,weakest-5000)
+ const factor=factorFor(weeks)
+ const elo=Math.floor(strength*factor+1e-8)
+ return {elo,mean,weakest,secondBest,strength,factor,level:levels.filter(x=>x<=elo).length}
+}
+function selectBest(records,mass,sex){
+ const best=groups.map(()=>null)
+ for(const {id,kg} of records){
+  const e=entry(id)
+  if(!e||kg===null)continue
+  const p=value(e,kg,marks(e,mass,sex),mass)
+  best[e.g]=Math.max(best[e.g]??0,p)
+ }
+ return best
+}
+// Codes for a complete civil day. The diary supplies one final state per date.
+function seasonEvents(days,quarters=[],initialBalance=0){
+ const changes=new Set(quarters)
+ let bank=initialBalance,season=0,streak=0,misses=0,yesterday=false,earned=0,lost=0
+ const history=[]
+ for(let i=0;i<days.length;i++){
+  const carry=changes.has(i)
+  if(carry){bank=Math.floor(bank/2);season=0}
+  const code=days[i],active=code==='F'||code==='P'||code==='X'
+  let reward=0,penalty=0
+  if(active){
+   misses=0
+   if(yesterday){reward=8;streak=0}
+   else if(code==='P'){reward=20+Math.min(10,streak);streak++}
+   else reward=15
+  }
+  if(code==='M'||code==='X'){penalty=misses?30:20;misses++;streak=0}
+  const spent=Math.min(bank+reward,penalty)
+  bank+=reward-spent
+  season=Math.max(0,season+reward-penalty)
+  earned+=reward
+  lost+=spent
+  history.push({reward,penalty,spent,bank,season,streak,misses,active,carry})
+  yesterday=active
+ }
+ return {bank,season,earned,lost,streak,history}
+}
+function coverage(days){
+ let start=Math.max(0,days.length-56),last=days.length-57,covered=0
+ for(let i=start;i<days.length;i++){
+  if(!['F','P','X'].includes(days[i]))continue
+  covered+=Math.min(7,i-last);last=i
+ }
+ return covered
+}
+function standing(above,ties,below){
+ const size=above+ties+below+1
+ return {size,place:1+above,share:size>=100?100*below/(size-1):null}
+}
+
+const el=id=>document.getElementById(id)
+const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2})
+const down=n=>Math.floor(n+1e-8)
+const signed=(e,w)=>w===null?'—':(e.gear==='body'&&w>0?'+':'')+fmt(w)
+const civilNames=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+const codes={'-':'·',F:'С',P:'П',X:'С−',M:'−'}
+const labels={'-':'без зачёта',F:'свободная',P:'выполненный план',X:'свободная и пропуск',M:'пропущенный план'}
+const diary=Array(56).fill('-')
+let cursor=31
+const dateOf=i=>new Date(Date.UTC(2026,7,31+i)).toLocaleDateString('ru-RU',{timeZone:'UTC',day:'numeric',month:'short'})
+el('cells').innerHTML=civilNames.map(n=>'<small>'+n+'</small>').join('')+diary.map((_,i)=>'<button data-day="'+i+'"></button>').join('')
+function applySchedule(mode){
+ diary.fill('-')
+ for(let i=0;i<56;i++){
+  if(mode==='six'&&i>=14&&i%7===0)diary[i]='F'
+  if(mode==='free'&&[0,2,4].includes(i%7))diary[i]='F'
+  if(['plan','gap'].includes(mode)&&i%2===0)diary[i]='P'
+  if(mode==='daily')diary[i]='P'
+  if(mode==='burst'&&i>=50)diary[i]='F'
+ }
+ if(mode==='gap'){for(const i of [6,12,22,30,32,34,40,52])diary[i]='M';diary[48]='X'}
+}
+el('cells').onclick=ev=>{
+ const b=ev.target.closest('button')
+ if(!b)return
+ cursor=Number(b.dataset.day)
+ diary[cursor]=el('brush').value
+ render()
+}
+el('schedules').onclick=ev=>{
+ const b=ev.target.closest('button')
+ if(!b)return
+ cursor=31;applySchedule(b.dataset.mode);render()
+}
+function drawSeason(r,mass,sex){
+ const opening=read(el('opening'),0,10000000)
+ const e=seasonEvents(diary,[31],opening??0)
+ const c=coverage(diary)
+ el('sport').textContent=r?fmt(r.elo):'—'
+ const cells=el('cells').querySelectorAll('button')
+ for(let i=0;i<diary.length;i++){
+  const b=cells[i],state=diary[i],evt=e.history[i]
+  b.dataset.kind=state;b.className=(i===31?'newQ ':'')+(i===cursor?'highlightDay':'')
+  b.innerHTML=(i===0?'31':i<=30?i:i-30)+'<span>'+codes[state]+'</span>'
+  b.title=dateOf(i)+' · '+labels[state]+' · начислено '+evt.reward+', списано '+evt.spent
+  b.setAttribute('aria-label',b.title)
+ }
+ const detail=e.history[cursor]
+ el('dayNote').textContent=dateOf(cursor)+' · '+labels[diary[cursor]]+'. Награда +'+detail.reward+', штраф −'+detail.penalty+', списано '+detail.spent+'. Серия '+detail.streak+'. Личный баланс '+fmt(detail.bank)+'.'
+ const rows=[['Зачтено дней',e.history.filter(d=>d.active).length],['Регулярность',c+' / 56'],['Доля силы',fmt(factorFor(c/7)*100)+'%'],['Награды за 56 дней','+'+fmt(e.earned)],['Фактически списано',e.lost?'−'+fmt(e.lost):'0'],['Баланс с переносом',fmt(e.bank)],['Зачёт октября',fmt(e.season)],['Серия планов',e.streak]]
+ el('calendarStats').innerHTML='<table><tbody>'+rows.map(([k,v])=>'<tr><td>'+k+'</td><td><strong>'+v+'</strong></td></tr>').join('')+'</tbody></table>'
+ const end=e.history[30].bank
+ el('carry').textContent=opening===null?'Проверь начальный баланс. В расчёте временно использован ноль.':'30 сентября было '+fmt(end)+'. На 1 октября перенесено '+fmt(Math.floor(end/2))+' до первой операции нового квартала.'
+ const data=['higher','tied','lower'].map(id=>read(el(id),0,10000000))
+ const ceiling=[50,60,70,80,90,100,110,120].find(t=>mass<=t)
+ const group=(sex?'Ж':'М')+(ceiling?' до '+ceiling+' кг включительно':' свыше 120 кг')
+ const peer=standing(...data)
+ el('rankDemo').textContent=!r?'Для места нужны действующие оценки по всем четырём направлениям.':!c?'За последние 56 дней нет зачётов. Профиль вне активной таблицы.':data.some(n=>!Number.isInteger(n))?'Введи целые неотрицательные количества участников.':group+' · '+peer.place+'-е место из '+peer.size+'. '+(data[1]?'Место делят '+(data[1]+1)+' чел. ':'')+(peer.share===null?'До 100 участников процент не показываем.':'Позади '+fmt(peer.share)+'% остальных участников.')
+}
+applySchedule('six')
+
+const inputs=el('inputs')
+const params=()=>({mass:read(el('mass'),40,160),sex:Number(el('sex').value),weeks:coverage(diary)/7})
+function read(box,min,max){
+ const s=box.value.trim().replace(',','.')
+ const n=Number(s)
+ const ok=/^\+?\d+(\.\d{0,2})?$/.test(s)&&n>=min&&n<=max
+ box.setAttribute('aria-invalid',!ok&&(s!==''||box.id==='mass')?'true':'false')
+ return ok?n:null
+}
+inputs.innerHTML=groups.map((label,i)=>'<div class="lift"><label>'+label+'<select id="sel'+i+'">'+lifts.filter(e=>e.g===i).map(e=>'<option value="'+e.id+'">'+e.name+'</option>').join('')+'</select></label><label>Вес, кг<input id="kg'+i+'" type="text" inputmode="decimal" placeholder="—" autocomplete="off" aria-label="'+label+', вес в кг"></label><small id="note'+i+'"></small></div>').join('')
+const examples=[
+ ['М 70 · 2 000',0,70,primary,1],
+ ['М 70 · 3 500',0,70,primary,2],
+ ['М 90 · только жим',0,90,primary,[97.5,null,null,null]],
+ ['М 90 · оценка по жиму',0,90,primary,[97.5,85,135,165]],
+ ['Ж 60 · 2 000',1,60,primary,1],
+ ['Без большой тройки',0,70,alternate,1],
+ ['Три сильных движения',0,70,primary,[135,120,190,180]],
+ ['М 70 · 5 000',0,70,primary,3],
+ ['М 80 · 5 000',0,80,primary,3],
+ ['Ж 60 · 5 000',1,60,primary,3]
+]
+let target=2000
+const targetsByButton={to2:2000,to35:3500,to5:5000}
+for(const [id,n] of Object.entries(targetsByButton))el(id).onclick=()=>{target=n;render()}
+function drawRequirements(records,mass,sex,factor){
+ for(const [id,n] of Object.entries(targetsByButton))el(id).setAttribute('aria-pressed',String(target===n))
+ const mean=target/factor,minimum=mean>=5000?mean:Math.max(mean*0.9,4*mean-15000)
+ const valid=mass!==null
+ el('requirement').textContent=!valid?'Нужна корректная масса тела.':mean>=5000?
+ 'Для '+fmt(target)+' ELO при этой регулярности каждое направление должно дать минимум '+fmt(mean)+' баллов. Дальше результат зависит от наименьшего превышения цели.':
+ 'Для '+fmt(target)+' ELO при этой регулярности нужны среднее от '+fmt(mean)+', не менее двух направлений на этой отметке или выше и каждое от '+fmt(minimum)+'. Значения показаны до сотых.'
+ el('requirements').innerHTML=valid?records.map(({id,kg})=>{
+  const e=entry(id),grid=marks(e,mass,sex)
+  function reach(points){
+   const limit=grid[3]+Math.max(0,points-5000)/1000*(grid[3]+(e.gear==='body'?mass:0))+tick(e)
+   for(let w=Math.max(0,grid[0]);w<=limit;w+=tick(e))if(value(e,w,grid,mass)+1e-8>=points)return signed(e,Math.max(0,w))
+   return '—'
+  }
+  return '<tr><td>'+e.name+'</td><td>'+signed(e,kg)+'</td><td>'+reach(minimum)+'</td><td><b>'+reach(mean)+'</b></td></tr>'
+ }).join(''):''
+ el('requirements').closest('.scroll').hidden=!valid
+ el('requirementNote').textContent=valid&&mean>=5000?'В этой зоне дополнительная сила одного направления уже не компенсирует слабое. Колонки совпадают.':valid?'Минимум в каждом движении необходим, но сам по себе недостаточен. Если одно движение отстаёт, другие должны поднять среднюю оценку. Последний столбец даёт достаточный набор на сетке инвентаря модели.':''
+}
+function choose(ix){
+ target=examples[ix][4]===3?5000:ix===1||ix===6?3500:2000
+ const [,sex,mass,ids,weights]=examples[ix]
+ el('sex').value=sex
+ el('mass').value=mass
+ applySchedule('six')
+ ids.forEach((id,i)=>{
+  el('sel'+i).value=id
+  const w=Array.isArray(weights)?weights[i]:marks(entry(id),mass,sex)[weights]
+  el('kg'+i).value=w===null?'':String(w).replace('.',',')
+ })
+ render()
+}
+examples.forEach(([label],i)=>{
+ const btn=document.createElement('button')
+ btn.textContent=label
+ btn.onclick=()=>choose(i)
+ el('presets').append(btn)
+})
+el('empty').onclick=()=>{inputs.querySelectorAll('input').forEach(e=>e.value='');render()}
+function drawTables(mass,sex,r){
+ el('goalTitle').textContent=mass===null?'Нужна корректная масса тела':'Цели для '+(sex?'женщины':'мужчины')+' весом '+fmt(mass)+' кг'
+ el('goals').innerHTML=mass===null?'':groups.map((group,i)=>{
+  const heading='<tr><th colspan="5">'+group+'</th></tr>'
+  return heading+lifts.filter(e=>e.g===i).map(e=>{
+   const url=e.slug?'https://strengthlevel.com/strength-standards/'+e.slug+'/kg':'https://doi.org/10.1016/j.jsams.2024.07.005'
+   const first='<td><a href="'+url+'" class="'+(e.slug?'':'good')+'">'+e.name+'</a></td>'
+   return '<tr>'+first+marks(e,mass,sex).map(w=>'<td>'+signed(e,Math.max(0,w))+'</td>').join('')+'</tr>'
+  }).join('')
+ }).join('')
+ el('levels').innerHTML=levels.map((n,i)=>{
+  let w='—'
+  if(i&&mass!==null){
+   const b=entry('bench'),m=marks(b,mass,sex)
+   w=m[0]
+   while(w<m[3]&&value(b,w,m,mass)<n-1e-8)w+=5
+  }
+  return '<tr class="'+(r&&r.level===i+1?'levelnow':'')+'"><td>'+(i+1)+'</td><td>'+fmt(n)+'</td><td>'+w+'</td></tr>'
+ }).join('')
+}
+function render(){
+ const {mass,sex,weeks}=params()
+ const records=groups.map((_,i)=>{
+  const id=el('sel'+i).value,e=entry(id)
+  const kg=read(el('kg'+i),e.gear==='body'?0:e.gear==='bar'?20:0.01,1000)
+  const note=el('note'+i)
+  const barWeight=e.gear==='bar'&&kg!==null?Math.floor(kg/5+1e-8)*5:null
+  const adjust=barWeight!==null&&barWeight!==kg?' · В зачёт '+barWeight+' кг':''
+  const targets=mass===null?'':' · На 2 000 / 3 500 / 5 000 нужно '+marks(e,mass,sex).slice(1).map(w=>signed(e,Math.max(0,w))).join(' / ')+' кг'
+  note.textContent=unit(e)+adjust+targets
+  if(el('kg'+i).getAttribute('aria-invalid')==='true')note.textContent=e.gear==='bar'?'Укажи штангу от 20 до 1 000 кг.':'Проверь вес в килограммах. Укажи число до 1 000 с точностью до сотых.'
+  return {id,kg}
+ })
+ const v=mass===null?groups.map(()=>null):selectBest(records,mass,sex)
+ const r=total(v,weeks)
+ const missing=groups.filter((_,i)=>v[i]===null)
+ const f=factorFor(weeks)
+ el('weektext').textContent=coverage(diary)+' из 56'
+ el('factor').textContent='Засчитывается '+fmt(f*100)+'% силы. Полный коэффициент действует с 42 единиц регулярности.'
+ el('level').textContent=r?'Уровень '+r.level+' из 10':(4-missing.length)+' из 4 групп'
+ el('score').textContent=r?fmt(r.elo)+' ELO':'—'
+ el('bars').innerHTML=groups.map((group,i)=>{
+  const p=v[i]
+  let shade=r&&r.weakest===p&&r.strength<r.mean?' limited':''
+  return '<div class="bar"><div><span>'+group+'</span><strong>'+(p===null?'—':fmt(down(p)))+'</strong></div><div class="rail"><span class="fill'+shade+'" style="width:'+(Math.min(5000,p||0)/50)+'%"></span></div></div>'
+ }).join('')
+ let status='',hint='',calculation=''
+ if(mass===null){
+  status='Введи массу тела от 40 до 160 кг.'
+  hint='Диапазон выбран для проверки модели. Для крайних значений нужны дополнительные данные.'
+ }else if(!r){
+  status='Общая оценка появится после заполнения всех групп.'
+  calculation='Осталось заполнить '+missing.join(', ').toLowerCase()+'.'
+  const ceiling=total(v.map(p=>p===null?Math.max(5000,...v):p),weeks).elo
+  hint=missing.length===4?'Выбери пример или введи результат хотя бы одного упражнения.':'При этих результатах и активности возможный максимум — '+fmt(ceiling)+' ELO, если остальные направления максимально сильны. Расчёт предполагает, что введённые результаты лучшие в своих группах.'
+ }else{
+  status=r.elo>=5000?'Выдающаяся разносторонняя сила. Уровень остаётся десятым.':r.elo>=3500?'Начало профессионального уровня по шкале. До ориентира 5 000 осталось '+fmt(5000-r.elo)+' ELO.':r.elo>=2000?'Верхняя ступень для любителей. До ориентира 3 500 осталось '+fmt(3500-r.elo)+' ELO.':'До уровня '+(r.level+1)+' осталось '+fmt(levels[r.level]-r.elo)+' ELO.'
+  if(!weeks)status+=' Профиль временно вне активной таблицы.'
+  calculation=(r.weakest>=5000?'Сверх 5 000 по слабейшему направлению +'+fmt(r.weakest-5000):'Среднее с учётом до 5 000 за движение ≈ '+fmt(r.mean))+' · минимум '+fmt(r.weakest)+'. Сила после проверки баланса '+fmt(r.strength)+'. При регулярности '+fmt(f*100)+'% получается '+fmt(r.elo)+' ELO.'
+  if(r.strength+1e-7<r.mean&&r.secondBest===r.strength)hint='Для роста нужны сопоставимые результаты как минимум в двух направлениях. Сейчас ограничивает второе по силе движение.'
+  else if(r.strength+1e-7<r.mean)hint='Рост ограничивает '+groups.filter((_,i)=>v[i]===r.weakest).join(', ').toLowerCase()+'. Остальные движения уже опережают эту группу.'
+  else if(f<1)hint='При тех же весах и полной регулярности результат составит '+fmt(down(r.strength))+' ELO.'
+  else hint='Новые варианты одного упражнения заменяют результат своей группы, если дают больше баллов. Дополнительные тренировки сверх шести активных недель поддерживают форму.'
+ }
+ if(mass===90&&!sex&&records.every((r,i)=>r.id===primary[i]&&r.kg===[97.5,85,135,165][i]))hint='В этом примере известен только жим. Тяга 85, присед 135 и становая 165 кг подобраны для сравнения. Замени их своими результатами.'
+ if(mass!==null&&(mass<(sex?47:59)||mass>(sex?84:120)))hint+=' Крайняя масса. У ориентиров здесь повышенная неопределённость.'
+ if(records.some(r=>entry(r.id).gear==='cable'))hint+=' На блоке вводи сопротивление на рукояти после пересчёта передачи.'
+ el('status').textContent=status
+ el('calc').textContent=calculation
+ el('hint').textContent=hint
+ drawSeason(r,mass,sex)
+ drawRequirements(records,mass,sex,f)
+ drawTables(mass,sex,r)
+}
+document.querySelectorAll('select:not(#brush),input').forEach(box=>{
+ box.addEventListener('input',()=>{
+  if(box.id.startsWith('sel'))el('kg'+box.id.slice(3)).value=''
+  render()
+ })
+})
+choose(0)
+</script>
+</body>
+</html>

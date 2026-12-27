@@ -11,11 +11,13 @@ void main() {
   final wallpaper = find.byKey(const ValueKey('mountain-wallpaper'));
 
   test(
-    'Existing profiles stay black. Storage and ZIP preserve the wallpaper',
+    'Graphite keeps the legacy black key. Storage and ZIP preserve the wallpaper',
     () {
       final old = Journal().meta()..remove('background');
       final profile = DiaryStore().decode(jsonEncode(old), []);
       expect(profile.background, AppBackground.black);
+      expect(profile.meta()['background'], 'black');
+      expect(restore(backup(profile)).background.title, 'Графит');
       profile.glass = glass;
       profile.background = AppBackground.mountain;
       final reopened = DiaryStore().decode(jsonEncode(profile.meta()), []);
@@ -40,6 +42,61 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'Graphite continues under status, header and content across routes',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(402, 874);
+      t.view.padding = t.view.viewPadding = const FakeViewPadding(
+        top: 24,
+        bottom: 16,
+      );
+      addTearDown(t.view.reset);
+      store.data = Journal();
+      store.refresh();
+      final frame = GlobalKey();
+      await t.pumpWidget(RepaintBoundary(key: frame, child: const PeakItApp()));
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+
+      Future<void> checkBackground(String screen) async {
+        await t.runAsync(() async {
+          final image = await captureImage(t.element(find.byKey(frame)));
+          try {
+            final pixels = (await image.toByteData())!;
+            // The left margin stays clear of text, cards and floating buttons.
+            for (final y in [10, 52, 220, 650]) {
+              expect(
+                pixels.getUint32(4 * (y * image.width + 3)),
+                0x090A0DFF,
+                reason: '$screen at y=$y',
+              );
+            }
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+
+      await checkBackground('home');
+      await tap(t, find.byTooltip('Поиск'));
+      await checkBackground('search');
+      final query = find.byKey(const ValueKey('quick-search-input'));
+      for (final name in ['чёрный', 'графит']) {
+        await t.enterText(query, name);
+        await t.pumpAndSettle();
+        expect(find.text('Фон'), findsOneWidget);
+      }
+      await tap(t, find.text('Фон'));
+      expect(find.text('Графит'), findsOneWidget);
+      await checkBackground('settings');
+      final theme = Theme.of(t.element(find.text('Графит')));
+      expect(theme.inputDecorationTheme.fillColor, const Color(0xFF17181D));
+      expect(theme.dialogTheme.backgroundColor, const Color(0xFF202126));
+      expect(theme.popupMenuTheme.color, const Color(0xFF202126));
+    },
+  );
 
   for (final size in [const Size(320, 640), const Size(402, 874)]) {
     testWidgets(
@@ -83,7 +140,8 @@ void main() {
         await checkKeyboard(find.byKey(const ValueKey('quick-search-input')));
         await back(t);
         await tap(t, find.text('Начать тренировку'));
-        final name = find.widgetWithText(TextField, 'Название тренировки');
+        expect(find.text('Название тренировки'), findsOneWidget);
+        final name = find.bySemanticsLabel('Название тренировки');
         await t.ensureVisible(name);
         await t.pumpAndSettle();
         await checkKeyboard(name);
@@ -112,7 +170,7 @@ void main() {
         );
         await t.pumpAndSettle();
         await tap(t, find.text('Настройки'));
-        expect(find.text('Чёрный'), findsOneWidget);
+        expect(find.text('Графит'), findsOneWidget);
         await tap(t, find.text('Фон'));
         await tap(t, find.text('Скала'));
         expect(wallpaper, findsOneWidget);
@@ -148,7 +206,7 @@ void main() {
         );
         await t.pumpAndSettle();
         await tap(t, find.text('Фон'));
-        await tap(t, find.text('Чёрный'));
+        await tap(t, find.text('Графит'));
         expect(wallpaper, findsNothing);
         expect(diary.background, AppBackground.mountain);
         await tap(t, find.text('Готово'));

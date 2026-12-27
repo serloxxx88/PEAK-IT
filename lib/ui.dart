@@ -14,12 +14,12 @@ export 'store.dart';
 export 'domain/journal.dart';
 export 'domain/catalog.dart';
 export 'domain/progress.dart';
+export 'domain/sport.dart';
 
 const orange = AppColors.accent,
     green = AppColors.green,
     red = Color(0xFFFF7778),
     muted = AppColors.caption,
-    panel = AppColors.field,
     line = Color(0xFF303034);
 const months = [
   'Январь',
@@ -61,7 +61,30 @@ void close(BuildContext c, [dynamic result]) {
 
 Widget live(Widget Function() builder) =>
     ListenableBuilder(listenable: store, builder: (_, _) => builder());
-Widget gap([double n = 12]) => SizedBox(height: n, width: n);
+
+/// Logical pixels. Keep screen-specific artwork and compact layouts local.
+abstract final class Space {
+  static const inset = 4.0;
+  static const small = 8.0;
+  static const field = 12.0;
+  static const page = 16.0;
+  static const action = 14.0;
+  static const top = 14.0;
+  static const section = 24.0;
+  static const touch = kMinInteractiveDimension;
+}
+
+Widget gap([double n = Space.field]) => SizedBox(height: n, width: n);
+double textWidth(BuildContext context, String text, TextStyle style) =>
+    TextPainter.computeWidth(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+
 Widget label(
   String s, {
   double size = 14,
@@ -78,8 +101,8 @@ Widget label(
   ),
 );
 Widget title(String s) => label(s, size: 19, color: AppColors.text, bold: true);
-Widget section(String text) => Padding(
-  padding: const EdgeInsets.only(left: 4, top: 18, bottom: 9),
+Widget section(String text, {double top = 18, double bottom = 9}) => Padding(
+  padding: EdgeInsets.only(left: Space.inset, top: top, bottom: bottom),
   child: title(text),
 );
 Widget logo({double width = 100}) => SvgPicture.asset(
@@ -133,14 +156,6 @@ String grouped(int value) => value.toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),
   (m) => '${m[1]} ',
 );
-String plural(int n, String one, String few, String many) =>
-    n % 100 >= 11 && n % 100 <= 14
-    ? many
-    : switch (n % 10) {
-        1 => one,
-        2 || 3 || 4 => few,
-        _ => many,
-      };
 String sessionsText(int n) =>
     '$n ${plural(n, 'занятие', 'занятия', 'занятий')}';
 String durationText(int seconds) {
@@ -195,9 +210,9 @@ Widget box(
   Key? key,
   VoidCallback? tap,
   Color? color,
-  double padding = 16,
+  double padding = Space.page,
   double radius = 15,
-  List<Color> colors = AppColors.graphite,
+  List<Color>? colors,
 }) => Builder(
   key: key,
   builder: (c) {
@@ -206,15 +221,14 @@ Widget box(
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: shape,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: contrast
-              ? const [Colors.black, Colors.black]
-              : color == null
-              ? colors
-              : [color, color],
-        ),
+        color: contrast ? AppColors.background : color ?? AppColors.card,
+        gradient: contrast || colors == null || color != null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
       ),
       position: DecorationPosition.background,
       child: DecoratedBox(
@@ -239,22 +253,52 @@ Widget box(
     );
   },
 );
-Widget groupRows(List<Widget> rows, {double indent = 16}) => box(
+
+/// Content stays opaque and independent of the floating controls' preferences.
+Widget contentPanel({
+  Key? key,
+  required Widget child,
+  EdgeInsetsGeometry padding = EdgeInsets.zero,
+  VoidCallback? onTap,
+  double radius = 14,
+  bool raised = false,
+}) => box(
+  Padding(padding: padding, child: child),
+  key: key,
+  tap: onTap,
+  padding: 0,
+  radius: radius,
+  color: raised ? AppColors.panel : AppColors.card,
+);
+
+Widget groupRows(
+  List<Widget> rows, {
+  double indent = Space.page,
+  double radius = 15,
+  List<Color>? colors,
+}) => box(
   Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final (i, row) in rows.indexed) ...[
-        if (i > 0) Divider(indent: indent, endIndent: 16),
+        if (i > 0) Divider(indent: indent, endIndent: Space.page),
         row,
       ],
     ],
   ),
   padding: 0,
+  radius: radius,
+  colors: colors,
 );
 Widget dockAction(Widget child) => SafeArea(
   top: false,
   child: Padding(
-    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+    padding: const EdgeInsets.fromLTRB(
+      Space.action,
+      0,
+      Space.action,
+      Space.field,
+    ),
     child: Align(
       heightFactor: 1,
       child: ConstrainedBox(
@@ -270,36 +314,46 @@ Widget actionRow(
   Widget? leading,
   Widget? trailing,
   String? sub,
+  bool stackSub = false,
   double height = 55,
+  double horizontalPadding = Space.page,
   Color? color,
 }) => InkWell(
   onTap: onTap,
   child: Container(
     constraints: BoxConstraints(minHeight: height),
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-    child: Row(
+    padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 6),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (leading != null) ...[leading, gap(16)],
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: color ?? AppColors.text,
-                ),
+        Row(
+          children: [
+            if (leading != null) ...[leading, gap(Space.page)],
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: color ?? AppColors.text,
+                    ),
+                  ),
+                  if (!stackSub && sub != null) label(sub),
+                ],
               ),
-              if (sub != null) label(sub),
-            ],
-          ),
+            ),
+            gap(5),
+            trailing ??
+                const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+          ],
         ),
-        gap(5),
-        trailing ??
-            const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+        if (stackSub && sub != null) ...[gap(Space.inset), label(sub)],
       ],
     ),
   ),
@@ -312,6 +366,8 @@ Widget action(
   bool accent = false,
   bool busy = false,
   double height = 56,
+  double fontSize = 16,
+  Color background = const Color(0xff303137),
   double? radius,
 }) {
   final rounding = radius ?? (primary ? height / 2 : 15.0);
@@ -348,31 +404,23 @@ Widget action(
           child: Text(
             s,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w700),
           ),
         ),
       ],
     ),
   );
   if (accent && tap != null) return PrimarySurface(child: button);
-  return GlassPanel(
-    radius: rounding,
-    raised: primary && tap != null,
-    interactive: tap != null,
-    tint: tap == null ? const Color(0xff1d1d21) : const Color(0x882A2A2D),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(rounding),
-        gradient: tap == null
-            ? null
-            : const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x12ffffff), Color(0x08000000)],
-              ),
-      ),
-      child: button,
+  return Material(
+    color: tap == null ? const Color(0xff1d1d21) : background,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(rounding),
+      side: tap == null
+          ? BorderSide.none
+          : const BorderSide(color: Colors.white24, width: .8),
     ),
+    clipBehavior: Clip.antiAlias,
+    child: button,
   );
 }
 
@@ -385,8 +433,9 @@ Widget item(
   Widget? tail,
   Color? color,
   Color? iconColor,
+  double horizontalPadding = 10,
 }) => ListTile(
-  contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+  contentPadding: EdgeInsets.symmetric(horizontal: horizontalPadding),
   onTap: tap,
   leading:
       leading ??
@@ -439,16 +488,23 @@ Widget split(Widget left, Widget right, {double space = 14}) => IntrinsicHeight(
     ],
   ),
 );
-Widget heading(String text, String detail) => SizedBox(
+Widget heading(
+  String text,
+  String detail, {
+  double size = 19,
+  double top = Space.page,
+  double bottom = 10,
+}) => SizedBox(
   width: double.infinity,
   child: Padding(
-    padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+    padding: EdgeInsets.fromLTRB(Space.inset, top, Space.inset, bottom),
     child: Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 6,
+      runSpacing: Space.inset,
       children: [
-        title(text),
+        label(text, size: size, color: AppColors.text, bold: true),
         label(detail, align: TextAlign.right),
       ],
     ),
@@ -566,7 +622,8 @@ Widget field(
 );
 Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
     Wrap(
-      spacing: 6,
+      spacing: Space.small,
+      runSpacing: Space.small,
       children: [
         for (final e in values.entries)
           ChoiceChip(
@@ -582,7 +639,7 @@ Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
       ],
     );
 
-/// The content sheet sits below the graphite header on every route.
+/// Each route shares its background with the header and system bars.
 class PeakScaffold extends StatelessWidget {
   const PeakScaffold({
     super.key,
@@ -615,6 +672,7 @@ class PeakScaffold extends StatelessWidget {
 Widget page(
   String name,
   List<Widget> children, {
+  double topPadding = 12,
   List<Widget>? actions,
   Widget? bottom,
   Widget? floating,
@@ -632,9 +690,9 @@ Widget page(
       builder: (context) => ListView(
         key: key,
         padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
+          Space.page,
+          topPadding,
+          Space.page,
           floating == null ? actionClearance(context) : 96,
         ),
         children: children,
@@ -648,9 +706,11 @@ Widget page(
 double actionClearance(BuildContext context) =>
     MediaQuery.paddingOf(context).bottom + 32;
 
-Widget tabTitle(String name, double width) => Container(
-  constraints: const BoxConstraints(minHeight: 72),
-  padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+Widget tabTitle(String name, double width, {bool compact = false}) => Container(
+  constraints: BoxConstraints(minHeight: compact ? 68 : 72),
+  padding: compact
+      ? const EdgeInsets.symmetric(horizontal: 20)
+      : const EdgeInsets.fromLTRB(20, 10, 20, 14),
   child: Row(
     children: [
       Expanded(
@@ -687,7 +747,7 @@ Widget tab(
       LayoutBuilder(builder: (_, bounds) => tabTitle(name, bounds.maxWidth)),
       for (final child in children)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: Space.page),
           child: child,
         ),
       ?footer,
@@ -708,8 +768,12 @@ Future<bool> confirm(
           radius: 18,
           raised: true,
           frosted: true,
-          tint: const Color(0xA61C1C1F),
-          padding: const EdgeInsets.fromLTRB(22, 24, 22, 12),
+          padding: const EdgeInsets.fromLTRB(
+            20,
+            Space.section,
+            20,
+            Space.field,
+          ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -724,7 +788,8 @@ Future<bool> confirm(
                 gap(12),
                 OverflowBar(
                   alignment: MainAxisAlignment.end,
-                  spacing: 10,
+                  spacing: Space.small,
+                  overflowSpacing: Space.small,
                   children: [
                     TextButton(
                       onPressed: () => close(ctx, false),
@@ -750,51 +815,69 @@ Future<bool> confirm(
 Future<T?> sheet<T>(
   BuildContext c,
   String name,
-  List<Widget> Function(BuildContext, VoidCallback) builder,
-) => showModalBottomSheet<T>(
+  List<Widget> Function(BuildContext, VoidCallback) builder, {
+  bool Function()? locked,
+}) => showModalBottomSheet<T>(
   context: c,
+  // A drag dismisses the route directly, bypassing PopScope.
+  enableDrag: locked == null,
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: Colors.transparent,
   elevation: 0,
   barrierColor: const Color(0x94000000),
   builder: (ctx) => StatefulBuilder(
-    builder: (s, update) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(s).bottom),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.all(8),
-        child: GlassPanel(
-          raised: true,
-          radius: 20,
-          frosted: true,
-          tint: const Color(0x9E18181B),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: const ShapeDecoration(
-                      shape: StadiumBorder(),
-                      color: Colors.white38,
+    builder: (s, update) {
+      final content = Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(s).bottom),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.all(Space.small),
+          child: GlassPanel(
+            raised: true,
+            radius: 20,
+            frosted: true,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                Space.page,
+                10,
+                Space.page,
+                20,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: const ShapeDecoration(
+                        shape: StadiumBorder(),
+                        color: Colors.white38,
+                      ),
                     ),
                   ),
-                ),
-                gap(16),
-                title(name),
-                gap(16),
-                ...builder(s, () => update(() {})),
-              ],
+                  gap(16),
+                  title(name),
+                  gap(16),
+                  ...builder(s, () => update(() {})),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    ),
+      );
+      if (locked == null) return content;
+      return PopScope<T>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) {
+          // Check synchronously even if Back arrived before the next frame.
+          if (!didPop && !locked()) close(s, result);
+        },
+        child: AbsorbPointer(absorbing: locked(), child: content),
+      );
+    },
   ),
 );
 Future<int?> pickDay(BuildContext c, int day, {int? min, int? max}) async {

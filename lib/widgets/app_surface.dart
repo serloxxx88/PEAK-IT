@@ -1,8 +1,10 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../core/app_colors.dart';
 import '../domain/journal.dart';
 import '../store.dart';
+import 'glass.dart';
 
 /// The wallpaper fills the window behind the Scaffold. Only the foreground
 /// follows the Scaffold's keyboard insets.
@@ -33,7 +35,7 @@ class WallpaperScaffold extends StatelessWidget {
           ? 0.0
           : AppBar.preferredHeightFor(context, appBar!.preferredSize);
       return ColoredBox(
-        color: AppColors.navigationBackground,
+        color: AppColors.background,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -47,9 +49,7 @@ class WallpaperScaffold extends StatelessWidget {
                 ),
               ),
             Scaffold(
-              backgroundColor: mountain
-                  ? Colors.transparent
-                  : AppColors.navigationBackground,
+              backgroundColor: Colors.transparent,
               appBar: appBar,
               extendBody: bottomNavigationBar != null,
               bottomNavigationBar: bottomNavigationBar,
@@ -70,15 +70,14 @@ class AppSurface extends StatelessWidget {
     required this.child,
     this.rounded = false,
     this.dockInset,
+    this.shortFade = false,
     this.hasBottomActions = false,
-    this.base = AppColors.background,
     this.preview,
   });
 
   final Widget child;
-  final bool rounded, hasBottomActions;
+  final bool rounded, hasBottomActions, shortFade;
   final double? dockInset;
-  final Color base;
   final AppBackground? preview;
 
   @override
@@ -92,26 +91,57 @@ class AppSurface extends StatelessWidget {
           ? MediaQuery.paddingOf(context).bottom
           : dockInset;
       return Material(
-        color: mountain ? Colors.transparent : base,
+        color: mountain ? Colors.transparent : AppColors.background,
         clipBehavior: rounded ? Clip.antiAlias : Clip.none,
         borderRadius: rounded
             ? const BorderRadius.vertical(top: Radius.circular(15))
             : null,
         child: inset == null
             ? content
-            : TweenAnimationBuilder<double>(
-                tween: Tween(end: inset),
-                curve: const Cubic(.32, .08, .28, 1),
-                duration:
-                    hasBottomActions || MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 380),
-                builder: (_, extent, page) => ScrollEdge(
-                  inset: extent,
-                  background: mountain ? null : base,
-                  child: page!,
-                ),
-                child: content,
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(end: inset),
+                    curve: const Cubic(.32, .08, .28, 1),
+                    duration:
+                        hasBottomActions ||
+                            MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 380),
+                    builder: (_, extent, page) => ScrollEdge(
+                      inset: extent,
+                      shortFade: shortFade,
+                      background: mountain ? null : AppColors.background,
+                      child: page!,
+                    ),
+                    child: content,
+                  ),
+                  // Keep lettering out of the system strip without cutting off
+                  // the background visible through the floating controls.
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: MediaQuery.viewPaddingOf(context).bottom + 20,
+                    child: const IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              AppColors.background,
+                              AppColors.background,
+                            ],
+                            stops: [0, .6, 1],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
       );
     },
@@ -119,23 +149,36 @@ class AppSurface extends StatelessWidget {
 }
 
 /// Keep a full-height viewport, with the last rows scrollable above the controls.
-/// On a solid surface the fade paints only a narrow band. Over a photo mask the
-/// content instead, so that the photograph stays visible through the glass.
+/// The panel inset controls the soft focus and touch boundary only.
 class ScrollEdge extends SingleChildRenderObjectWidget {
   const ScrollEdge({
     super.key,
     required this.inset,
     required super.child,
     this.background,
+    this.shortFade = false,
   });
   final double inset;
   final Color? background;
+  final bool shortFade;
 
-  _EdgeStyle _style(BuildContext context) => (
-    inset: inset,
-    base: background,
-    contrast: MediaQuery.highContrastOf(context),
-  );
+  _EdgeStyle _style(BuildContext context) {
+    final glass = GlassStyle.of(context);
+    final contrast = MediaQuery.highContrastOf(context);
+    return (
+      inset: inset,
+      base: background,
+      contrast: contrast,
+      lead: shortFade ? 14.0 : 18.0,
+      ratio: MediaQuery.devicePixelRatioOf(context),
+      blur: glass.filtersEnabled && !contrast
+          ? 2.6 * glass.blur / defaultGlass.blur
+          : 0.0,
+      curl:
+          !MediaQuery.disableAnimationsOf(context) &&
+          View.of(context).viewInsets.bottom == 0,
+    );
+  }
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -147,26 +190,62 @@ class ScrollEdge extends SingleChildRenderObjectWidget {
   }
 }
 
-typedef _EdgeStyle = ({double inset, Color? base, bool contrast});
+typedef _EdgeStyle = ({
+  double inset,
+  Color? base,
+  bool contrast,
+  double lead,
+  double ratio,
+  double blur,
+  bool curl,
+});
 
 /// Switching the wallpaper must not unmount the PageView or lose scroll state.
 class _RenderScrollEdge extends RenderProxyBox {
-  _RenderScrollEdge(this._style);
+  _RenderScrollEdge(this._style) {
+    if (ui.ImageFilter.isShaderFilterSupported) {
+      _program.then((program) {
+        _effect = program;
+        if (attached) markNeedsPaint();
+      });
+    }
+  }
+
+  static final _program = _loadProgram();
+  static Future<ui.FragmentProgram?> _loadProgram() async {
+    try {
+      return await ui.FragmentProgram.fromAsset('shaders/scroll_edge.frag');
+    } catch (error) {
+      debugPrint('Scroll edge shader unavailable: $error');
+      return null;
+    }
+  }
+
+  ui.FragmentProgram? _effect;
+  ui.FragmentShader? _shader;
   _EdgeStyle _style;
-  bool get _mask => _style.base == null && _style.inset > 0;
   double get _edge => size.height - _style.inset;
 
   set style(_EdgeStyle value) {
     if (_style == value) return;
-    final wasMasked = _mask;
+    if (_style.inset != value.inset) markNeedsSemanticsUpdate();
     _style = value;
-    if (_mask != wasMasked) markNeedsCompositingBitsUpdate();
+    final previous = _shader;
+    _shader = null;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
     markNeedsPaint();
-    markNeedsSemanticsUpdate();
   }
 
   @override
-  bool get alwaysNeedsCompositing => _mask;
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void dispose() {
+    _shader?.dispose();
+    super.dispose();
+  }
 
   // A tap in the gap between the capsules must not activate a hidden row.
   @override
@@ -184,21 +263,55 @@ class _RenderScrollEdge extends RenderProxyBox {
       super.paint(context, offset);
       return;
     }
-    final above = _style.contrast ? 24.0 : 36.0;
-    final below = _style.contrast ? 0.0 : 4.0;
-    final band = Rect.fromLTWH(0, _edge - above, size.width, above + below);
+    final program = _effect;
+    if (program != null && _style.blur > 0) {
+      final filter = layer is ImageFilterLayer
+          ? layer! as ImageFilterLayer
+          : ImageFilterLayer();
+      if (_shader == null || filter.imageFilter == null) {
+        final ratio = _style.ratio;
+        final shader = _shader ??= program.fragmentShader();
+        // Flutter supplies texture dimensions in floats 0 and 1.
+        shader
+          ..setFloat(2, _style.inset * ratio)
+          ..setFloat(3, _style.lead * ratio)
+          ..setFloat(4, _style.blur * ratio)
+          ..setFloat(5, _style.curl ? 46.0 * ratio : 0);
+        filter.imageFilter = ui.ImageFilter.shader(shader);
+      }
+      layer = filter;
+      context.pushLayer(filter, (context, offset) {
+        // Bound the input to the whole viewport. Without this clear, Impeller
+        // can crop the texture to the last painted row as the list moves.
+        context.canvas.drawRect(
+          offset & size,
+          Paint()..blendMode = BlendMode.clear,
+        );
+        super.paint(context, offset);
+      }, offset);
+      return;
+    }
+
+    // Keep silhouettes visible on renderers without runtime image filters.
+    final band = Rect.fromLTRB(0, _edge - _style.lead, size.width, size.height);
+    final maskContent = _style.base == null;
     final ink = _style.base ?? Colors.white;
+    final edge = _style.lead / band.height;
+    final rim = (1 - 10.0 / band.height).clamp(edge, 1.0);
+    final dense = _style.contrast || _style.blur == 0;
     final ramp = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        for (final a in const [0.0, .07, .39, .80, .98, 1.0])
-          ink.withValues(alpha: _mask ? 1 - a : a),
+        for (final a in [0.0, dense ? .72 : .18, dense ? .88 : .28, 1.0])
+          ink.withValues(alpha: maskContent ? 1 - a : a),
       ],
-      stops: const [0, .18, .38, .62, .83, 1],
+      stops: [0, edge, rim, 1],
     );
-    if (_mask) {
-      final mask = (layer as ShaderMaskLayer?) ?? ShaderMaskLayer();
+    if (maskContent) {
+      final mask = layer is ShaderMaskLayer
+          ? layer! as ShaderMaskLayer
+          : ShaderMaskLayer();
       mask
         ..shader = ramp.createShader(band)
         ..maskRect = offset & size
@@ -287,7 +400,11 @@ class MountainScene extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Colors.black, Colors.transparent, Color(0x30000000)],
+              colors: [
+                AppColors.background,
+                Colors.transparent,
+                Color(0x30000000),
+              ],
               stops: [0, .45, 1],
             ),
           ),
@@ -299,10 +416,13 @@ class MountainScene extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: MediaQuery.highContrastOf(context)
-                    ? const [Colors.black, Colors.black87]
+                    ? const [AppColors.background, Colors.black87]
                     : hasDock
-                    ? const [Color(0x4D000000), Colors.transparent]
-                    : const [Color(0x70000000), Color(0xA0000000)],
+                    ? [AppColors.background.withAlpha(0x4D), Colors.transparent]
+                    : [
+                        AppColors.background.withAlpha(0x70),
+                        const Color(0xA0000000),
+                      ],
               ),
             ),
           ),

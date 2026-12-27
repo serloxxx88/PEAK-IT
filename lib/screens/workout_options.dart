@@ -55,6 +55,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
     final e =
         allExercises.where((x) => x.id == exercise.id).firstOrNull ?? exercise;
     final favorite = diary.favorites.contains(e.id);
+    final compact = MediaQuery.sizeOf(context).height < 820;
     final recent = diary.history.reversed
         .where((w) => w.moves.any((m) => m.ex.id == e.id && m.sets.isNotEmpty))
         .take(3)
@@ -62,26 +63,35 @@ class WorkoutExerciseDetails extends StatelessWidget {
     return page(
       'Техника упражнения',
       [
-        metric(e.name, size: 25),
-        gap(16),
-        ExerciseHero(e),
-        gap(8),
-        section('Техника'),
-        Text(
-          e.info.isEmpty ? 'Описание пока не добавлено.' : e.info,
-          style: const TextStyle(fontSize: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: metric(e.name, size: 25),
         ),
-        gap(13),
-        label('${e.muscle}   ·   ${e.gear}   ·   ${e.kind.title}'),
-        gap(28),
+        gap(compact ? 12 : 16),
+        ExerciseHero(e),
+        section('Техника', top: compact ? 18 : 26),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            e.info.isEmpty ? 'Описание пока не добавлено.' : e.info,
+            style: const TextStyle(fontSize: 16),
+          ),
+        ),
+        gap(compact ? 8 : 13),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: label('${e.muscle}   ·   ${e.gear}   ·   ${e.kind.title}'),
+        ),
+        gap(compact ? 20 : 36),
         action(
           'Динамика упражнения',
           () => push(context, StatisticsScreen(exercise: e, standalone: true)),
           primary: false,
+          background: AppColors.panel,
           icon: Icons.trending_up_rounded,
           height: 52,
         ),
-        gap(13),
+        gap(compact ? 7 : 21),
         if (recent.isEmpty) ...[
           section('Последняя тренировка'),
           label('Здесь появятся подходы из завершённых тренировок.'),
@@ -89,26 +99,33 @@ class WorkoutExerciseDetails extends StatelessWidget {
           for (final (index, session) in recent.indexed) ...[
             heading(
               index == 0 ? 'Последняя тренировка' : 'Ранее',
-              stamp(session.day),
+              date(session.day).year == date(today()).year
+                  ? MaterialLocalizations.of(
+                      context,
+                    ).formatShortMonthDay(date(session.day))
+                  : stamp(session.day),
             ),
             for (final m in session.moves.where((x) => x.ex.id == e.id)) ...[
               if (m.note.isNotEmpty) label(m.note),
               groupRows([
                 for (final block in setRanges(m.sets))
                   Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 18,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: compact ? 15 : 22,
                     ),
                     child: Row(
                       children: [
-                        label(block.numbers),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minWidth: 30),
+                          child: label(block.numbers),
+                        ),
                         gap(14),
                         Expanded(
                           child: metric(setText(m.ex, block.entry), size: 16),
                         ),
                         gap(6),
-                        Flexible(
+                        Expanded(
                           child: label(
                             [
                               if (block.entry.warm) 'Разминка',
@@ -116,6 +133,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
                                 '${block.entry.effort!.title} усилие',
                               if (block.entry.assisted) 'С помощью',
                               if (block.entry.control) 'Контроль',
+                              ...block.entry.conditions,
                               if (block.entry.note.isNotEmpty) block.entry.note,
                             ].join(' · '),
                             align: TextAlign.end,
@@ -124,7 +142,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
                       ],
                     ),
                   ),
-              ]),
+              ], colors: AppColors.calendarGradient),
             ],
           ],
         if (edit != null) ...[
@@ -145,6 +163,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
           ),
         ],
       ],
+      topPadding: Space.field,
       actions: [
         toolbarButton(
           favorite ? 'Убрать из избранного' : 'Добавить в избранное',
@@ -176,6 +195,10 @@ Iterable<({String numbers, Entry entry})> setRanges(List<Entry> sets) sync* {
     s.assisted,
     s.note,
     s.legacyStrength,
+    s.eloV2,
+    s.cable,
+    s.bothSides,
+    s.equipment,
   );
   for (int first = 0; first < sets.length;) {
     int end = first + 1;

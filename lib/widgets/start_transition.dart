@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../store.dart';
+import 'home_rating.dart' show sportPlaceholder;
 import 'bench/bench_sequence.dart';
 import 'start_motion.dart';
 import 'start_painter.dart';
@@ -76,7 +77,12 @@ class _StartTransitionState extends State<StartTransition> {
   }
 
   Widget _badge(double glow) {
-    final rank = store.score?.rank ?? 1;
+    final rank = store.sport == null
+        ? store.score?.rank ?? 1
+        : store.sport!.rank;
+    if (rank == null) {
+      return sportPlaceholder;
+    }
     return LayoutBuilder(
       builder: (context, box) {
         final margin = (box.maxWidth - 102 * box.maxWidth / 50.281) / 2;

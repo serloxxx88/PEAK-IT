@@ -1,8 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../core/app_colors.dart';
 
-const nightColor = Color(0xFF08090C);
+const nightColor = AppColors.background;
 const sunriseDuration = Duration(milliseconds: 2600);
 
 // Shared positions on the painter's linear clock, including the reflection's

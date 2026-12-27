@@ -1,9 +1,12 @@
-import 'dart:typed_data';
+import 'dart:math' as math;
+
+import 'restore_diary.dart';
 import '../domain/backup.dart';
 import '../ui.dart';
 import 'plans.dart';
 import 'workout.dart';
 import 'athlete.dart';
+import 'sport_rating.dart';
 import 'calculators.dart';
 import 'glass_settings.dart';
 import 'access.dart';
@@ -25,8 +28,8 @@ const _avatarNames = [
   'Единоборства',
 ];
 
-Widget avatar(int i) => CircleAvatar(
-  radius: 26,
+Widget avatar(int i, {double radius = 26}) => CircleAvatar(
+  radius: radius,
   backgroundColor: AppColors.yellow,
   child: Icon(avatars[i], color: Colors.black, size: 28),
 );
@@ -42,21 +45,25 @@ final _recordShadows = [
 ];
 
 class _RecordText extends StatelessWidget {
-  const _RecordText(this.text, {required this.size, this.bold = false});
+  const _RecordText(this.text, {required this.size, this.isWeight = false});
   final String text;
   final double size;
-  final bool bold;
+  final bool isWeight;
 
   @override
   Widget build(BuildContext context) {
-    final lineHeight = MediaQuery.textScalerOf(context).scale(size) * 1.2;
-    return Text(
+    final scaler = MediaQuery.textScalerOf(context);
+    final lineHeight = scaler.scale(size) * 1.2;
+    // Measure the value on one line before IntrinsicHeight sizes the card.
+    final fit = isWeight && scaler.scale(14) <= 16;
+    final label = Text(
       text,
       textAlign: TextAlign.center,
+      softWrap: !fit,
       style: TextStyle(
         fontSize: size,
         height: 1.2,
-        fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+        fontWeight: isWeight ? FontWeight.w700 : FontWeight.w400,
         shadows: _recordShadows,
         foreground: Paint()
           ..shader = AppColors.value.createShader(
@@ -64,6 +71,7 @@ class _RecordText extends StatelessWidget {
           ),
       ),
     );
+    return fit ? FittedBox(fit: BoxFit.scaleDown, child: label) : label;
   }
 }
 
@@ -75,68 +83,123 @@ class _ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final score = store.score;
-      final login = store.profile?.login;
+      final sport = store.sport;
+      final score = sport == null ? store.score : null;
+      final rank = sport?.rank ?? score?.rank;
+      final compact = MediaQuery.sizeOf(context).height < 840;
+      final name =
+          store.profile?.login ??
+          (diary.name.isEmpty ? 'Мой профиль' : diary.name);
+      final wide = constraints.maxWidth >= 360;
+      final compactIdentity = !wide && score == null;
+      final avatarSize = compactIdentity ? 42.0 : 52.0;
+      final nameStyle = TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: compactIdentity
+            ? 16
+            : wide
+            ? 20
+            : 18,
+      );
+      final leading = score == null
+          ? Space.small
+          : wide
+          ? 19.0
+          : Space.field;
+      final trailing = compactIdentity ? Space.inset : Space.small;
+      final avatarGap = wide && score != null ? Space.field : Space.small;
+      final ratingText = sport == null
+          ? 'Включить рейтинг'
+          : sport.elo == null
+          ? 'Собрано ${sport.collected} из 4'
+          : '${grouped(sport.elo!)} ELO';
+      const detailStyle = TextStyle(fontSize: 14);
+      // Allow the identity column to grow beyond 54% for wider names.
+      final fixedWidth = leading + avatarSize + avatarGap + 4 + 19 + trailing;
+      final nameWidth = textWidth(context, name, nameStyle).ceilToDouble();
+      final actionWidth = score == null
+          ? textWidth(context, ratingText, detailStyle) + 2 * Space.small
+          : 0.0;
+      final columns = constraints.maxWidth - 1;
+      final recordWidth =
+          textWidth(context, 'Последний рекорд', detailStyle) + 2 * Space.inset;
+      final identityWidth = math.max(
+        columns * .54,
+        math.max(fixedWidth + nameWidth, actionWidth),
+      );
       final stacked =
-          (constraints.maxWidth < 338 ||
-          (login?.length ?? 0) > 11 ||
-          MediaQuery.textScalerOf(context).scale(14) > 16);
-      final identity = Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+          constraints.maxWidth < 320 ||
+          identityWidth + recordWidth > columns ||
+          MediaQuery.textScalerOf(context).scale(14) > 16;
+      final details = Padding(
+        padding: EdgeInsets.fromLTRB(
+          leading,
+          score == null ? trailing : 14,
+          trailing,
+          score == null ? 0 : 14,
+        ),
         child: Row(
           children: [
             Stack(
               clipBehavior: Clip.none,
               children: [
-                avatar(diary.avatar),
-                if (score != null)
+                avatar(diary.avatar, radius: avatarSize / 2),
+                if (rank != null)
                   Positioned(
                     left: -5,
                     top: -5,
-                    child: levelIcon(score.rank, size: 22),
+                    child: levelIcon(rank, size: 22),
                   ),
               ],
             ),
-            gap(12),
+            gap(avatarGap),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    login ?? (diary.name.isEmpty ? 'Мой профиль' : diary.name),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 18,
-                    ),
-                  ),
-                  gap(4),
-                  if (score == null)
-                    InkWell(
-                      onTap: () => push(context, const RatingPage()),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          'Включить рейтинг',
-                          style: TextStyle(color: orange),
-                        ),
-                      ),
-                    )
-                  else
+                  Text(name, style: nameStyle),
+                  if (score != null) ...[
+                    gap(Space.inset),
                     label('${grouped(score.r)} ELO', size: 15),
+                  ],
                 ],
               ),
             ),
 
             const Padding(
-              padding: EdgeInsets.only(left: 8),
+              padding: EdgeInsets.only(left: 4),
               child: Icon(Icons.edit_outlined, color: muted, size: 19),
             ),
           ],
         ),
       );
+      final identity = score != null
+          ? details
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(onTap: onEdit, child: details),
+                InkWell(
+                  onTap: () => push(context, const RatingPage()),
+                  child: Container(
+                    alignment: Alignment.center,
+                    constraints: const BoxConstraints(minHeight: Space.touch),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Space.small,
+                    ),
+                    child: label(
+                      ratingText,
+                      color: orange,
+                      align: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+            );
       final record = peak;
-      final right = record == null
+      final recordContent = record == null
           ? Padding(
               padding: const EdgeInsets.all(10),
               child: label(
@@ -144,44 +207,53 @@ class _ProfileCard extends StatelessWidget {
                 align: TextAlign.center,
               ),
             )
-          : _record(record);
+          : _record(record, compact);
+      final right = score == null
+          ? InkWell(onTap: onEdit, child: recordContent)
+          : recordContent;
       return box(
         ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 118),
+          constraints: BoxConstraints(minHeight: compact ? 96 : 118),
           child: stacked
               ? Column(children: [identity, const Divider(), right])
               : IntrinsicHeight(
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(flex: 54, child: identity),
+                      SizedBox(
+                        width: identityWidth,
+                        child: Center(child: identity),
+                      ),
                       const VerticalDivider(
                         width: 1,
                         indent: 20,
                         endIndent: 20,
                       ),
-                      Expanded(flex: 46, child: right),
+                      Expanded(
+                        child: record == null ? Center(child: right) : right,
+                      ),
                     ],
                   ),
                 ),
         ),
         padding: 0,
-        tap: onEdit,
-        colors: AppColors.elevated,
+        tap: score == null ? null : onEdit,
+        radius: 20,
+        colors: AppColors.ratingGradient,
       );
     },
   );
 
-  Widget _record(WeightRecord record) => Stack(
+  Widget _record(WeightRecord record, bool compact) => Stack(
     alignment: Alignment.center,
     clipBehavior: Clip.none,
     children: [
-      // Pixso exports preserve the 75% opacity. The pedestal
-      // is already cropped at the right edge of the mask.
+      // Centre the visible artwork, excluding the transparent export margins.
       Positioned(
         bottom: 0,
-        width: 156,
-        child: Align(
-          alignment: Alignment.centerLeft,
+        width: 240,
+        child: Transform.translate(
+          offset: const Offset(-22, 0),
           child: Image.asset(
             'design/assets/profile/pedestal.png',
             width: 240,
@@ -190,26 +262,22 @@ class _ProfileCard extends StatelessWidget {
         ),
       ),
       Positioned(
-        bottom: 15.58,
-        width: 98,
+        bottom: compact ? 8 : 15.58,
+        width: compact ? 150 : 180,
         child: Image.asset(
           'design/assets/profile/laurel.png',
           excludeFromSemantics: true,
         ),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(0, 12, 0, 24),
+        padding: EdgeInsets.fromLTRB(4, 9, 4, compact ? 12 : 25),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            label(
-              'Последний рекорд',
-              size: 12,
-              bold: true,
-              align: TextAlign.center,
-            ),
-            gap(5),
-            _RecordText(diary.weight(record.grams), size: 22, bold: true),
+            label('Последний рекорд', size: 14, align: TextAlign.center),
+            gap(compact ? 4 : 9),
+            _RecordText(diary.weight(record.grams), size: 23, isWeight: true),
+            gap(compact ? 2 : 6),
             _RecordText(record.exercise.name, size: 13),
           ],
         ),
@@ -218,7 +286,7 @@ class _ProfileCard extends StatelessWidget {
   );
 }
 
-Widget _rowGroup(List<Widget> rows, {double indent = 18}) =>
+Widget _rowGroup(List<Widget> rows, {double indent = Space.page}) =>
     groupRows(rows, indent: indent);
 
 class ProfileScreen extends StatelessWidget {
@@ -417,40 +485,6 @@ class Settings extends StatelessWidget {
   const Settings({super.key});
   Future<void> file(BuildContext context, String kind) async {
     try {
-      if (kind == 'restore' || kind == 'previous') {
-        final Journal imported;
-        if (kind == 'previous') {
-          final db = await local.invokeMapMethod<String, dynamic>(
-            'previous',
-            store.profile!.id,
-          );
-          if (db == null) {
-            hint('Защитной копии пока нет');
-            return;
-          }
-          imported = store.decode(
-            db['meta'],
-            List<String>.from(db['sessions']),
-          );
-        } else {
-          final bytes = await local.invokeMethod<Uint8List>('file');
-          if (bytes == null) return;
-          imported = restore(bytes);
-        }
-        if (!context.mounted) return;
-        replay(imported, store.groups, today());
-        if (!await confirm(
-          context,
-          'Профиль: ${imported.name.isEmpty ? "Без имени" : imported.name}\nТренировок: ${imported.history.length}\nЗамеров: ${imported.body.length}\nПрограмм: ${imported.visiblePlans.length}\nЧерновиков программ: ${imported.planDrafts.length}\nЧерновик тренировки: ${imported.draft == null ? "нет" : "есть"}\n\nПолностью заменить текущий дневник? Предыдущая версия сохранится на устройстве до следующего восстановления.',
-          yes: 'Заменить',
-        )) {
-          return;
-        }
-        if (await store.change((_) {}, replace: imported)) {
-          hint('Дневник восстановлен');
-        }
-        return;
-      }
       if (!await confirm(
         context,
         'Файл содержит личные данные без шифрования. Сохраните его в надёжном месте.',
@@ -465,102 +499,129 @@ class Settings extends StatelessWidget {
       });
       if (ok == true) hint('Файл сохранён');
     } catch (e) {
-      hint(
-        kind == 'restore' || kind == 'previous'
-            ? 'Не удалось прочитать копию. Проверьте формат, версию и целостность ZIP.'
-            : 'Не удалось сохранить файл. Проверьте место и доступ к папке.',
-      );
+      hint('Не удалось сохранить файл. Проверьте место и доступ к папке.');
     }
   }
 
   @override
   Widget build(BuildContext context) => live(() {
     final day = today(), paused = diary.stopped(day);
+    final compact = MediaQuery.sizeOf(context).height < 850;
+    Widget timerSwitch(
+      String name,
+      bool enabled,
+      ValueChanged<bool> change, {
+      String? detail,
+    }) => SwitchListTile(
+      title: Text(
+        name,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+      ),
+      subtitle: detail == null ? null : label(detail, size: 13),
+      contentPadding: const EdgeInsets.only(left: 16, right: 10),
+      visualDensity: compact ? VisualDensity.compact : null,
+      thumbIcon: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
+            : null,
+      ),
+      value: enabled,
+      onChanged: change,
+    );
     return page('Настройки', [
-      gap(4),
-      title('Оформление'),
-      gap(12),
-      _rowGroup([
-        actionRow(
-          'Фон',
-          () => push(context, const BackgroundSettings()),
-          height: 57,
-          leading: const Icon(Icons.landscape_outlined, color: muted),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              label(diary.background.title),
-              gap(8),
-              const Icon(Icons.chevron_right_rounded, color: muted),
-            ],
+      section('Оформление', top: 0, bottom: compact ? Space.small : 11),
+      groupRows(
+        [
+          actionRow(
+            'Фон',
+            () => push(context, const BackgroundSettings()),
+            height: compact ? 50 : 57,
+            leading: const Icon(Icons.landscape_outlined, color: muted),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                label(diary.background.title),
+                gap(8),
+                const Icon(Icons.chevron_right_rounded, color: muted),
+              ],
+            ),
           ),
-        ),
-        actionRow(
-          'Liquid Glass',
-          () => push(context, const GlassSettings()),
-          height: 57,
-          leading: const Icon(Icons.water_drop_outlined, color: muted),
-        ),
-      ], indent: 56),
-      gap(5),
-      section('Единицы массы'),
-      Row(
-        children: [
-          for (final lb in [false, true]) ...[
-            if (lb) gap(8),
-            Expanded(
-              child: Semantics(
-                selected: lb == diary.lb,
-                child: OutlinedButton(
-                  onPressed: () => store.change((j) => j.lb = lb),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 50),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 6,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    side: BorderSide(color: diary.lb == lb ? orange : line),
-                    foregroundColor: diary.lb == lb ? orange : AppColors.text,
-                    backgroundColor: diary.lb == lb
-                        ? const Color(0xff3d2418)
-                        : AppColors.field,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (lb == diary.lb) ...[
-                        const Icon(Icons.check, size: 19),
-                        gap(8),
-                      ],
-                      Flexible(
-                        child: Text(
-                          lb ? 'Фунты' : 'Килограммы',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
+          actionRow(
+            'Liquid Glass',
+            () => push(context, const GlassSettings()),
+            height: compact ? 50 : 57,
+            leading: const Icon(Icons.water_drop_outlined, color: muted),
+          ),
+        ],
+        indent: 56,
+        colors: AppColors.calendarGradient,
+      ),
+      section('Единицы массы', top: compact ? 18 : 26),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final half = (constraints.maxWidth - 8) / 2;
+          const style = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+          // Both options must fit with the checkmark, gap and button padding.
+          final stacked =
+              textWidth(context, 'Килограммы', style) + 19 + 8 + 12 > half;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final lb in [false, true])
+                SizedBox(
+                  width: stacked ? constraints.maxWidth : half,
+                  child: Semantics(
+                    selected: lb == diary.lb,
+                    child: OutlinedButton(
+                      onPressed: () => store.change((j) => j.lb = lb),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 50),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
                         ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        side: BorderSide(color: diary.lb == lb ? orange : line),
+                        foregroundColor: diary.lb == lb
+                            ? orange
+                            : AppColors.text,
+                        backgroundColor: diary.lb == lb
+                            ? const Color(0xff3d2418)
+                            : AppColors.field,
                       ),
-                    ],
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (lb == diary.lb) ...[
+                            const Icon(Icons.check, size: 19),
+                            gap(8),
+                          ],
+                          Flexible(
+                            child: Text(
+                              lb ? 'Фунты' : 'Килограммы',
+                              style: style,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
-        ],
+            ],
+          );
+        },
       ),
-      gap(12),
-      section('Таймер отдыха'),
-      _rowGroup([
-        SwitchListTile(
-          title: const Text('После рабочего подхода'),
-          value: diary.auto,
-          onChanged: (v) => store.change((j) => j.auto = v),
+      section('Таймер отдыха', top: compact ? 18 : 31),
+      groupRows([
+        timerSwitch(
+          'После рабочего подхода',
+          diary.auto,
+          (v) => store.change((j) => j.auto = v),
         ),
-        item(
+        actionRow(
           'Длительность',
           () {
             final input = TextEditingController(text: '${diary.rest}');
@@ -586,24 +647,30 @@ class Settings extends StatelessWidget {
               ],
             );
           },
-          tail: label(
-            diary.rest < 3600
-                ? clock(diary.rest).substring(3)
-                : clock(diary.rest),
+          height: compact ? 48 : 55,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              label(
+                diary.rest < 3600
+                    ? clock(diary.rest).substring(3)
+                    : clock(diary.rest),
+                size: 15,
+              ),
+              gap(12),
+              const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+            ],
           ),
         ),
-        SwitchListTile(
-          title: const Text('Звук'),
-          value: diary.sound,
-          onChanged: (v) => store.change((j) => j.sound = v),
+        timerSwitch(
+          'Звук',
+          diary.sound,
+          (v) => store.change((j) => j.sound = v),
         ),
-        SwitchListTile(
-          title: const Text('Вибрация'),
-          subtitle: store.profile?.login == null
-              ? null
-              : const Text('При входе и в конце отдыха'),
-          value: diary.vibrate,
-          onChanged: (v) async {
+        timerSwitch(
+          'Вибрация',
+          diary.vibrate,
+          (v) async {
             final profile = store.profile;
             if (await store.change((j) => j.vibrate = v) &&
                 profile?.login != null &&
@@ -613,14 +680,17 @@ class Settings extends StatelessWidget {
               await sunriseHaptics(v);
             }
           },
+          detail: store.profile?.login == null
+              ? null
+              : 'При входе и в конце отдыха',
         ),
-      ]),
+      ], colors: AppColors.calendarGradient),
       gap(10),
       label(
         'Отсчёт сохраняется при выходе. Сигнал звучит при активном приложении.',
       ),
-      section('Пауза в тренировках'),
-      _rowGroup([
+      heading('Пауза в тренировках', '', top: compact ? 10 : 18),
+      groupRows([
         item(
           paused ? 'Закончить паузу' : 'Приостановить рейтинг',
           () async {
@@ -654,8 +724,9 @@ class Settings extends StatelessWidget {
               ? 'До ${stamp(diary.breaks.values.firstWhere((v) => v >= day))} включительно'
               : 'Отдых, болезнь или поездка',
           icon: Icons.pause_circle_outline,
+          horizontalPadding: Space.page,
         ),
-      ]),
+      ], colors: AppColors.calendarGradient),
       section('Личные данные'),
       _rowGroup([
         item(
@@ -663,23 +734,27 @@ class Settings extends StatelessWidget {
           () => file(context, 'backup'),
           sub: 'Весь дневник · ZIP',
           icon: Icons.save_outlined,
+          horizontalPadding: Space.page,
         ),
         item(
           'Восстановить из копии',
-          () => file(context, 'restore'),
+          () => restoreDiary(context),
           icon: Icons.settings_backup_restore,
+          horizontalPadding: Space.page,
         ),
         item(
           'Вернуть предыдущий дневник',
-          () => file(context, 'previous'),
+          () => restoreDiary(context, previous: true),
           sub: 'Защитная копия перед последним восстановлением',
           icon: Icons.undo,
+          horizontalPadding: Space.page,
         ),
         item(
           'Экспорт в CSV',
           () => file(context, 'csv'),
           sub: 'Тренировки, подходы и замеры · ZIP',
           icon: Icons.table_chart_outlined,
+          horizontalPadding: Space.page,
         ),
       ], indent: 56),
       gap(18),
@@ -698,6 +773,7 @@ class Settings extends StatelessWidget {
           },
           color: red,
           icon: Icons.delete_outline,
+          horizontalPadding: Space.page,
         ),
       ], indent: 56),
       gap(),
@@ -710,7 +786,7 @@ class Settings extends StatelessWidget {
         ),
         sub: 'Лицензии компонентов',
       ),
-    ]);
+    ], topPadding: compact ? 6 : Space.top);
   });
 }
 
@@ -719,12 +795,20 @@ class Guide extends StatelessWidget {
   @override
   Widget build(BuildContext context) => page('Справочник', [
     _rowGroup([
-      item('Упражнения и оборудование', () => push(context, const Library())),
-      item('Как устроен рейтинг', () => push(context, const RatingPage())),
+      item(
+        'Упражнения и оборудование',
+        () => push(context, const Library()),
+        horizontalPadding: Space.page,
+      ),
+      item(
+        'Как устроен рейтинг',
+        () => push(context, const RatingPage()),
+        horizontalPadding: Space.page,
+      ),
     ]),
     gap(16),
     _rowGroup([
-      for (final e in const {
+      for (final e in {
         'Как начать':
             'Нажмите «Начать тренировку» на главной или выберите программу в профиле. Укажите рабочие подходы и завершите запись. Черновик сохраняется после подтверждения действий.',
         'План и отдых':
@@ -737,8 +821,12 @@ class Guide extends StatelessWidget {
             'Оценка максимума на одно повторение по формуле Эпли для 2–10 повторов. Зависит от техники и запаса повторов. Не требует проверки максимальным весом.',
         'Тоннаж и плотность':
             'Тоннаж — сумма произведений внешнего веса на повторения. Плотность делит этот объём на минуты занятий с внешней нагрузкой. Это не оценка роста мышц.',
+        if (diary.usesSport)
+          'Очки за тренировки': sportTrainingRules
+        else
+          'ELO за тренировки': eloTrainingRules,
         'Упражнения и рейтинг':
-            'Новые подходы учитываются в статистике и рекордах. Силовые очки за них пока не начисляются.',
+            '${diary.usesSport ? sportStrengthRules : eloStrengthRules}\n\nУчитывается фактический вес хотя бы одного полного рабочего повтора без помощи. Цели и сроки подтверждения смотрите в разделе «Рейтинг».',
         'Данные и источники':
             'Локальный дневник. Иллюстрации и описания взяты из атласа PEAK-IT. Источник данных для прежних силовых порогов — OpenPowerlifting, data.openpowerlifting.org.',
       }.entries)

@@ -161,6 +161,7 @@ Future<void> _fill(WidgetTester t, {bool create = true}) async {
 
 Finder get _startButton => find.byKey(const ValueKey('bench-start'));
 Finder get _weight => find.byKey(const ValueKey('registration-weight'));
+Finder get _height => find.byKey(const ValueKey('registration-height'));
 Future<void> _level(WidgetTester t) async {
   await _tap(t, 'Перейти к выбору категории');
   await t.enterText(_weight, '78,5');
@@ -198,6 +199,7 @@ void main() {
       );
       final j = level.initialJournal();
       expect(j.body.single.value, grams(entry.key, false));
+      expect(j.heightCm, isNull);
       expect(j.periods.single.group, 'F');
       expect(j.periods.single.kg, entry.value);
       expect(j.periods.single.evidence, [j.body.single.day]);
@@ -211,6 +213,36 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test(
+    'Height is optional, uses whole centimetres and leaves the category unchanged',
+    () {
+      for (final s in ['', '0', '-1', 'a', '170.5', '0x80', '301']) {
+        expect(RegistrationLevel.parseHeight(s), isNull);
+      }
+      for (final cm in [1, 170, 197, 300]) {
+        final level = RegistrationLevel(
+          80000,
+          'M',
+          adult: true,
+          heightCm: RegistrationLevel.parseHeight('$cm'),
+        );
+        final j = level.initialJournal();
+        expect(j.heightCm, cm);
+        expect(j.periods.single.key, 'M80');
+        expect(store.decode(jsonEncode(j.meta()), []).heightCm, cm);
+      }
+      expect(
+        () => const RegistrationLevel(
+          80000,
+          'M',
+          adult: true,
+          heightCm: 301,
+        ).initialJournal(),
+        throwsFormatException,
+      );
+    },
+  );
 
   testWidgets(
     'Step two preserves input, gates consent and retries only failed activation',
@@ -234,11 +266,20 @@ void main() {
       await t.enterText(_weight, '80,1');
       await t.pump();
       expect(find.text('до 90 кг'), findsOneWidget);
+      expect(button().onPressed, isNotNull);
+      await t.enterText(_height, '315');
+      await t.pump();
+      expect(button().onPressed, isNull);
+      expect(find.textContaining('Укажите рост'), findsOneWidget);
+      await t.enterText(_height, '176');
+      await t.pump();
+      expect(button().onPressed, isNotNull);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(t.widget<TextField>(_field(1)).controller!.text, _pass);
       await _tap(t, 'Перейти к выбору категории');
       expect(t.widget<TextField>(_weight).controller!.text, '80,1');
+      expect(t.widget<TextField>(_height).controller!.text, '176');
       auth.failSave = true;
       await _tap(t, 'Создать аккаунт');
       expect(store.profile, isNull);
@@ -249,6 +290,8 @@ void main() {
       expect(auth.commits, 1);
       expect(diary.periods.single.key, 'F90');
       expect(diary.body.single.value, 80100);
+      expect(diary.heightCm, 176);
+      expect(jsonDecode(auth.registered!)['heightCm'], 176);
       expect(jsonDecode(auth.registered!)['periods'], hasLength(1));
       expect(auth.registered, isNot(contains(_pass)));
       store.pulse?.cancel();
@@ -378,6 +421,13 @@ void main() {
         expect(find.text('до 80 кг'), findsOneWidget);
         expect(t.getBottomLeft(_weight).dy, lessThan(height - 345));
         expect(t.getTopLeft(_weight).dy, greaterThan(top + 48));
+        await t.testTextInput.receiveAction(TextInputAction.next);
+        await t.pumpAndSettle();
+        expect(t.widget<TextField>(_height).focusNode!.hasFocus, isTrue);
+        await t.enterText(_height, '170');
+        await t.pumpAndSettle();
+        expect(t.getBottomLeft(_height).dy, lessThan(height - 345));
+        expect(t.getTopLeft(_height).dy, greaterThan(top + 48));
         t.view.viewInsets = FakeViewPadding.zero;
         await t.pumpAndSettle();
         await _tap(t, 'Женский');
@@ -575,7 +625,7 @@ void main() {
     t,
   ) async {
     final auth = await _start(t);
-    expect(t.getRect(_dawn), const Rect.fromLTWH(0, 76, 402, 376));
+    expect(t.getRect(_dawn), const Rect.fromLTWH(0, 65, 402, 376));
     await _fill(t);
     expect(t.getTopLeft(_field(0)).dy, closeTo(331, 2));
     expect(t.getTopLeft(_field(2)).dy, closeTo(609, 3));
@@ -807,6 +857,42 @@ void main() {
       expect(_progress(t), 0);
     },
   );
+
+  for (final create in [false, true]) {
+    testWidgets('Opening the IME keeps the editor attached (create=$create)', (
+      t,
+    ) async {
+      await _start(t, width: create ? 360 : 402, height: create ? 780 : 874);
+      await _tap(t, create ? 'Создать аккаунт' : 'Войти');
+      for (var i = 0; i < (create ? 3 : 2); i++) {
+        final field = _field(i);
+        await t.ensureVisible(field);
+        await t.pumpAndSettle();
+        await t.tap(field);
+        await t.pumpAndSettle();
+        final editor = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        final state = t.state<EditableTextState>(editor);
+        expect(t.testTextInput.isVisible, isTrue);
+        for (final height in [24.0, 170.0, 345.0]) {
+          t.view.viewInsets = FakeViewPadding(bottom: height);
+          await t.pumpAndSettle();
+          expect(t.state<EditableTextState>(editor), same(state));
+          expect(t.testTextInput.isVisible, isTrue);
+          expect(state.widget.focusNode.hasFocus, isTrue);
+        }
+        final text = i == 0 ? 'Climber' : _pass;
+        t.testTextInput.enterText(text);
+        await t.pumpAndSettle();
+        expect(state.widget.controller.text, text);
+        t.view.viewInsets = FakeViewPadding.zero;
+        await t.pumpAndSettle();
+        expect(t.state<EditableTextState>(editor), same(state));
+      }
+    });
+  }
 
   testWidgets('R21 active repeat and submit stay above a real-sized IME', (
     t,

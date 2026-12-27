@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' show max;
 import '../ui.dart';
+import 'elo_details.dart';
 import 'plans.dart';
 import '../widgets/glass_segments.dart';
 import '../widgets/exercise_photo.dart';
@@ -37,6 +39,25 @@ class History extends StatelessWidget {
   const History({super.key});
   @override
   Widget build(BuildContext context) => live(() {
+    final font = MediaQuery.textScalerOf(context).scale(16);
+    final compact = MediaQuery.sizeOf(context).height < 840;
+    final stacked =
+        font > 20 || (font > 16 && MediaQuery.sizeOf(context).width < 340);
+    final rowInset = stacked || MediaQuery.sizeOf(context).width < 340
+        ? Space.small
+        : Space.page;
+    final dateWidth = max(
+      38.0,
+      textWidth(
+        context,
+        '28',
+        Theme.of(context).textTheme.bodyMedium!.copyWith(
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+          fontFeatures: digits,
+        ),
+      ),
+    );
     final groups = <int, List<Session>>{};
     final ordered = diary.history.toList()
       ..sort(
@@ -53,63 +74,72 @@ class History extends StatelessWidget {
       [
         if (ordered.isEmpty) label('Завершённые тренировки появятся здесь.'),
         for (final g in groups.entries) ...[
-          gap(9),
+          gap(3),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Space.small,
+              runSpacing: Space.inset,
               children: [
-                Expanded(child: title('${months[g.key % 12]} ${g.key ~/ 12}')),
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: label(
-                      sessionsText(g.value.length),
-                      align: TextAlign.right,
-                    ),
-                  ),
-                ),
+                title('${months[g.key % 12]} ${g.key ~/ 12}'),
+                label(sessionsText(g.value.length)),
               ],
             ),
           ),
-          gap(16),
-          groupRows([
-            for (final w in g.value)
-              actionRow(
-                workoutName(w),
-                () => push(context, Summary(w.id)),
-                height: 65,
-                sub:
+          gap(compact ? 16 : 24),
+          groupRows(
+            [
+              for (final w in g.value)
+                actionRow(
+                  workoutName(w),
+                  () => push(context, Summary(w.id)),
+                  height: compact ? 58 : 65,
+                  horizontalPadding: rowInset,
+                  sub: [
                     '${w.work.length} ${plural(w.work.length, 'подход', 'подхода', 'подходов')}',
-                leading: SizedBox(
-                  width: 38,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      metric('${date(w.day).day}', size: 19),
-                      label(week[date(w.day).weekday - 1].toLowerCase()),
-                    ],
+                    if (stacked) durationText(w.seconds(0)),
+                  ].join('\n'),
+                  leading: SizedBox(
+                    width: dateWidth,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        metric('${date(w.day).day}', size: 19),
+                        label(week[date(w.day).weekday - 1].toLowerCase()),
+                      ],
+                    ),
                   ),
+                  trailing: stacked
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 83),
+                              child: Text(
+                                durationText(w.seconds(0)),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 15,
+                                ),
+                                textAlign: TextAlign.end,
+                              ),
+                            ),
+                            gap(6),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: muted,
+                              size: 20,
+                            ),
+                          ],
+                        ),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 83),
-                      child: label(
-                        durationText(w.seconds(0)),
-                        color: AppColors.text,
-                        align: TextAlign.end,
-                      ),
-                    ),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: muted,
-                      size: 20,
-                    ),
-                  ],
-                ),
-              ),
-          ], indent: 69),
+            ],
+            indent: rowInset + dateWidth + Space.page,
+            colors: AppColors.calendarGradient,
+          ),
           gap(12),
         ],
       ],
@@ -134,6 +164,7 @@ class History extends StatelessWidget {
           if (context.mounted) start(context, d, planned: plan, logged: true);
         },
         icon: Icons.calendar_month_outlined,
+        fontSize: 17,
         accent: true,
       ),
     );
@@ -148,7 +179,10 @@ class Summary extends StatelessWidget {
     final w = diary.history.where((e) => e.id == id).firstOrNull;
     if (w == null) return const SizedBox.shrink();
     final stats = Totals([w]);
-    final prs = records(diary.history).where((p) => p.session == w).toList();
+    final prs = records(
+      diary.history,
+      weight: diary.weight,
+    ).where((p) => p.session == w);
     final groups = <String, List<Peak>>{};
     for (final p in prs) {
       (groups[p.ex.id] ??= []).add(p);
@@ -156,91 +190,166 @@ class Summary extends StatelessWidget {
     return page(
       'Итоги тренировки',
       [
-        gap(4),
-        metric(workoutName(w), size: 26),
-        gap(4),
-        label(
-          [
-            stamp(w.day),
-            if (w.setup?.goal.isNotEmpty ?? false) w.setup!.goal,
-          ].join('  ·  '),
-          size: 15,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+          child: metric(
+            workoutName(w),
+            size:
+                MediaQuery.textScalerOf(context).scale(26) * 5.7 >
+                    MediaQuery.sizeOf(context).width -
+                        2 * (Space.page + Space.inset)
+                ? 24
+                : 26,
+          ),
         ),
-        gap(24),
+        gap(Space.inset),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.inset),
+          child: label(
+            [
+              '${MaterialLocalizations.of(context).formatShortMonthDay(date(w.day))} ${date(w.day).year}',
+              if (w.setup?.goal.isNotEmpty ?? false) w.setup!.goal,
+            ].join('  ·  '),
+            size: 15,
+          ),
+        ),
+        gap(26),
         box(
-          Column(
-            children: [
-              split(
-                stats.weighted > 0
-                    ? metricCell(
-                        'Объём',
-                        diary.weight(stats.volume),
-                        color: orange,
-                        size: 24,
-                      )
-                    : metricCell('Рабочие подходы', '${stats.sets}', size: 24),
-                metricCell('Время', durationText(w.seconds(0)), size: 24),
-              ),
-              const Divider(height: 28),
-              if (stats.weighted > 0)
-                split(
-                  metricCell('Рабочие подходы', '${stats.sets}', size: 24),
-                  metricCell('Повторения', '${stats.reps}', size: 24),
-                )
-              else
-                metricCell('Повторения', '${stats.reps}', size: 24),
-              if (w.plan != null)
-                stat(
-                  'План',
-                  diary.stopped(w.day)
-                      ? 'Пауза'
-                      : diary.passed(w)
-                      ? 'Зачтён'
-                      : 'Не выполнен',
-                ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const divider = Divider(height: 28);
+              final columnWidth = (constraints.maxWidth - 28) / 2;
+              final stacked =
+                  textWidth(
+                    context,
+                    'Длительность',
+                    const TextStyle(fontSize: 14),
+                  ) >
+                  columnWidth;
+              final volume = diary.weight(stats.volume);
+              const volumeStyle = TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                fontFeatures: digits,
+              );
+              final volumeSize =
+                  stacked || MediaQuery.textScalerOf(context).scale(24) > 24
+                  ? 24.0
+                  : (24 * columnWidth / textWidth(context, volume, volumeStyle))
+                        .clamp(18.0, 24.0)
+                        .floorToDouble();
+              Widget pair(Widget left, Widget right) => stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [left, divider, right],
+                    )
+                  : split(left, right);
+              final sets = metricCell(
+                'Рабочие подходы',
+                '${stats.sets}',
+                size: 24,
+              );
+              final reps = metricCell('Повторения', '${stats.reps}', size: 24);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  pair(
+                    stats.weighted > 0
+                        ? metricCell(
+                            'Тоннаж',
+                            volume,
+                            color: orange,
+                            size: volumeSize,
+                          )
+                        : sets,
+                    metricCell(
+                      'Длительность',
+                      durationText(w.seconds(0)),
+                      size: 24,
+                    ),
+                  ),
+                  divider,
+                  if (stats.weighted > 0) pair(sets, reps) else reps,
+                  if (w.plan != null)
+                    stat(
+                      'План',
+                      diary.stopped(w.day)
+                          ? 'Пауза'
+                          : diary.passed(w)
+                          ? 'Зачтён'
+                          : 'Не выполнен',
+                    ),
+                ],
+              );
+            },
           ),
         ),
         if (w.note.isNotEmpty) ...[gap(), Text(w.note)],
+        if (store.sport != null ||
+            (w.work.any((a) => a.eloV2) && diary.periods.isNotEmpty))
+          WorkoutRating(w),
         if (groups.isNotEmpty) ...[
-          section('Личные рекорды'),
+          section('Личные рекорды', top: Space.section, bottom: Space.page),
           groupRows([
             for (final (i, peaks) in groups.values.indexed)
               ExpansionTile(
                 key: PageStorageKey('record-$id-$i'),
+                shape: const Border(),
                 initiallyExpanded: i == 0,
                 leading: Icon(
                   Icons.emoji_events_outlined,
                   color: i == 0 ? AppColors.yellow : muted,
                 ),
-                title: Text(peaks.first.ex.name),
+                title: Text(
+                  peaks.first.ex.name,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 children: [
                   for (final p in peaks)
-                    stat(
-                      p.type,
-                      p.unit == 'g'
-                          ? diary.weight(p.value)
-                          : '${p.value} ${p.unit}',
-                      color: green,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: stat(
+                        p.reps != null && p.previous != null
+                            ? '${p.label} · +${diary.weight(p.value - p.previous!)}'
+                            : p.label,
+                        p.unit == 'g'
+                            ? diary.weight(p.value)
+                            : '${p.value} ${p.unit}',
+                        color: green,
+                      ),
                     ),
                 ],
               ),
-          ]),
+          ], colors: AppColors.calendarGradient),
         ],
-        section('Подходы'),
+        section('Подходы', top: Space.section, bottom: Space.page),
         for (final (index, m) in w.moves.indexed) ...[
-          gap(8),
+          if (index > 0) gap(Space.small),
           box(
             ExpansionTile(
               key: PageStorageKey('move-$id-$index'),
-              leading: ExercisePhoto(m.ex, size: 48),
-              title: Text(m.ex.name),
-              subtitle: label(
-                [
-                  m.sets.isEmpty ? 'Пропущено' : workingSets(m.work.length),
-                  if (m.work.lastOrNull case final a?) setText(m.ex, a),
-                ].join('  ·  '),
+              shape: const Border(),
+              leading: ExercisePhoto(m.ex, size: 52),
+              title: Text(
+                m.ex.name,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Wrap(
+                spacing: Space.field,
+                runSpacing: Space.inset,
+                children: [
+                  label(
+                    m.sets.isEmpty ? 'Пропущено' : workingSets(m.work.length),
+                  ),
+                  if (m.work.lastOrNull case final a?) label(setText(m.ex, a)),
+                ],
               ),
               tilePadding: const EdgeInsets.symmetric(
                 horizontal: 14,
@@ -260,7 +369,7 @@ class Summary extends StatelessWidget {
                         ? "Разминка"
                         : a.control
                         ? "Контроль"
-                        : "Рабочий"}${a.effort == null ? "" : " · ${a.effort!.title} усилие"}${a.assisted ? " · с помощью" : ""}${a.note.isEmpty ? "" : " · ${a.note}"}',
+                        : "Рабочий"}${a.effort == null ? "" : " · ${a.effort!.title} усилие"}${a.assisted ? " · с помощью или неполный" : ""}${a.conditions.map((v) => " · $v").join()}${a.note.isEmpty ? "" : " · ${a.note}"}',
                     setText(m.ex, a),
                   ),
               ],
@@ -367,6 +476,7 @@ class _WorkoutState extends State<Workout> {
   }
 
   Widget exercise(int index, Move m, int position) {
+    final compact = MediaQuery.sizeOf(context).height < 840;
     final last = m.work.lastOrNull;
     final subtitle = [
       if (m.target > 0)
@@ -381,10 +491,10 @@ class _WorkoutState extends State<Workout> {
     ];
     return Padding(
       key: ObjectKey(m),
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GlassPanel(
+      padding: EdgeInsets.only(bottom: compact ? 8 : 10),
+      child: contentPanel(
         onTap: () => openMove(index),
-        padding: const EdgeInsets.fromLTRB(6, 12, 2, 12),
+        padding: EdgeInsets.symmetric(vertical: compact ? 7 : 12),
         child: Row(
           children: [
             if (!m.finished)
@@ -411,7 +521,7 @@ class _WorkoutState extends State<Workout> {
                   size: 19,
                 ),
               ),
-            ExercisePhoto(m.ex, size: 40),
+            ExercisePhoto(m.ex, size: 42),
             gap(8),
             Expanded(
               child: Column(
@@ -421,14 +531,14 @@ class _WorkoutState extends State<Workout> {
                     m.ex.name,
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: m.finished ? muted : Colors.white,
                     ),
                   ),
-                  gap(5),
+                  gap(3),
                   label(
                     subtitle.join('  ·  '),
-                    size: 13,
+                    size: 14,
                     color: last == null ? muted : orange,
                   ),
                   if (m.target > 0) ...[
@@ -474,30 +584,89 @@ class _WorkoutState extends State<Workout> {
   }
 
   Future<void> finish() async {
-    if (w.work.isEmpty) {
+    var session = w;
+    if (session.work.isEmpty) {
       hint('Добавьте хотя бы один рабочий подход');
       return;
     }
     final duration = TextEditingController(
-      text: editing == null && w.logged
+      text: editing == null && session.logged
           ? ''
-          : clock(w.seconds(widget.now()).clamp(1, 604799)),
+          : clock(session.seconds(widget.now()).clamp(1, 604799)),
     );
     String? error;
+    var saving = false;
+    var notice = trainingNotice(session, widget.now());
+    Future<void> save(BuildContext c, VoidCallback update) async {
+      if (saving || ModalRoute.of(c)?.isCurrent != true) return;
+      final parts = duration.text
+          .split(':')
+          .map((s) => int.tryParse(s) ?? -1)
+          .toList();
+      if (parts.length != 3 ||
+          parts.any((v) => v < 0) ||
+          parts[0] > 167 ||
+          parts[1] > 59 ||
+          parts[2] > 59 ||
+          parts.every((v) => v == 0)) {
+        error = 'Пример длительности: 00:45:00';
+        update();
+        return;
+      }
+      final sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      session = w;
+      saving = true;
+      FocusScope.of(c).unfocus();
+      update();
+      final ok = await store.change((j) {
+        if (editing == null) {
+          j.finish(session, sec, widget.now());
+        } else {
+          session.end = session.start + session.pausedMs + sec * 1000;
+          j.history[j.history.indexWhere((x) => x.id == session.id)] = session;
+        }
+      });
+      if (!mounted) return;
+      if (!ok) {
+        if (!c.mounted) return;
+        saving = false;
+        setState(() => session = w); // Rollback replaced the draft.
+        error = 'Не удалось сохранить тренировку. Повторите попытку.';
+        update();
+        return;
+      }
+      if (c.mounted) close(c);
+      if (editing != null) {
+        close(context);
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => Summary(session.id)),
+        );
+      }
+    }
+
     await sheet<void>(
       context,
       editing == null ? 'Завершить тренировку' : 'Сохранить изменения',
       (c, update) => [
-        label('${stamp(w.day)} · ${workingSets(w.work.length)}'),
-        if (editing != null && w.plan == null)
+        label('${stamp(session.day)} · ${workingSets(session.work.length)}'),
+        if (notice != null) ...[
+          gap(Space.small),
+          label(notice!, color: orange),
+        ],
+        if (editing != null && session.plan == null)
           item('Изменить дату', () async {
-            final picked = await pickDay(c, w.day);
+            final picked = await pickDay(c, session.day);
             if (picked != null && c.mounted) {
-              setState(() => w.changeDay(picked));
+              setState(() => session.changeDay(picked));
+              notice = trainingNotice(session, widget.now());
               update();
             }
           }, icon: Icons.calendar_month_outlined),
-        if (w.logged || w.day != today() || w.seconds(widget.now()) > 14400)
+        if (session.logged ||
+            session.day != today() ||
+            session.seconds(widget.now()) > 14400)
           label('Уточните фактическое время занятия', color: orange),
         gap(),
         field(duration, 'Длительность · чч:мм:сс'),
@@ -505,49 +674,13 @@ class _WorkoutState extends State<Workout> {
           label('Рекорды, статистика и рейтинг будут пересчитаны.'),
         if (error != null) label(error!, color: red),
         gap(),
-        action('Сохранить', () async {
-          final parts = duration.text
-              .split(':')
-              .map((s) => int.tryParse(s) ?? -1)
-              .toList();
-          if (parts.length != 3 ||
-              parts.any((v) => v < 0) ||
-              parts[0] > 167 ||
-              parts[1] > 59 ||
-              parts[2] > 59 ||
-              parts.every((v) => v == 0)) {
-            error = 'Пример длительности: 00:45:00';
-            update();
-            return;
-          }
-          final sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-          final session = w;
-          final ok = await store.change((j) {
-            if (editing == null) {
-              j.finish(session, sec, widget.now());
-            } else {
-              session.end = session.start + session.pausedMs + sec * 1000;
-              j.history[j.history.indexWhere((x) => x.id == session.id)] =
-                  session;
-            }
-          });
-          if (!mounted || !c.mounted) return;
-          if (!ok) {
-            error = 'Не удалось сохранить тренировку. Повторите попытку.';
-            update();
-            return;
-          }
-          close(c);
-          if (editing != null) {
-            close(context);
-          } else {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => Summary(session.id)),
-            );
-          }
-        }),
+        action(
+          'Сохранить',
+          saving ? null : () => save(c, update),
+          busy: saving,
+        ),
       ],
+      locked: () => saving,
     );
   }
 
@@ -555,6 +688,7 @@ class _WorkoutState extends State<Workout> {
   Widget build(BuildContext context) {
     if (editing == null && diary.draft == null) return const SizedBox.shrink();
     final liveSession = editing == null && !w.logged;
+    final compact = MediaQuery.sizeOf(context).height < 840;
     final order = [
       ...w.moves.where((m) => !m.finished),
       ...w.moves.where((m) => m.finished),
@@ -602,7 +736,13 @@ class _WorkoutState extends State<Workout> {
         ],
       ),
       bottomNavigationBar: dockAction(
-        action(finishLabel, finish, icon: Icons.flag_outlined, accent: true),
+        action(
+          finishLabel,
+          finish,
+          icon: Icons.flag_outlined,
+          accent: true,
+          fontSize: 17,
+        ),
       ),
       body: SafeArea(
         bottom: false,
@@ -622,34 +762,50 @@ class _WorkoutState extends State<Workout> {
                   header: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          if (setup != null && setup.marker != Marker.none) ...[
-                            Icon(
-                              Icons.circle,
-                              size: 12,
-                              color: markerColor(setup.marker),
-                            ),
-                            gap(9),
-                          ],
-                          Expanded(child: metric(workoutName(w), size: 25)),
-                        ],
-                      ),
-                      gap(5),
-                      label(
-                        '${stamp(w.day)}  ·  ${two(when.hour)}:${two(when.minute)}${(setup?.goal.isNotEmpty ?? false) ? '  ·  ${setup!.goal}' : ''}',
-                      ),
-                      if (w.plan != null)
-                        label(
-                          'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
-                          color: orange,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.inset,
                         ),
-                      gap(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                if (setup != null &&
+                                    setup.marker != Marker.none) ...[
+                                  Icon(
+                                    Icons.circle,
+                                    size: 12,
+                                    color: markerColor(setup.marker),
+                                  ),
+                                  gap(9),
+                                ],
+                                Expanded(
+                                  child: metric(
+                                    workoutName(w),
+                                    size: compact ? 21 : 25,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            gap(5),
+                            label(
+                              '${stamp(w.day)}  ·  ${two(when.hour)}:${two(when.minute)}${(setup?.goal.isNotEmpty ?? false) ? '  ·  ${setup!.goal}' : ''}',
+                            ),
+                            if (w.plan != null)
+                              label(
+                                'Для зачёта: ${diary.slot(w.day)!.count(w)} из ${diary.slot(w.day)!.requiredSets}',
+                                color: orange,
+                              ),
+                          ],
+                        ),
+                      ),
                       heading(
                         'Упражнения',
                         '${stats.sets} ${plural(stats.sets, 'подход', 'подхода', 'подходов')}',
+                        top: compact ? Space.page : 26,
+                        bottom: Space.field,
                       ),
-                      gap(6),
                       if (w.moves.isEmpty) ...[
                         label(
                           'Добавьте упражнение, чтобы записать первый подход.',
@@ -679,27 +835,34 @@ class _WorkoutState extends State<Workout> {
                   footer: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      gap(5),
                       action(
                         'Добавить упражнение',
                         add,
                         icon: Icons.add,
+                        height: 52,
+                        background: AppColors.panel,
                         primary: false,
                       ),
-                      gap(22),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        runSpacing: 10,
-                        spacing: 10,
-                        children: [
-                          if (stats.weighted > 0)
-                            metricCell('Тоннаж', diary.weight(stats.volume)),
-                          metricCell('Повторения', '${stats.reps}'),
-                          if (_averageEffort(w.work) case final effort?)
-                            metricCell('Усилие', effort),
-                        ],
+                      gap(compact ? 12 : 22),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.inset,
+                        ),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          runSpacing: Space.small,
+                          spacing: Space.small,
+                          children: [
+                            if (stats.weighted > 0)
+                              metricCell('Тоннаж', diary.weight(stats.volume)),
+                            metricCell('Повторения', '${stats.reps}'),
+                            if (_averageEffort(w.work) case final effort?)
+                              metricCell('Усилие', effort),
+                          ],
+                        ),
                       ),
-                      gap(20),
-                      if (w.note.isNotEmpty) label(w.note),
+                      if (w.note.isNotEmpty) ...[gap(20), label(w.note)],
                     ],
                   ),
                 ),

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PEAK-IT · Что останется после сезона</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1316;--surface:#161e22;--line:#354249;--soft:#b6c3ca;--green:#c6f66c;--text:#f4f6f7;--peach:#f7b67f}
+*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg);font:15px/1.53 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:1160px;margin:auto;padding:30px 24px 60px}
+header,.row,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}a{color:#a7d6fc;text-underline-offset:3px}a:hover{color:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,4.2vw,48px);letter-spacing:-.043em;font-weight:720;line-height:1.13;margin:9px 0 10px}
+h2{font-size:22px;letter-spacing:-.03em;line-height:1.25}h3{font-size:16px;letter-spacing:-.01em}p{color:var(--soft)}p+p{margin-top:9px}small,.small{font-size:13px;color:var(--soft)}
+.kicker{letter-spacing:.14em;text-transform:uppercase;font-size:12px;font-weight:700;color:var(--green)}
+.grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:15px}.panel{padding:21px;border-radius:17px;border:1px solid var(--line);background:var(--surface);min-width:0}
+.flow>*+*{margin-top:15px}.separate{padding-top:15px;border-top:1px solid var(--line)}
+input,button,select{font:inherit;color:var(--text);accent-color:var(--green);min-width:0;max-width:100%}input[type=range]{width:100%;margin:7px 0 0;cursor:pointer}
+output{color:var(--green);font-weight:680;white-space:nowrap}button,select{cursor:pointer;background:#233038;border:1px solid #48565e;border-radius:9px;padding:8px 11px;font-size:14px}
+button:hover,select:hover{border-color:var(--green)}:focus-visible{outline:2px solid var(--green);outline-offset:3px}label{display:block;color:#dfe6e9;font-size:14px}select{display:block;width:100%;margin-top:7px}
+label .row{flex-wrap:nowrap}button{padding:6px 9px}.group{display:grid;gap:12px}
+.keyfig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.keyfig>div{background:#101618;border-radius:11px;padding:12px}.keyfig b{display:block;font-size:clamp(22px,2.4vw,32px);line-height:1.15;letter-spacing:-.035em;margin-top:3px}
+.good{color:var(--green)}.warn{color:var(--peach)}.callout{background:#1d2b24;border-left:3px solid var(--green);padding:12px 15px;border-radius:3px 11px 11px 3px;color:#dcecdc}
+.keys{justify-content:flex-start;gap:7px 17px;font-size:13px;color:var(--soft)}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;background:var(--c)}#chart svg{display:block;width:100%}svg text{font:12px system-ui;fill:var(--soft)}
+.scroll{overflow:auto}table{border-collapse:collapse;font-size:14px;width:100%;white-space:nowrap;text-align:right}td,th{padding:11px 9px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--soft);font-weight:550}td:first-child,th:first-child{text-align:left;padding-left:1px}td:last-child,th:last-child{padding-right:2px}tbody tr:last-child td{border-bottom:0}td b{color:var(--green)}.space{margin-top:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sectionTitle{margin:32px 0 14px}article p,.refs p{margin-top:6px}article p{font-size:14px}.refs{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px}.refs div{border-top:1px solid var(--line);padding-top:12px}
+.refs p{font-size:14px}summary{cursor:pointer;font-size:17px;font-weight:650}summary+p{margin-top:12px}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.group{grid-template-columns:1fr 1fr;gap:14px 22px}.config .hint{display:none}}
+@media(max-width:680px){main{padding:20px 11px 35px}.panel{padding:15px}.two,.refs,.group{grid-template-columns:1fr}.group{gap:11px}.keyfig{grid-template-columns:1fr;gap:6px}.keyfig>div{display:flex;align-items:center;justify-content:space-between;padding:8px 10px}.keyfig b{margin-top:0;font-size:21px}.keys{gap:6px 12px}.row{gap:7px}h2{font-size:20px}.small{font-size:12px}body{font-size:14px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><div class="kicker">PEAK-IT &nbsp; / &nbsp; Исследование рейтинга</div>
+ <h1>Что останется после сезона</h1>
+ <p>Пять вариантов для одной истории тренировок. Кварталы заканчиваются в марте, июне, сентябре и декабре.</p></div>
+</header>
+<div class="grid">
+<section class="panel config flow">
+ <div class="row"><h2>Параметры</h2><button id="reset">Исходные</button></div>
+ <p class="small">Первый год · 156 свободных занятий по расписанию с вероятностью пропуска 15%. За пропуски без программы штрафа нет.</p>
+ <div class="group" id="settings">
+  <label><span class="row">Силовые очки <output id="vstrength"></output></span><input id="strength" type="range" min="0" max="12720" step="1"></label>
+  <label>Со второго года<select id="mode">
+   <option value="same">План через день</option><option value="free">Те же дни без программы</option><option value="pause">Третий год на паузе</option>
+  </select></label>
+  <label><span class="row">Вероятность пропуска <output id="vp"></output></span><input id="p" type="range" min="0" max="80" step="1"></label>
+  <label><span class="row">Повторный пропуск <output id="vrepeat"></output></span><input id="repeat" type="range" min="0" max="80" step="1"></label>
+ </div>
+ <h3 class="separate">Сколько оставлять</h3>
+ <div class="group" id="adjust">
+  <label><span class="row">Единая доля <output id="vshare"></output></span><input id="share" type="range" min="0" max="100" step="5"></label>
+  <label><span class="row">Свободная · из 15 <output id="vfree"></output></span><input id="free" type="range" min="1" max="14" step="1"></label>
+  <label><span class="row">По плану · из 20–30 <output id="vplan"></output></span><input id="plan" type="range" min="1" max="19" step="1"></label>
+ </div>
+ <p class="small">Доля влияет на синюю строку. Фиксированные суммы влияют на зелёную и оранжевую строки. Начисление в день тренировки одинаковое во всех вариантах.</p>
+</section>
+<section class="panel flow">
+ <div class="row"><h2>Баланс после каждого сброса</h2><span class="small">10 лет · 40 кварталов</span></div>
+ <div class="keyfig" aria-live="polite">
+  <div><small>За 2-й год · занятия</small><b id="yrgross"></b></div>
+  <div><small>За 2-й год · штрафы</small><b id="yrfees" class="warn"></b></div>
+  <div><small>После 2 лет · фикс.</small><b id="yrbalance" class="good"></b></div>
+ </div>
+ <div id="chart"></div>
+ <div class="keys" id="keys"></div>
+ <div class="scroll"><table>
+  <thead><tr><th>Правило</th><th>2 года, до</th><th>После</th><th>5 лет</th><th>10 лет</th></tr></thead>
+  <tbody id="comparison"></tbody>
+ </table></div>
+ <p class="small">«До» показывает конец декабря второго года. Остальные столбцы показывают утро 1 января до новых начислений. Значения округлены. На телефоне таблицы можно прокручивать.</p>
+ <p id="verdict" class="callout"></p>
+</section>
+</div>
+<section class="panel space flow">
+ <div class="row"><h2>Одна посещаемость, два режима</h2><span class="small">За второй год, без изменения силы</span></div>
+ <p id="attendance"></p>
+ <div class="scroll"><table><thead><tr><th>Сколько даёт год</th><th>По программе</th><th>Свободные</th><th>Разница в пользу плана</th></tr></thead><tbody id="vs"></tbody></table></div>
+ <p id="cutoff" class="small"></p>
+</section>
+<h2 class="sectionTitle">Как меняется ценность одной тренировки</h2>
+<section class="panel flow">
+ <p>В варианте с переносом одна часть остаётся за пределами сезонного сброса. От остатка в начале каждого квартала сохраняется половина. В варианте без переноса достаточно прочитать первый и последний столбцы с очками.</p>
+ <div class="scroll"><table><thead><tr><th>Тренировка</th><th>Сразу</th><th>После 1 сброса</th><th>После 2</th><th>После 4</th><th>Остаётся постоянно</th></tr></thead><tbody id="timeline"></tbody></table></div>
+ <p class="small">Штраф способен уменьшить общий рейтинг независимо от срока жизни награды. Указана ценность одной записи без других событий. Дробные единицы сохраняются в расчёте.</p>
+</section>
+<h2 class="sectionTitle">Что именно проверяем</h2>
+<div class="two">
+ <article class="panel flow">
+  <h3>1 · Полное списание наград</h3>
+  <p>Действующий проект квартального сброса. Уходят все начисления за квартал, включая свободные занятия, бонусы и +8 за соседние даты. Списанные штрафы не возвращаются. Даже идеальный квартал не поднимает стартовый баланс следующего.</p>
+  <h3>2 · Единая доля</h3>
+  <p>Оставляем выбранный процент от каждой новой награды один раз. В следующих кварталах эту долю больше не сокращаем. Схема проста, но при полных штрафах план может уступать свободным тренировкам.</p>
+  <h3 class="good">3 · Фиксированная часть</h3>
+  <p>Из каждой дневной награды выделяем целое число очков, которое не сгорает в начале квартала. Остальная часть сгорает один раз. Стартовый пример оставляет 3 из 15 за свободную, 11 из 20–30 за план и 1 из 8 за соседний день. Эти очки уже входят в начисление.</p>
+ </article>
+ <article class="panel flow">
+  <h3 class="warn">4 · Фиксированная часть и перенос</h3>
+  <p>Используем те же постоянные очки. Из всей временной части, включая остаток прошлых сезонов, сгорает половина. Это смягчает разницу между тренировками 31 марта и 1 апреля. Долгосрочный рост при идеальной посещаемости сохраняется.</p>
+  <h3>5 · Половина положительного остатка</h3>
+  <p>Из баланса сверх текущей силы на границе квартала вычитается половина. При нулевой или отрицательной разнице ничего не списывается. Эта модель ограничивает долгосрочный рост. Штрафы остаются в истории, но со временем ослабевает их влияние на положительный остаток. Это отдельное изменение правил.</p>
+  <p class="small separate">Везде общая нижняя граница равна нулю. Прежняя серия планов, череда пропусков и вчерашний зачёт переходят в новый квартал. Отдельная награда за рекорд не сгорает из-за смены сезона.</p>
+ </article>
+</div>
+<h2 class="sectionTitle">Какой вариант я бы проверил первым</h2>
+<section class="panel flow">
+ <h3 class="good">Оставлять целую часть каждого начисления один раз</h3>
+ <p>При исходных настройках из 15 ELO за свободный день останутся 3, из 20–30 за выполненный план — 11, из 8 за соседний день — 1. В первом году это около 398 сохранённых ELO. Во втором за выполненные планы закрепляется около 1 487 ELO, штрафы составляют около 1 027. Вместе с вкладом силы 4 134 получается примерно 4 993 ELO после второго года. Суммы рассчитаны до округления.</p>
+ <p>Три очка за свободный день дают ориентир около 400 за первый год, сравнимый с максимальной ценой одного основного упражнения. Плановому дню нужно дополнительно покрыть в среднем 1 027 / 135 ≈ 7,6 очка штрафов. Отсюда ставка 11. Одно очко за соседнюю дату позволяет семи дням подряд с обычной свободной тренировкой в начале оставить столько же, сколько трём свободным занятиям через день. Это расчётная настройка для пилота.</p>
+ <p>Не уменьшайте одну и ту же постоянную часть при каждом следующем сбросе. Если из 100 каждый раз оставлять 40%, после четырёх сбросов получится 2,56. При разовом закреплении 40 из 100 все 40 продолжат учитываться и через год, если нет других списаний.</p>
+ <p>До закрытия квартала полезно показать две суммы — сколько сгорит и сколько останется. После закрытия сохранить в профиле историю всех сезонов, лучшие результаты и общее число зачётных дней. В зачёт идут оба вида тренировки, одна награда за дату. Если приоритетом остаётся сравнение силы, показывайте силовой результат и общий ELO рядом.</p>
+</section>
+<h2 class="sectionTitle">Где модель может подвести</h2>
+<section class="panel flow">
+ <h3>Стаж может перевесить силу</h3>
+ <p id="inflation"></p>
+ <h3>Лёгкая программа может стать способом набора рейтинга</h3>
+ <p>При выполнении короткого плана из одного подхода уже положена обычная награда. Высокая постоянная часть усиливает этот стимул. До выпуска проверьте, как меняется доля планов на 1–2 подхода, и сохраните право на действительно короткие занятия.</p>
+ <h3>Пропущенная запись может повысить рейтинг</h3>
+ <p>Планы в понедельник и среду со старта дают 20 + 21. Если записать ещё и свободную тренировку во вторник, получится 20 + 8 + 8. При исходных фиксированных долях после сброса останется 22 против 13. Это эффект правила соседних дней. При тесте сезонных моделей его лучше измерить отдельно.</p>
+ <h3>Что проверить перед выбором</h3>
+ <p>Сравнить варианты на одних и тех же обезличенных дневниках за четыре квартала. Посмотреть долю вернувшихся за 14 дней после смены сезона, отказ от программы, пропуски записей в конце квартала и долю рейтинга, которую даёт стаж. Отдельно сравнить новичков и опытных спортсменов. По одним записям нельзя различить пропуск занятия и пропуск записи.</p>
+</section>
+<h2 class="sectionTitle">Что известно из исследований и практики</h2>
+<section class="panel refs">
+ <div><h3>Календарная граница может помочь начать</h3><p>В данных 11 912 посетителей университетского спортзала вероятность визита в начале месяца была на 14,4% выше базовой. В работе не измеряли эффект списания баллов.</p>
+ <a href="https://faculty.wharton.upenn.edu/wp-content/uploads/2014/06/Dai_Fresh_Start_2014_Mgmt_Sci.pdf">Dai, Milkman и Riis, 2014 · исследование 2</a></div>
+ <div><h3>Люди по-разному реагируют на сброс</h3><p>В работе о сбросе показателей слабые предыдущие результаты и сильные давали противоположную реакцию. Особенно важно различать неожиданный сброс в исследовании и заранее известную дату в приложении.</p>
+ <a href="https://doi.org/10.1016/j.obhdp.2018.06.002">Dai, 2018 · сброс показателей</a></div>
+ <div><h3>За возвращение тоже стоит поощрять</h3><p>Среди 54 программ для 61 293 клиентов залов лучший результат по посещаемости показала программа с небольшой наградой за возвращение после пропуска. Через четыре недели после окончания значимый эффект сохранялся лишь у 8% программ.</p>
+ <a href="https://pubmed.ncbi.nlm.nih.gov/34880497/">Milkman и соавторы, Nature, 2021</a></div>
+ <div><h3>Видимая серия влияет на следующий выбор</h3><p>В эксперименте с одинаковой историей упражнений продолжение силового задания выбрали 66,23% при отображении целой серии против 57,86% при её разрыве. Измерялся ближайший выбор.</p>
+ <a href="https://doi.org/10.1093/jcr/ucac029">Silverman и Barasch · эксперимент 2</a></div>
+ <div><h3>У очков и уровня могут быть разные сроки</h3><p>В испытании BE ACTIVE недельные очки обновлялись, уровень зависел от прошлой недели. В группе геймификации разница с контролем за год составила 538 шагов в день. В исследовании оценивали комплекс мер у людей с высоким сердечно-сосудистым риском.</p>
+ <a href="https://doi.org/10.1161/CIRCULATIONAHA.124.069531">Fanaroff и соавторы, Circulation, 2024</a></div>
+ <div><h3>Размер эффекта стоит проверять</h3><p>Метаанализ 36 испытаний с 10 079 участниками оценил среднюю разницу в числе шагов в 489 за день. Точные ставки для силового рейтинга из этих данных вывести нельзя.</p>
+ <a href="https://www.sciencedirect.com/science/article/pii/S2589537024003778">Обзор испытаний геймификации, 2024</a></div>
+ <div><h3>Спортивные рейтинги уменьшают вес старых результатов</h3><p>World Curling в сезоне 2026/27 поэтапно снижает вес прошлого сезона от 100% до нуля. В гольфе OWGR полная ценность сохраняется 13 недель, а затем снижается 91 неделю. Параметры их рейтингов решают другие задачи.</p>
+ <a href="https://worldcurling.org/teamrankings/ranking-calculations-four-player/">World Curling</a> · <a href="https://www.owgr.com/how-the-ranking-works">OWGR</a></div>
+ <div><h3>Память о занятиях и текущая форма совместимы</h3><p>Strava считает Local Legend на скользящем окне в 90 дней и отдельно хранит значки пройденных испытаний. parkrun отмечает суммарное число участий. В PEAK-IT можно оставить личный счётчик зачётных дней и историю сезонов навсегда.</p>
+ <a href="https://support.strava.com/en-us/articles/15401751-what-is-the-local-legend-achievement-on-strava">Strava</a> · <a href="https://support.strava.com/en-us/articles/15402068-the-strava-trophy-case">Награды</a> · <a href="https://volunteer.parkrun.com/hc/en-us/articles/16857826976402-2-10-Milestones">parkrun</a></div>
+ <div><h3>Затраты на повторный набор очков</h3><p>В описании сезона 2025 года Riot объяснила переход на один крупный сброс в год в том числе усталостью игроков от частых сбросов. Это обратная связь по другой категории продукта. Для PEAK-IT она подсказывает проверять реакцию на потерю видимого результата.</p>
+ <a href="https://www.leagueoflegends.com/en-us/news/dev/dev-ranked-update-season-one-2025/">Riot Games · разбор системы рангов</a></div>
+ <div><h3>Опыт одного пользователя</h3><p>В обсуждении Peloton автор рассказал о разочаровании после обрыва серии на 332-м дне и о том, как помогло внимание к другим результатам. Одна история иллюстрирует риск, но не показывает его частоту.</p>
+ <a href="https://www.reddit.com/r/pelotoncycle/comments/1rck1s7">Сообщество Peloton · обсуждение серии</a></div>
+</section>
+<details class="panel space">
+ <summary>Как воспроизвести расчёт и что означают числа</summary>
+ <p>Для сопоставимости вклад силы задан постоянным. Исходные 4 134 ELO предполагают, что все 36 упражнений подтверждены на относительной ступени жима 97,5 кг при массе 90 кг. Из одного жима это не следует. Баланс первого года показан при той же силе для сравнения моделей.</p>
+ <p>В первом году по 39 свободных занятий в квартал, между занятиями есть перерыв. Во втором году 183 даты через день с 1 января 2026 года, по кварталам 45, 46, 46 и 46 дат. В первый раз и после выполнения действует верхняя вероятность пропуска, после любого пропуска — нижняя. Награда за план равна 20 плюс число предшествующих выполнений подряд до 10. Штраф за первый пропуск равен 20, за следующие 30. Использовано точное распределение состояний серии. Все упражнения удовлетворяют условию зачёта.</p>
+ <p>В третьем и следующих годах повторяются средние кварталы второго года для сопоставимости. В режиме паузы третий год проходит без начислений и штрафов, в четвёртом продолжается прежний сценарий. Сроки подтверждения силовых результатов, смена категории и ручные операции исключены. Модель проверяет только правила рейтинга.</p>
+ <p>Модель применяет сезонные формулы к математическим ожиданиям за квартал. Возле нуля и в варианте с переносом половины положительного остатка средний расчёт может отличаться от среднего по отдельным дневникам. Для расчёта в приложении нижнюю границу следует применять после каждой операции. За день учитывается только самая поздняя версия награды. Части награды не начисляются повторно.</p>
+ <p>Дополнительная проверка исходных ставок на 100 000 случайных историй дала для фиксированной части диапазон от 4 694 до 5 282 ELO в центральных 90% случаев после второго года. На тех же датах план выиграл у свободного режима примерно в 64% историй. Эта проверка относится только к исходным параметрам.</p>
+</details>
+<footer class="space small">Исследование PEAK-IT · 27 декабря 2026 года. Калькулятор использует только введённые параметры и работает без сети. Ссылки открывают первоисточники. Правила приложения не изменены.</footer>
+</main>
+<script>
+const models=[
+ ['burn','Полное списание','#afbecb'],
+ ['part','Единая доля','#66c2ff'],
+ ['fixed','Фиксированная часть','#c6f66c'],
+ ['slow','Фиксированная часть + перенос','#f7b67f'],
+ ['net','Половина остатка','#c3a7ff']
+]
+const qsize=[45,46,46,46]
+const sum=a=>a.reduce((s,n)=>s+n,0)
+// State -1 follows a miss, 0 is the first opportunity, 10 includes longer runs.
+function planned(p,repeat){
+ let states=new Map([[0,1]])
+ return qsize.map(count=>{
+  let wins=0,gross=0,fees=0
+  for(let i=0;i<count;i++){
+   const next=new Map()
+   const add=(k,v)=>next.set(k,(next.get(k)||0)+v)
+   for(const [s,v] of states){
+    const loss=v*(s===-1?repeat:p),win=v-loss,bonus=Math.max(0,s)
+    wins+=win
+    gross+=win*(20+bonus)
+    fees+=loss*(s===-1?30:20)
+    add(-1,loss)
+    add(Math.min(10,bonus+1),win)
+   }
+   states=next
+  }
+  return {count,wins,gross,fees,type:'plan'}
+ })
+}
+function unplanned(count,wins){
+ return {count,wins,gross:15*wins,fees:0,type:'free'}
+}
+const defaults={strength:4134,p:30,repeat:15,share:40,free:3,plan:11,mode:'same'}
+function forecast(opt){
+ const {strength,p,repeat,share,free,plan,mode}=opt
+ const a=planned(p/100,repeat/100)
+ const chosen=mode==='free'?a.map(x=>unplanned(x.count,x.wins)):a
+ const first=qsize.map(()=>unplanned(39,39*.85))
+ const season=first.concat(chosen)
+ for(let year=3;year<=10;year++){
+   if(mode==='pause'&&year===3)season.push(...qsize.map(()=>unplanned(0,0)))
+   else season.push(...chosen)
+ }
+ const results={}
+ for(const [key] of models){
+  let balance=strength,temp=0
+  results[key]=season.map(({type,gross,fees,wins},i)=>{
+   const open=balance
+   const before=Math.max(0,open+gross-fees)
+   let removed
+   const fixed=wins*(type==='free'?free:plan)
+   if(key==='burn')removed=gross
+   if(key==='part')removed=gross*(1-share/100)
+   if(key==='fixed')removed=gross-fixed
+   if(key==='slow'){
+    const eligible=temp+gross-fixed
+    removed=eligible/2
+    temp=Math.min(eligible/2,Math.max(0,before-removed))
+   }
+   if(key==='net')removed=Math.max(0,before-strength)/2
+   removed=Math.min(before,removed)
+   balance=before-removed
+   return {i,open,before,removed,balance,gross,fees,wins}
+  })
+ }
+ return {results,annual:chosen,planYear:a}
+}
+
+const $=id=>document.getElementById(id)
+const num=x=>Math.round(x).toLocaleString('ru-RU')
+const dec=x=>x.toLocaleString('ru-RU',{maximumFractionDigits:2})
+const signed=x=>Math.round(x)>0?'+'+num(x):Math.round(x)<0?'−'+num(-x):'0'
+const mark=color=>'<i style="--c:'+color+'"></i>'
+const names=opt=>({burn:'Полное списание',part:'Навсегда '+opt.share+'%',fixed:'Фиксированная часть',slow:'Фикс. + перенос ½',net:'½ остатка'})
+function draw(rows,strength){
+ const w=Math.max(280,$('chart').clientWidth),h=248,right=w-12,top=12,bottom=h-28,left=60
+ const values=models.flatMap(([k])=>rows[k].map(q=>q.balance)).concat([strength])
+ const lo=Math.max(0,Math.floor(Math.min(...values)/500)*500)
+ const step=Math.max(100,Math.ceil((Math.max(...values)-lo)/400)*100)
+ const x=n=>left+n*(right-left)/40,y=v=>bottom-(v-lo)/(step*4)*(bottom-top)
+ let svg='<svg role="img" aria-label="Общий рейтинг на старте и после каждого квартала. Таблица результатов под графиком." viewBox="0 0 '+w+' '+h+'">'
+ for(let i=0;i<5;i++){
+  const v=lo+i*step
+  svg+='<path d="M'+left+' '+y(v)+' H'+right+'" stroke="#354249"/><text x="'+(left-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+num(v)+'</text>'
+ }
+ for(const i of [0,2,4,6,8,10]){
+  svg+='<text x="'+x(i*4)+'" y="'+(bottom+21)+'" text-anchor="'+(i===0?'start':i===10?'end':'middle')+'">'+(i===0?'Старт':i===10?'10 лет':i)+'</text>'
+ }
+ for(const [key,,color] of models){
+  const line=rows[key].map((q,i)=>'L'+x(i+1).toFixed(2)+' '+y(q.balance).toFixed(2)).join('')
+  svg+='<path d="M'+x(0)+' '+y(strength)+line+'" stroke="'+color+'" stroke-width="'+(key==='fixed'?3:2)+'" fill="none" stroke-linejoin="round"'+(key==='burn'||key==='net'?' stroke-dasharray="6 3"':'')+'/>'
+  for(const n of [8,20,40])svg+='<circle cx="'+x(n)+'" cy="'+y(rows[key][n-1].balance)+'" r="3.5" fill="'+color+'"/>'
+ }
+ $('chart').innerHTML=svg+'</svg>'
+}
+function update(){
+ const opt={}
+ for(const id of Object.keys(defaults)){
+  opt[id]=id==='mode'?$(id).value:Number($(id).value)
+  if(id!=='mode')$('v'+id).textContent=num(opt[id])+(['share','p','repeat'].includes(id)?'%':'')
+ }
+ const {results,annual,planYear}=forecast(opt)
+ const total=(a,k)=>sum(a.map(t=>t[k]))
+ const wins=total(planYear,'wins'),gross=total(planYear,'gross'),fees=total(planYear,'fees')
+ const label=names(opt),season=results.fixed[7]
+ $('yrgross').textContent=signed(total(annual,'gross'))
+ $('yrfees').textContent=signed(-total(annual,'fees'))
+ $('yrbalance').textContent=num(season.balance)
+ $('keys').innerHTML=models.map(([k,,c])=>'<span>'+mark(c)+label[k]+'</span>').join('')
+ $('comparison').innerHTML=models.map(([k,,c])=>{
+  const r=results[k]
+  return '<tr><td>'+mark(c)+label[k]+'</td><td>'+num(r[7].before)+'</td><td><strong>'+num(r[7].balance)+'</strong></td><td>'+num(r[19].balance)+'</td><td>'+num(r[39].balance)+'</td></tr>'
+ }).join('')
+ $('verdict').textContent='При фиксированной части в конце второго года на счету '+num(season.before)+' ELO. Сгорает '+num(season.removed)+', остаётся '+num(season.balance)+'. Если сохранить половину временных очков, после того же сброса с учётом прошлых сезонов останется '+num(results.slow[7].balance)+' ELO.'
+ $('attendance').textContent='В среднем '+dec(wins)+' зачётных дней из 183. По программе начислено '+num(gross)+', штрафы составили '+num(fees)+' ELO. Сравнение ниже показывает годовой вклад до ограничения нулём.'
+ const rows=[['Без сбросов',gross-fees,15*wins],['Полное списание',-fees,0],[label.part,gross*opt.share/100-fees,15*wins*opt.share/100],['Фиксированная часть',opt.plan*wins-fees,opt.free*wins]]
+ $('vs').innerHTML=rows.map(([t,a,b])=>'<tr><td>'+t+'</td><td>'+signed(a)+'</td><td>'+signed(b)+'</td><td class="'+(a>=b?'good':'warn')+'">'+signed(a-b)+'</td></tr>').join('')
+ const needed=opt.free+fees/wins
+ $('cutoff').textContent='Чтобы покрыть штрафы за год, нужна единая доля '+dec(100*fees/gross)+'%. Для равенства со свободным режимом при выбранной фиксированной сумме нужно оставлять '+dec(needed)+' ELO за выполненный план.'+(needed>20?' При награде от 20 ELO это недостижимо без изменения других правил.':'')+' Разницы рассчитаны до округления.'
+ $('timeline').innerHTML=[['Свободная',15,opt.free],['Первый план',20,opt.plan],['План с максимальным бонусом',30,opt.plan],['Второй день подряд',8,1]].map(([title,g,k])=>'<tr><td>'+title+'</td><td>'+g+'</td>'+[1,2,4].map(n=>'<td>'+dec(k+(g-k)/2**n)+'</td>').join('')+'<td><b>'+k+'</b></td></tr>').join('')
+ $('inflation').textContent='При 183 выполнениях без пропусков и занятий в соседние дни за год в рейтинге закрепится '+num(183*opt.plan)+' ELO. За пять таких лет это '+num(915*opt.plan)+' ELO при неизменной силе. Сравнивать силу лучше по отдельному показателю силовых ступеней.'
+ draw(results,opt.strength)
+}
+function restoreDefaults(){for(const [id,v] of Object.entries(defaults))$(id).value=v;update()}
+$('reset').onclick=restoreDefaults
+for(const k of Object.keys(defaults))$(k).oninput=update
+window.addEventListener('resize',update)
+restoreDefaults()
+</script>
+</body>
+</html>

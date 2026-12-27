@@ -176,7 +176,7 @@ class _LibraryState extends State<Library> {
               right: -2,
               child: CircleAvatar(
                 radius: 10,
-                backgroundColor: panel,
+                backgroundColor: AppColors.card,
                 child: Icon(
                   Icons.star_rounded,
                   color: orange,
@@ -215,10 +215,11 @@ class _LibraryState extends State<Library> {
         ? Duration.zero
         : const Duration(milliseconds: 220);
     final large = MediaQuery.textScalerOf(context).scale(16) >= 27;
+    final compact = MediaQuery.sizeOf(context).height < 820;
     final caption = Text(
       name,
-      style: const TextStyle(
-        fontSize: 16,
+      style: TextStyle(
+        fontSize: compact ? 14.5 : 15,
         fontWeight: FontWeight.w500,
         height: 1.23,
       ),
@@ -247,24 +248,27 @@ class _LibraryState extends State<Library> {
           }
         },
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+          padding: EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: compact ? 5 : 9.5,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
                   MuscleBadge(name),
-                  gap(9),
+                  gap(12),
                   if (large) const Spacer() else Expanded(child: caption),
                   gap(6),
                   label('$count', size: 14, color: open ? orange : muted),
-                  gap(10),
+                  gap(8),
                   AnimatedRotation(
                     turns: open ? .5 : 0,
                     duration: duration,
                     child: Icon(
                       Icons.expand_more_rounded,
-                      size: 23,
+                      size: 20,
                       color: open ? orange : muted,
                     ),
                   ),
@@ -315,8 +319,8 @@ class _LibraryState extends State<Library> {
             if (i > 0)
               Divider(
                 height: 1,
-                indent: name == null ? 74 : 42,
-                endIndent: 12,
+                indent: name == null ? 74 : 67,
+                endIndent: 16,
                 color: line,
               ),
             if (name != null)
@@ -360,12 +364,13 @@ class _LibraryState extends State<Library> {
     final filtered = muscle.isNotEmpty || gear.isNotEmpty;
     final large = MediaQuery.textScalerOf(context).scale(14) > 16;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final compact = MediaQuery.sizeOf(context).width < 365;
+    final compact = MediaQuery.sizeOf(context).width < 350;
     final filterStyle = TextButton.styleFrom(
       padding: EdgeInsets.zero,
       minimumSize: const Size(0, 48),
       textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
         fontSize: compact ? 13 : 14,
+        letterSpacing: 0,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -374,7 +379,8 @@ class _LibraryState extends State<Library> {
             width: double.infinity,
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
-              spacing: 10,
+              spacing: Space.small,
+              runSpacing: Space.small,
               children: buttons,
             ),
           )
@@ -390,24 +396,24 @@ class _LibraryState extends State<Library> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: Space.page),
           child: Column(
             children: [
-              gap(11),
+              gap(keyboard ? Space.inset : Space.top),
               TextField(
                 controller: search,
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search),
                   hintText: 'Название или группа мышц',
                   hintMaxLines: 2,
-                  hintStyle: TextStyle(color: muted, fontSize: 15),
-                  contentPadding: EdgeInsets.symmetric(vertical: 15),
+                  hintStyle: TextStyle(color: muted, fontSize: 16),
+                  contentPadding: EdgeInsets.symmetric(vertical: 16),
                 ),
                 onChanged: (s) => setState(
                   () => query = s.trim().toLowerCase().replaceAll('ё', 'е'),
                 ),
               ),
-              gap(keyboard ? 4 : 16),
+              gap(keyboard ? 4 : 10),
               if (!keyboard || !large)
                 filterBar([
                   Tooltip(
@@ -423,13 +429,13 @@ class _LibraryState extends State<Library> {
                         favorite
                             ? Icons.star_rounded
                             : Icons.star_outline_rounded,
-                        size: 19,
+                        size: 21,
                       ),
                       label: const Text('Избранное'),
                     ),
                   ),
                   TextButton.icon(
-                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    icon: const Icon(Icons.tune_rounded, size: 20),
                     style: filterStyle.copyWith(
                       foregroundColor: WidgetStatePropertyAll(
                         filtered ? orange : Colors.white,
@@ -472,7 +478,7 @@ class _LibraryState extends State<Library> {
                         ),
                       ),
                       onPressed: () => setState(() => archive = !archive),
-                      icon: const Icon(Icons.archive_outlined, size: 19),
+                      icon: const Icon(Icons.inventory_2_outlined, size: 20),
                       label: Text(archive ? 'Каталог' : 'Архив'),
                     ),
                 ]),
@@ -480,10 +486,14 @@ class _LibraryState extends State<Library> {
                 heading(
                   grouped ? 'Группы мышц' : 'Результаты',
                   '${results.length} ${plural(results.length, 'упражнение', 'упражнения', 'упражнений')}',
+                  bottom: Space.field,
                 ),
               if (results.isEmpty)
                 Flexible(
                   child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Space.inset,
+                    ),
                     child: Column(
                       children: [
                         label(
@@ -502,8 +512,14 @@ class _LibraryState extends State<Library> {
                   ),
                 )
               else
-                Expanded(child: box(rows(results, grouped), padding: 0)),
-              gap(12),
+                Expanded(
+                  child: box(
+                    rows(results, grouped),
+                    padding: 0,
+                    colors: AppColors.calendarGradient,
+                  ),
+                ),
+              gap(keyboard ? Space.small : Space.page),
             ],
           ),
         ),

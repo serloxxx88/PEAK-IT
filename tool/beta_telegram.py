@@ -1,7 +1,7 @@
 """Версионирование и доставка Android-беты из GitHub Actions."""
 
 import argparse
-from collections import Counter
+from datetime import datetime, timezone
 from contextlib import contextmanager, nullcontext
 from functools import partial
 import hashlib
@@ -28,17 +28,11 @@ MAX_CLOUD_APK_BYTES = 50_000_000
 CAPTION_LIMIT = 1024
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\+[1-9][0-9]*")
 APP_PATHS = ("lib/", "assets/", "design/assets/", "shaders/", "android/", "pubspec.")
-CHANGE_AREAS = (
-    ("Тренировки и программы", ("lib/screens/workout", "lib/screens/plan", "lib/domain/journal")),
-    ("Статистика и рейтинг", ("lib/screens/statistics", "lib/domain/progress", "assets/rating")),
-    ("Профиль и настройки", ("lib/screens/profile", "lib/screens/athlete", "lib/screens/glass_settings")),
-    ("Хранение данных и резервные копии", ("lib/store.dart", "lib/domain/backup")),
-    ("Графика и оформление", ("design/assets/", "shaders/", "lib/widgets/", "lib/ui.dart")),
-    ("Код приложения", ("lib/", "assets/")),
-    ("Android и зависимости", ("android/", "pubspec.")),
-    ("Тесты и сборка", ("test/", "integration_test/", ".github/", "tool/")),
-    ("Документация", ("docs/", "codex_md/", "README.md", "CHANGELOG.md")),
-)
+CAPTION_SECTIONS = {
+    "Добавлено": "🆕", "Улучшено": "🔧", "Исправлено": "🐛", "Удалено": "🗑",
+    "Технические изменения": "⚙️", "Проверить": "🧪", "Известные проблемы": "⚠️",
+    "Важные действия": "❗",
+}
 
 
 class ReleaseError(Exception):
@@ -129,52 +123,66 @@ def check_publication(sha, number):
 
 
 def make_caption(sha, previous, public_name, number):
-    header = f"PEAK-IT {public_name} · сборка {number}"
-    if previous is None:
-        origin = "Первая автоматическая публикация беты PEAK-IT."
-        snapshot = git("ls-tree", "-r", "--name-only", "-z", sha)
-        paths = [path for path in snapshot.split("\0") if path.startswith(APP_PATHS)]
-    else:
-        origin = f"Изменения после {previous[:8]}"
-        diff_names = git("diff", "--name-only", "--no-renames", "-z", previous, sha)
-        paths = [path for path in diff_names.split("\0") if path]
+    # Один блок на весь интервал, включая неопубликованные коммиты и откаты.
+    log = git("show", f"{sha}:CHANGELOG.md")
+    blocks = re.split(r"^## ", log, maxsplit=2, flags=re.M)
+    lines = [line.strip() for line in blocks[1].splitlines() if line.strip()] if len(blocks) > 1 else []
+    if len(lines) < 4 or " · " not in lines[0]:
+        raise ReleaseError("Нужен новый патчноут в CHANGELOG.md с целью обновления.")
+    goal = lines[0].split(" · ", 1)[1]
+    if lines[1] != f"От: {previous or 'первая сборка'}":
+        raise ReleaseError("Сверьте патчноут с последней публикацией Android Release.")
+    if not lines[2].startswith("QA: ") or not all(re.search("[А-Яа-яЁё]", t) for t in (goal, lines[2])):
+        raise ReleaseError("Укажите цель и фактический результат QA на русском языке.")
+    notes = {}
+    seen = set()
+    section = None
+    for line in lines[3:]:
+        if line.startswith("### ") and line[4:] in CAPTION_SECTIONS:
+            section = line[4:]
+            continue
+        if not section or not line.startswith("- ") or not re.search("[А-Яа-яЁё]", line):
+            raise ReleaseError(f"Проверьте раздел и русский текст пункта: {line}")
+        key = line[2:].casefold().rstrip(".")
+        if key in seen:
+            raise ReleaseError(f"Повтор пункта патчноута: {line}")
+        seen.add(key)
+        notes.setdefault(section, []).append("• " + line[2:])
+    if not {"Проверить", "Известные проблемы"} <= notes.keys():
+        raise ReleaseError("Обязательны разделы «Проверить» и «Известные проблемы».")
+    if previous:
+        paths = git("diff", "--name-only", "--no-renames", "-z", previous, sha).split("\0")
+        if "CHANGELOG.md" not in paths:
+            raise ReleaseError("Патчноут не обновлён.")
+        changed = any(path.startswith(APP_PATHS) for path in paths)
+        if changed != bool(notes.keys() - {"Проверить", "Известные проблемы", "Важные действия"}):
+            raise ReleaseError("Сверьте разделы изменений с Git diff приложения.")
 
-    areas = Counter(next((name for name, prefixes in CHANGE_AREAS if path.startswith(prefixes)),
-                         "Другие файлы") for path in paths)
-    notes = []
-    if previous and "CHANGELOG.md" in paths and any(path.startswith(APP_PATHS) for path in paths):
-        # При откате или смене истории сводка отражает только разницу деревьев.
-        ancestor = subprocess.run(("git", "merge-base", "--is-ancestor", previous, sha), check=False)
-        if ancestor.returncode == 0:
-            diff = git("diff", "--no-ext-diff", "--no-textconv", "--unified=0", previous, sha, "--", "CHANGELOG.md")
-            for line in diff.splitlines():
-                if not line.startswith("+") or line.startswith(("+++", "+#")):
-                    continue
-                note = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line[1:])
-                note = re.sub(r"\s+", " ", note.replace("**", "").replace("`", "")).lstrip(" -").strip()
-                if re.search(r"[А-Яа-яЁё]", note) and note not in notes:
-                    notes.append(note)
-
-    lines = [header, "", origin]
-    for note in notes[:3]:
-        lines.append(f"• {shorten(note, 225)}")
-    if areas:
-        areas_text = ", ".join(name.lower() for name, _ in areas.most_common(5))
-        label = "Разделы в сборке" if previous is None else "Затронутые разделы"
-        lines.append(f"{label} — {areas_text}.")
-    else:
-        lines.append("В файлах репозитория изменений нет.")
-    return shorten("\n".join(lines), CAPTION_LIMIT)
+    date = datetime.now(timezone.utc).strftime("%d.%m.%Y")
+    header = f"🚀 PEAK-IT v{public_name} ({number})"
+    parts = [f"{header}\n{date} · Android · Release", goal]
+    titles = [header]
+    for name, emoji in CAPTION_SECTIONS.items():
+        if name in notes:
+            title = f"{emoji} {name}"
+            titles.append(title)
+            parts.append("\n".join([title, *notes[name]]))
+    # publish выполняется только после успешных проверок задания build.
+    parts.append(f"Статус: APK собран, подпись и версия проверены. Анализ и автотесты пройдены. {lines[2]}")
+    caption = "\n\n".join(parts)
+    if utf16_length(caption) > CAPTION_LIMIT:
+        raise ReleaseError("Сократите патчноут до 1024 символов без потери важных сведений.")
+    entities = []
+    offset = 0
+    for part, title in zip(parts, [header, "", *titles[1:], "Статус:"], strict=True):
+        if title:
+            entities.append({"type": "bold", "offset": offset, "length": utf16_length(title)})
+        offset += utf16_length(part) + 2
+    return caption, json.dumps(entities)
 
 
-def shorten(text, limit):
-    encoded = text.encode("utf-16-le")
-    if len(encoded) <= limit * 2:
-        return text
-    prefix = encoded[: (limit - 1) * 2].decode("utf-16-le", errors="ignore")
-    if prefix and prefix[-1].isalnum() and text[len(prefix)].isalnum() and " " in prefix:
-        prefix = prefix.rsplit(" ", 1)[0]
-    return prefix.rstrip() + "…"
+def utf16_length(text):
+    return len(text.encode("utf-16-le")) // 2
 
 
 def multipart_document(fields, apk):
@@ -326,11 +334,11 @@ def publish(args):
     if digest != args.sha256:
         raise ReleaseError("SHA-256 скачанного APK отличается от SHA-256 подписанной сборки.")
 
-    caption = make_caption(sha, previous, args.public_name, args.number)
+    caption, entities = make_caption(sha, previous, args.public_name, args.number)
     token = secrets["TELEGRAM_BOT_TOKEN"]
     chat_id = secrets["TELEGRAM_CHAT_ID"]
     thread = secrets["TELEGRAM_MESSAGE_THREAD_ID"]
-    fields = {"chat_id": chat_id, "caption": caption}
+    fields = {"chat_id": chat_id, "caption": caption, "caption_entities": entities}
     if thread:
         fields["message_thread_id"] = thread
     if transport == "local":
