@@ -9,9 +9,7 @@ import 'package:peakit/ui.dart';
 
 void main() {
   setUpAll(() async {
-    final fonts = Directory(
-      Platform.environment['FLUTTER_ROOT']!,
-    ).uri.resolve('bin/cache/artifacts/material_fonts/');
+    final fonts = Directory('test/fonts').uri;
     final loader = FontLoader('Roboto');
     for (final weight in ['regular', 'medium', 'bold']) {
       loader.addFont(

@@ -13,12 +13,10 @@ import 'package:peakit/widgets/home_rating.dart';
 void main() {
   // Match Android text metrics when measuring the transition targets.
   setUpAll(() async {
-    final root = Directory(Platform.environment['FLUTTER_ROOT']!).uri;
+    final fonts = Directory('test/fonts').uri;
     final loader = FontLoader('Roboto');
     for (final face in ['regular', 'bold']) {
-      final file = File.fromUri(
-        root.resolve('bin/cache/artifacts/material_fonts/roboto-$face.ttf'),
-      );
+      final file = File.fromUri(fonts.resolve('roboto-$face.ttf'));
       loader.addFont(file.readAsBytes().then(ByteData.sublistView));
     }
     await loader.load();

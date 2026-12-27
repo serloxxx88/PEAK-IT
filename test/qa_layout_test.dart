@@ -22,8 +22,7 @@ import 'package:peakit/widgets/home_rating.dart';
 void main() {
   // Flutter's square test glyphs cannot reproduce Russian word wrapping.
   setUpAll(() async {
-    final flutter = Directory(Platform.environment['FLUTTER_ROOT']!).uri;
-    final fonts = flutter.resolve('bin/cache/artifacts/material_fonts/');
+    final fonts = Directory('test/fonts').uri;
     final loader = FontLoader('Roboto');
     for (final weight in ['regular', 'medium', 'bold']) {
       loader.addFont(
