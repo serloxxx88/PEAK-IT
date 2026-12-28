@@ -176,12 +176,83 @@ List<Widget> _resultDetails(SportScore score, String id, {String? forecast}) {
   ];
 }
 
-Widget _scaleRow(String load, String score, {bool heading = false}) =>
-    Semantics(
-      excludeSemantics: true,
-      label: heading ? '$load. $score' : '$load. $score баллов силы',
-      child: stat(load, score, color: heading ? muted : AppColors.text),
-    );
+int? _nextMedal(int? earned) =>
+    strengthMedalTiers.where((n) => n > (earned ?? 0)).firstOrNull;
+
+Widget _scaleRow(
+  String load,
+  String points, {
+  bool heading = false,
+  int? tier,
+  int? earned,
+}) {
+  final received = tier != null && tier == earned;
+  final goal = tier != null && tier == _nextMedal(earned);
+  final (status, color) = switch ((received, goal)) {
+    (true, _) => ('Получена', AppColors.green),
+    (_, true) => (earned == null ? 'Первая медаль' : 'Следующая', orange),
+    _ => ('Медаль', AppColors.metric),
+  };
+  final spoken = received
+      ? 'Медаль получена'
+      : goal
+      ? 'Следующая медаль'
+      : 'Медаль';
+  return Semantics(
+    excludeSemantics: true,
+    header: heading,
+    label: heading
+        ? '$load. $points'
+        : [
+            load,
+            '$points баллов силы',
+            if (tier != null) '$spoken за ${grouped(tier)}',
+          ].join('. '),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 72),
+                  child: label(load, color: heading ? muted : AppColors.text),
+                ),
+                if (tier != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.military_tech_outlined,
+                        color: color,
+                        size: 17,
+                      ),
+                      gap(3),
+                      Flexible(child: label(status, color: color, size: 13)),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          gap(8),
+          if (heading)
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: label(points, align: TextAlign.end),
+              ),
+            )
+          else
+            metric(points, size: 16, color: goal ? orange : AppColors.text),
+        ],
+      ),
+    ),
+  );
+}
 
 Widget _header(SportScore score) {
   final elo = score.elo;
@@ -669,31 +740,22 @@ Widget sportScalePage(
   if (legVariants.containsKey(id)) {
     return _legScale(score, id, set: set, fromDirection: fromDirection);
   }
-  final marks = score.marks(id);
   final rule = eloExercises[id];
   return page('Силовые ориентиры', [
     title(score.name(id)),
     ..._resultDetails(score, id),
     gap(Space.small),
     label(_goal(score, id, details: true).text, color: orange, bold: true),
-    section('Оценка движения'),
-    box(
-      Column(
-        children: [
-          _scaleRow('Нагрузка', 'Очки силы', heading: true),
-          for (final load in {for (final g in marks.grams) max(0, g)})
-            _scaleRow(
-              _load(id, load, target: true, exact: true),
-              _precise(marks.value(load).floor()),
-            ),
-        ],
-      ),
-      colors: AppColors.calendarGradient,
-    ),
-    gap(),
+    section('Как растут баллы'),
+    _scaleHint(),
+    gap(Space.small),
+    _weightSteps(score, id),
+    ..._scaleRewards(score, id),
+    section('Как засчитать подход'),
     label(
-      'Оценка между ориентирами растёт пропорционально весу. Цели для замен предварительные.',
+      'Завершите тренировку хотя бы с одним полным рабочим повтором без помощи. За дополнительные повторы с тем же весом баллы не начисляются.',
     ),
+    gap(Space.small),
     if (sportLifts[id]!.bar)
       label(
         'Считается вес с грифом от 20 кг. Для зачёта округляем вниз до 5 кг.',
@@ -709,10 +771,131 @@ Widget sportScalePage(
         'При неизвестной передаче или пределе стека подойдёт тяга штанги в наклоне.',
       ),
     gap(),
-    label(
-      'Ориентиры служат для сравнения записей. Максимальная попытка не требуется.',
-    ),
+    label('Цели для замен предварительные. Максимальная попытка не требуется.'),
   ], topPadding: Space.top);
+}
+
+Widget _scaleHint() => label(
+  'Баллы растут и между рубежами, и после 5\u00a0000. У личной медали четыре ступени.',
+);
+
+List<Widget> _scaleRewards(
+  SportScore score,
+  String id, {
+  bool floorBar = false,
+  int? limit,
+}) {
+  final earned = score.medals[id];
+  final next = _nextMedal(earned);
+  String nextGoal(int tier) {
+    final marks = score.marks(id);
+    final load = marks.target(tier, floorBar: floorBar);
+    final goal = earned == null ? 'Первая ступень' : 'Следующая ступень';
+    final threshold = '$goal · от ${strengthPoints(tier)}';
+    if (limit != null && load > limit) {
+      return '$threshold. Нужен вес выше предела этого стека.';
+    }
+    final weight = _load(id, load, target: true, exact: true);
+    final value = marks.value(load);
+    return value > tier
+        ? '$threshold.\n$weight → ${strengthPoints(value)}.'
+        : '$goal · $weight → ${strengthPoints(tier)}';
+  }
+
+  return [
+    section('Личная медаль'),
+    if (earned != null)
+      label(
+        '${next == null ? 'Высшая ступень получена' : 'Ваша ступень'} · ${strengthPoints(earned)}',
+        color: AppColors.text,
+        bold: true,
+      ),
+    if (next != null) label(nextGoal(next), color: AppColors.text),
+    gap(Space.small),
+    label(
+      'Первая ступень в любом из четырёх направлений открывает достижение «${awards[7]}». В каждом упражнении сохраняется высшая ступень. Дополнительных баллов за медаль нет.',
+    ),
+    section('Как меняется ELO'),
+    label(
+      'ELO появится после зачёта всех четырёх направлений. Рейтинг учитывает лучший результат каждого направления и дисциплину.',
+    ),
+    ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: label(
+        '${levels.length} уровней профиля',
+        color: AppColors.text,
+        bold: true,
+      ),
+      children: [
+        for (final (i, threshold) in levels.indexed)
+          stat(
+            'Уровень ${i + 1}',
+            'от ${_precise(threshold)} ELO',
+            color: score.rank == i + 1 ? orange : AppColors.text,
+          ),
+        gap(Space.small),
+        label(
+          'На 5-м и 10-м уровнях открываются достижения. После 10-го уровня ELO продолжает расти.',
+        ),
+      ],
+    ),
+  ];
+}
+
+Widget _weightSteps(SportScore score, String id) {
+  final marks = score.marks(id);
+  final lift = sportLifts[id]!;
+  final step = lift.step;
+  final minimum = lift.bar
+      ? 20000
+      : eloExercises[id]?.body == true
+      ? 0
+      : step;
+  final medals = {
+    for (final (i, grams) in marks.grams.indexed)
+      max(minimum, grams): strengthMedalTiers[i],
+  };
+  final best = score.best[id];
+  final start = best == null
+      ? medals.keys.first
+      : max(minimum, best.grams ~/ step * step);
+  final maximum = eloExercises[id]?.pair == true ? 1000000 : 2000000;
+  final end = min(maximum, max(medals.keys.last + step, start + 2 * step));
+  var expanded = false;
+  return StatefulBuilder(
+    builder: (context, update) {
+      final loads = expanded
+          ? [for (var g = minimum; g <= end; g += step) g]
+          : ({
+              ...medals.keys,
+              if (medals.keys.first > minimum) medals.keys.first - step,
+              if (medals.keys.last + step <= maximum) medals.keys.last + step,
+              for (var g = start; g <= min(end, start + 2 * step); g += step) g,
+            }.toList()..sort());
+      return box(
+        Column(
+          children: [
+            _scaleRow('Нагрузка', 'Очки силы', heading: true),
+            const Divider(height: 1, color: AppColors.cardDivider),
+            for (final load in loads)
+              _scaleRow(
+                _load(id, load, target: true, exact: true),
+                _precise(marks.value(load).floor()),
+                tier: medals[load],
+                earned: score.medals[id],
+              ),
+            const Divider(height: 1, color: AppColors.cardDivider),
+            TextButton(
+              onPressed: () => update(() => expanded = !expanded),
+              child: Text(expanded ? 'Свернуть шкалу' : 'Показать все шаги'),
+            ),
+          ],
+        ),
+        padding: Space.field,
+        colors: AppColors.calendarGradient,
+      );
+    },
+  );
 }
 
 Widget _legScale(
@@ -765,12 +948,13 @@ Widget _legScale(
             }
           }),
         gap(),
-        label('Указан первый вес, с которым достигается порог.'),
+        _scaleHint(),
         gap(Space.small),
         box(
           Column(
             children: [
-              _scaleRow('Минимальный вес', 'Порог, баллы', heading: true),
+              _scaleRow('Вес для рубежа', 'Порог, баллы', heading: true),
+              const Divider(height: 1, color: AppColors.cardDivider),
               for (final n in _legMilestones)
                 if (limit == null || marks.target(n, floorBar: bar) <= limit)
                   _scaleRow(
@@ -781,16 +965,19 @@ Widget _legScale(
                       exact: true,
                     ),
                     _precise(n),
+                    tier: strengthMedalTiers.contains(n) ? n : null,
+                    earned: score.medals[id],
                   ),
             ],
           ),
           colors: AppColors.calendarGradient,
         ),
-        gap(),
         if (limit != null && !goal.limited)
           label('Предел стека · ${_load(id, limit)}'),
+        ..._scaleRewards(score, id, floorBar: bar, limit: limit),
+        section('Как засчитать подход'),
         label(
-          'Шкала предварительная. Достаточно одного полного рабочего повтора без помощи. Максимальная попытка не требуется.',
+          'Подтвердите вариант упражнения, сделайте хотя бы один полный рабочий повтор без помощи и завершите тренировку. Шкала предварительная. Максимальная попытка не требуется.',
         ),
       ], topPadding: Space.top);
     },

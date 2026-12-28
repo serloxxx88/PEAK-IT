@@ -86,7 +86,10 @@ void main() {
           ),
         );
         await t.pumpAndSettle();
-        expect(find.text('Собрано 0 из 4'), findsOneWidget);
+        expect(
+          find.text('Собрано 0 из 4'),
+          screen is ProfileScreen ? findsNothing : findsOneWidget,
+        );
         expect(find.text('0 ELO'), findsNothing);
         expect(find.text('Уровень 1'), findsNothing);
       }
@@ -231,7 +234,9 @@ void main() {
         await open(screen);
         expect(
           find.text('1 400 ELO'),
-          screen is StatisticsScreen ? findsNothing : findsOneWidget,
+          screen is StatisticsScreen || screen is ProfileScreen
+              ? findsNothing
+              : findsOneWidget,
         );
         expect(store.sport!.elo, 1400);
         expect(find.text('1 750 ELO'), findsNothing);

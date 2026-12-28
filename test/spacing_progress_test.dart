@@ -119,13 +119,16 @@ void main() {
         const Scaffold(body: SafeArea(child: ProfileScreen())),
         width: width,
       );
-      final rating = t.getRect(row('Включить рейтинг'));
+      expect(find.text('Включить рейтинг'), findsNothing);
+      final rating = t.getRect(row('Рейтинг'));
       expect(rating.height, greaterThanOrEqualTo(48));
       expect(rating.overlaps(t.getRect(row('Мой профиль'))), isFalse);
       if (width == 402) {
         expect(t.getBottomLeft(row('Настройки')).dy, lessThanOrEqualTo(708));
       }
-      await t.tap(find.text('Включить рейтинг'));
+      await t.ensureVisible(find.text('Рейтинг'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Рейтинг'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
       final rules = t.getTopLeft(row('Правила PEAK-IT')).dy;

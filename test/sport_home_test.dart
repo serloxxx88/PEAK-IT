@@ -89,10 +89,13 @@ void main() {
       }
 
       await open(const ProfileScreen());
-      expect(find.text('Собрано 0 из 4'), findsOneWidget);
-      await t.tap(find.text('Собрано 0 из 4'));
+      expect(find.textContaining('Собрано'), findsNothing);
+      await t.ensureVisible(find.text('Рейтинг'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Рейтинг'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
+      expect(find.text('Собрано 0 из 4'), findsOneWidget);
       await open(const HomeScreen());
       expect(find.text('Собрано 0 из 4'), findsOneWidget);
       expect(find.text('5 000 ELO'), findsNothing);
@@ -108,10 +111,13 @@ void main() {
       expect(find.textContaining(' ELO'), findsNothing);
       await open(const ProfileScreen());
       final collected = find.text('Собрано 3 из 4');
-      expect(collected, findsOneWidget);
-      await t.tap(collected);
+      expect(collected, findsNothing);
+      await t.ensureVisible(find.text('Рейтинг'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Рейтинг'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
+      expect(collected, findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       moves.add(
@@ -119,7 +125,7 @@ void main() {
       );
       store.refresh();
       await t.pumpAndSettle();
-      expect(find.text('1 400 ELO'), findsOneWidget);
+      expect(find.textContaining(' ELO'), findsNothing);
       await open(const HomeScreen());
       final card = find.byType(HomeRating);
       for (final text in ['1 400 ELO', '1 400', '1 650']) {

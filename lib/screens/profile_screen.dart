@@ -84,8 +84,7 @@ class _ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final sport = store.sport;
-      final rank = sport?.rank;
+      final rank = store.sport?.rank;
       final compact = MediaQuery.sizeOf(context).height < 840;
       final name =
           store.profile?.login ??
@@ -99,28 +98,20 @@ class _ProfileCard extends StatelessWidget {
       const leading = Space.small;
       final trailing = compactIdentity ? Space.inset : Space.small;
       const avatarGap = Space.small;
-      final ratingText = sport == null
-          ? 'Включить рейтинг'
-          : sportResult(sport);
       const detailStyle = TextStyle(fontSize: 14);
       // Allow the identity column to grow beyond 54% for wider names.
       final fixedWidth = leading + avatarSize + avatarGap + 4 + 19 + trailing;
       final nameWidth = textWidth(context, name, nameStyle).ceilToDouble();
-      final actionWidth =
-          textWidth(context, ratingText, detailStyle) + 2 * Space.small;
       final columns = constraints.maxWidth - 1;
       final recordWidth =
           textWidth(context, 'Последний рекорд', detailStyle) + 2 * Space.inset;
-      final identityWidth = math.max(
-        columns * .54,
-        math.max(fixedWidth + nameWidth, actionWidth),
-      );
+      final identityWidth = math.max(columns * .54, fixedWidth + nameWidth);
       final stacked =
           constraints.maxWidth < 320 ||
           identityWidth + recordWidth > columns ||
           MediaQuery.textScalerOf(context).scale(14) > 16;
       final details = Padding(
-        padding: EdgeInsets.fromLTRB(leading, trailing, trailing, 0),
+        padding: EdgeInsets.fromLTRB(leading, trailing, trailing, trailing),
         child: Row(
           children: [
             Stack(
@@ -145,22 +136,7 @@ class _ProfileCard extends StatelessWidget {
           ],
         ),
       );
-      final identity = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(onTap: onEdit, child: details),
-          InkWell(
-            onTap: () => push(context, const RatingPage()),
-            child: Container(
-              alignment: Alignment.center,
-              constraints: const BoxConstraints(minHeight: Space.touch),
-              padding: const EdgeInsets.symmetric(horizontal: Space.small),
-              child: label(ratingText, color: orange, align: TextAlign.center),
-            ),
-          ),
-        ],
-      );
+      final identity = InkWell(onTap: onEdit, child: details);
       final record = peak;
       final recordContent = record == null
           ? Padding(
@@ -193,10 +169,7 @@ class _ProfileCard extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: identityWidth,
-                        child: Center(child: identity),
-                      ),
+                      SizedBox(width: identityWidth, child: identity),
                       const VerticalDivider(
                         width: 1,
                         indent: 20,

@@ -115,6 +115,92 @@ void main() {
       expect(restore(backup(diary)).body.single.value, 68400);
     },
   );
+  for (final width in [320.0, 412.0]) {
+    testWidgets('Жим · баллы между рубежами и полная шкала при ширине $width', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, 800);
+      addTearDown(t.view.reset);
+      await store.change((j) {
+        j.body[0] = Measure(d, 0, 87000);
+        j.periods[0] = Period(d, 1, 90, 'M', [d]);
+      });
+      final score = store.sport!;
+      final before = jsonEncode(diary);
+      await t.pumpWidget(MaterialApp(home: sportScalePage(score, 'bench')));
+      expect(
+        find.textContaining('Баллы растут и между рубежами'),
+        findsOneWidget,
+      );
+      void checkRow(int kg, String points) {
+        expect(
+          find.descendant(
+            of: find.widgetWithText(Row, '$kg\u00a0кг'),
+            matching: find.text(points),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      checkRow(45, '200');
+      checkRow(50, '328');
+      checkRow(55, '457');
+      checkRow(115, '2\u00a0000');
+      checkRow(40, '177');
+      expect(find.text('Первая медаль'), findsOneWidget);
+      expect(find.byIcon(Icons.military_tech_outlined), findsNWidgets(4));
+      expect(find.text('80\u00a0кг'), findsNothing);
+      await tap(t, 'Показать все шаги');
+      checkRow(80, '1\u00a0100');
+      checkRow(220, '5\u00a0023');
+      expect(find.byIcon(Icons.military_tech_outlined), findsNWidgets(4));
+      expect(find.text('20\u00a0кг'), findsOneWidget);
+      expect(find.text('15\u00a0кг'), findsNothing);
+      await tap(t, 'Свернуть шкалу');
+      expect(find.text('80\u00a0кг'), findsNothing);
+      expect(jsonEncode(diary), before);
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets('Медаль сохраняется отдельно от текущего результата и ELO', (
+    t,
+  ) async {
+    final score = store.sport!;
+    expect(score.best['bench'], isNull);
+    final next = score.marks('bench').grams[1];
+    score.medals['bench'] = 200;
+    await t.pumpWidget(MaterialApp(home: sportScalePage(score, 'bench')));
+    expect(find.text('Получена'), findsOneWidget);
+    expect(find.text('Следующая'), findsOneWidget);
+    expect(find.text('Первая медаль'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(Row, '${next ~/ 1000}\u00a0кг'),
+        matching: find.text('Следующая'),
+      ),
+      findsOneWidget,
+    );
+    await t.scrollUntilVisible(find.text('Как меняется ELO'), 190);
+    expect(find.textContaining('10 уровней'), findsOneWidget);
+    expect(find.textContaining('Первый силовой порог'), findsOneWidget);
+    await tap(t, '10 уровней профиля');
+    expect(find.text('Уровень 10'), findsOneWidget);
+    expect(find.text('от 2\u00a0000 ELO'), findsOneWidget);
+    expect(find.text('от 800 ELO'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Высшая медаль не ограничивает баллы упражнения', (t) async {
+    final score = store.sport!;
+    score.medals['bench'] = 5000;
+    await t.pumpWidget(MaterialApp(home: sportScalePage(score, 'bench')));
+    expect(find.text('Получена'), findsOneWidget);
+    expect(find.text('Следующая'), findsNothing);
+    expect(find.textContaining('после 5\u00a0000'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Как меняется ELO'), 190);
+    expect(find.textContaining('Высшая ступень получена'), findsOneWidget);
+  });
   testWidgets('054 055 · Свой вес в шкале совпадает с реальной оценкой', (
     t,
   ) async {
@@ -128,6 +214,16 @@ void main() {
     expect(find.text('Очки силы'), findsOneWidget);
     expect(find.text('1\u00a0800'), findsOneWidget);
     expect(find.text('200'), findsNothing);
+    expect(find.text('Получена'), findsOneWidget);
+    await store.change((j) => j.history.clear());
+    await t.pumpWidget(
+      MaterialApp(key: UniqueKey(), home: sportScalePage(store.sport!, 'pull')),
+    );
+    await t.scrollUntilVisible(find.text('Как меняется ELO'), 160);
+    expect(
+      find.textContaining('от 200\u00a0баллов силы.\nСвой вес → 1\u00a0800'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

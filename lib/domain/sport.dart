@@ -13,6 +13,9 @@ export 'sport_days.dart';
 export 'sport_scale.dart';
 export 'discipline.dart';
 
+/// Medal tiers in the same order as the four reference loads in SportMarks.
+const strengthMedalTiers = [200, 2000, 3500, 5000];
+
 /// Actual load in grams, according to the exercise and the confirmed setup.
 ({num? grams, String? reason}) sportLoad(Move move, Entry set) {
   final id = move.ex.id;
@@ -296,7 +299,7 @@ class SportScore {
       if (grams >= scale.grams.first) {
         awards[7] ??= day;
         final tier = scale.grams.lastIndexWhere((g) => grams >= g);
-        medals[id] = max(medals[id] ?? 0, [200, 2000, 3500, 5000][tier]);
+        medals[id] = max(medals[id] ?? 0, strengthMedalTiers[tier]);
       }
     }
     best.clear();
