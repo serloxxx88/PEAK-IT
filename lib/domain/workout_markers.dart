@@ -1,16 +1,13 @@
 import 'journal.dart';
 
-// A selected template is not a link. Older journals also allowed a booking
-// to fulfil the plan, while version 4 treats it as a free workout.
+// Neither a selected template nor a booking links a session to a plan.
 bool isPlanSession(Journal journal, Session session) =>
-    session.plan != null &&
-    (!journal.usesV4 || session.booking == null) &&
-    journal.slot(session.day)?.plan.id == session.plan;
+    session.plan != null && journal.slot(session.day)?.plan.id == session.plan;
 
 bool isPlanCompleted(Journal journal, Session session) =>
     session.end != null &&
     !journal.stopped(session.day) &&
-    journal.passedForRating(session);
+    journal.passed(session);
 
 /// One date in both the calendar and its detail sheet. A booking is removed
 /// by Journal.finish, so an existing booking always represents another visit.

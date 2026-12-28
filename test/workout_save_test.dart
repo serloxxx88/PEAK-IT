@@ -26,15 +26,16 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: Workout()));
     await t.tap(find.text('Сохранить запись'));
     await t.pumpAndSettle();
-    expect(
-      find.textContaining('Доплата за план · +5 ELO. За день +20.'),
-      findsOneWidget,
-    );
-    expect(store.score!.r, 15);
+    expect(find.textContaining('награда +15 → +20'), findsOneWidget);
+    expect(store.sport!.days.season, 15);
+    expect(store.sport!.days.personal, 0);
+    expect(store.sport!.elo, isNull);
     await t.enterText(find.byType(TextField).first, '00:01:30');
     await t.tap(find.text('Сохранить'));
     await t.pumpAndSettle();
-    expect((store.score!.r, store.score!.streak), (20, 1));
+    final days = store.sport!.days;
+    expect((days.season, days.personal, days.streak), (20, 20, 1));
+    expect(store.sport!.elo, isNull);
     await t.scrollUntilVisible(
       find.text('Рейтинг').first,
       140,
@@ -43,14 +44,15 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Рейтинг').first);
     await t.pumpAndSettle();
-    expect(store.score!.log.last.reason, 'Выполнен 1-й план в серии');
+    expect(days.log.last.reason, 'Выполнен 1-й план в серии');
     await t.scrollUntilVisible(
-      find.text('Доплата за план. За день +20 ELO.'),
+      find.text('Доплата за план. За день +20.'),
       140,
       scrollable: find.byType(Scrollable).first,
     );
     await t.pumpAndSettle();
-    expect(find.text('15 → 20'), findsOneWidget);
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('+20'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -72,18 +74,22 @@ void main() {
         ..history.add(Session(d - 1, [work()], start: 10000, end: 70000))
         ..draft = Session(d, [work()], logged: true);
       expect(await store.change((_) {}, replace: j), isTrue);
-      final opening = store.score!.r;
+      final opening = store.sport!.days.seasonEarned;
       await t.pumpWidget(const MaterialApp(home: Workout()));
       await t.tap(find.text('Сохранить запись'));
       await t.pumpAndSettle();
-      expect(find.textContaining('Бонусная серия обнулится'), findsOneWidget);
-      expect(store.score!.r, opening);
+      expect(
+        find.textContaining('Повтор групп · +8 за день, серия сброшена'),
+        findsOneWidget,
+      );
+      expect(store.sport!.days.seasonEarned, opening);
       await t.enterText(find.byType(TextField).first, '00:12:30');
       await t.ensureVisible(find.text('Сохранить'));
       await t.pumpAndSettle();
       await t.tap(find.text('Сохранить'));
       await t.pumpAndSettle();
-      expect(store.score!.r, opening + 8);
+      expect(store.sport!.days.seasonEarned, opening + 8);
+      expect(store.sport!.days.personal, 0);
       Future<void> reveal(Finder f) async {
         await t.scrollUntilVisible(
           f,
@@ -101,8 +107,10 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Рейтинг').first);
       await t.pumpAndSettle();
-      await reveal(find.textContaining('Бонусная серия сброшена'));
-      expect(find.text('+8 ELO'), findsOneWidget);
+      await reveal(
+        find.textContaining('Повтор групп · +8 за день, серия сброшена'),
+      );
+      expect(find.text('+8'), findsOneWidget);
       await t.pumpWidget(
         MaterialApp(key: UniqueKey(), home: const RatingPage()),
       );
@@ -111,7 +119,7 @@ void main() {
       await reveal(history);
       await t.tap(history);
       await t.pumpAndSettle();
-      final detail = find.textContaining('База +8 · план 0 · за серию 0');
+      final detail = find.textContaining('Сезон +8 · итог');
       await reveal(detail);
       expect(detail, findsOneWidget);
       expect(t.takeException(), isNull);
@@ -126,8 +134,8 @@ void main() {
       addTearDown(t.view.reset);
       final draft = Session(today(), [
         Move(
-          catalog.first,
-          sets: List.generate(3, (_) => Entry(g: 40000, reps: 6)),
+          knownExercises['bench']!,
+          sets: List.generate(3, (_) => Entry(g: 60000, reps: 6)),
         ),
       ], logged: true);
       final journal = Journal()
@@ -135,7 +143,7 @@ void main() {
         ..periods.add(Period(today(), 1, 80, 'M', [today()]))
         ..draft = draft;
       await store.change((_) {}, replace: journal);
-      expect(store.score!.s, 0);
+      expect(store.sport!.collected, 0);
       final pending = Completer<void>();
       var attempts = 0;
       store.persistent = true;
@@ -175,8 +183,9 @@ void main() {
       await t.pumpAndSettle();
       if (retry) {
         expect(diary.draft!.id, draft.id);
-        expect(store.score!.s, 0);
-        expect(store.score!.r, 0);
+        expect(store.sport!.collected, 0);
+        expect(store.sport!.elo, isNull);
+        expect(store.sport!.days.season, 0);
         expect(diary.history, isEmpty);
         expect(
           t.widget<TextField>(find.byType(TextField).first).controller!.text,
@@ -194,8 +203,10 @@ void main() {
       expect(find.byType(Summary), findsOneWidget);
       expect(diary.history.single.seconds(0), 1230);
       expect(diary.draft, isNull);
-      expect(store.score!.s, 40);
-      expect(store.score!.r, 55);
+      expect(store.sport!.collected, 1);
+      expect(store.sport!.elo, isNull);
+      expect(store.sport!.days.season, 15);
+      expect(store.sport!.days.personal, 0);
       expect(store.earned[7], today());
       expect(attempts, retry ? 2 : 1);
     });

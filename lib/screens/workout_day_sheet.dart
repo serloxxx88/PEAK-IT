@@ -236,11 +236,11 @@ class _DaySheet extends StatelessWidget {
     final w = day.planSession;
     final done = w == null ? null : slot.count(w);
     final target = slot.requiredSets;
-    final split = rated && diary.usesV4 && target < 3;
+    final split = rated && target < 3;
     final condition = split
         ? planThresholds(slot.totalSets, done: done)
         : done == null
-        ? (rated && diary.usesV4
+        ? (rated
               ? planThresholds(slot.totalSets)
               : 'Для плана · $target из ${slot.totalSets}')
         : done > 0 && done < target

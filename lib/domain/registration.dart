@@ -35,7 +35,6 @@ class RegistrationLevel {
     final at = nowMs();
     final day = civil(DateTime.fromMillisecondsSinceEpoch(at));
     return Journal()
-      ..sportVersion = 4
       ..lastClock = at
       ..heightCm = heightCm
       ..body.add(Measure(day, 0, weight))

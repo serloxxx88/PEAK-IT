@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/domain/workout_markers.dart';
 import 'package:peakit/screens/plans.dart';
@@ -50,11 +49,6 @@ void main() {
   final key = date(d).weekday;
   final bench = knownExercises['bench']!;
   Move press() => Move(bench, target: 3, goal: 8);
-  setUpAll(() {
-    store.groups = jsonDecode(
-      File('assets/rating_rules_v1.json').readAsStringSync(),
-    )['groups'];
-  });
   setUp(() {
     store.data = Journal();
   });
@@ -215,7 +209,6 @@ void main() {
         end: day * millis + 110000,
       );
       diary
-        ..sportVersion = 4
         ..body.add(Measure(a, 0, 80000))
         ..periods.add(Period(a, 1, 80, 'M', [a]))
         ..activate(p, a)
@@ -376,7 +369,6 @@ void main() {
     (t) async {
       final before = d * millis + 1000, after = before + 2000;
       diary
-        ..sportVersion = 4
         ..body.add(Measure(d, 0, 80000))
         ..periods.add(Period(d, before + 100, 80, 'M', [d]));
       Session earlier(int at) => Session(
@@ -497,7 +489,6 @@ void main() {
     await show(t, const HomeScreen());
     expect(find.text('Настроить рейтинг'), findsOneWidget);
     diary
-      ..sportVersion = 4
       ..body.add(Measure(d, 0, 80000))
       ..periods.add(Period(d, 1, 80, 'M', [d]))
       ..breaks[d - 1] = d;

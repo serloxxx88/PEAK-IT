@@ -14,14 +14,10 @@ export 'sport_scale.dart';
 export 'discipline.dart';
 
 /// Actual load in grams, according to the exercise and the confirmed setup.
-({num? grams, String? reason}) sportLoad(
-  Move move,
-  Entry set, {
-  int version = 4,
-}) {
+({num? grams, String? reason}) sportLoad(Move move, Entry set) {
   final id = move.ex.id;
   final rule = eloExercises[id];
-  final lift = sportLiftsFor(version)[id];
+  final lift = sportLifts[id];
   ({num? grams, String? reason}) skip(String reason) =>
       (grams: null, reason: reason);
   if (set.warm) return skip('Разминка');
@@ -67,7 +63,7 @@ export 'discipline.dart';
   if (rule.perSide && !set.bothSides) {
     return skip('Не подтверждены обе стороны');
   }
-  final divisor = rule.cable ? set.cable.divisor : (rule.pair ? 2 : 1);
+  final divisor = rule.divisor(set);
   if (divisor == null) return skip('Неизвестная передача блока');
   if (lift.bar && set.g < 20000) return skip('Штанга легче грифа 20 кг');
   return (
@@ -152,14 +148,9 @@ typedef _LoadKey = ({
 /// One replay per journal. The training ledger spans all rating periods,
 /// while marks, confirmations and the four best results restart together.
 class SportScore {
-  SportScore({required bool v4}) : days = SportDays(v4: v4);
-  final SportDays days;
-  int get version => days.v4 ? 4 : 3;
-  Map<String, SportLift> get lifts => sportLiftsFor(version);
-  List<String> get directions => sportDirectionsFor(version);
-  String name(String id) =>
-      (days.v4 ? legNames[id] : null) ?? knownExercises[id]!.name;
-  Discipline? discipline;
+  final days = SportDays();
+  String name(String id) => legNames[id] ?? knownExercises[id]!.name;
+  late Discipline discipline;
   final changes = <SportChange>[];
   final excluded = <SportExclusion, int>{};
   final exclusionSources =
@@ -178,8 +169,10 @@ class SportScore {
   int? get elo => total?.elo;
   int? get rank => elo == null ? null : level(elo!);
   int get collected => leaders.whereType<SportResult>().length;
-  SportMarks marks(String id) =>
-      _marks.putIfAbsent(id, () => lifts[id]!.marks(period.group, bodyGrams));
+  SportMarks marks(String id) => _marks.putIfAbsent(
+    id,
+    () => sportLifts[id]!.marks(period.group, bodyGrams),
+  );
 
   int? stackLimit(String id, Entry? set) {
     if (set == null) return best[id]?.stackMax;
@@ -214,12 +207,12 @@ class SportScore {
 
   void _skip(Session w, Move m, String reason, int count) {
     if (count == 0) return;
-    final exercise = days.v4 ? legNames[m.ex.id] ?? m.ex.name : m.ex.name;
+    final exercise = legNames[m.ex.id] ?? m.ex.name;
     final key = (day: w.day, exercise: exercise, reason: reason);
     excluded[key] = (excluded[key] ?? 0) + count;
     if (reason == 'До включения рейтинга' ||
         reason == 'Пауза' ||
-        !lifts.containsKey(m.ex.id)) {
+        !sportLifts.containsKey(m.ex.id)) {
       return;
     }
     final sources = exclusionSources.putIfAbsent(key, () => {});
@@ -238,25 +231,13 @@ class SportScore {
         if (rule != null &&
             rule.accessory &&
             m.ex.kind == knownExercises[id]?.kind) {
-          final loads = m.work
-              .map((set) => eloLoad(rule, set))
-              .whereType<int>();
-          if (loads.isNotEmpty) {
-            final reached = rule.reached(
-              period.group,
-              bodyGrams,
-              loads.reduce(max),
-            );
-            if (reached != null) {
-              accessoryMedals[id] = max(
-                reached.grams,
-                accessoryMedals[id] ?? 0,
-              );
-            }
+          final medal = rule.medalFor(m, period.group, bodyGrams);
+          if (medal != null) {
+            accessoryMedals[id] = max(medal, accessoryMedals[id] ?? 0);
           }
         }
         for (final set in m.sets) {
-          final (:grams, :reason) = sportLoad(m, set, version: version);
+          final (:grams, :reason) = sportLoad(m, set);
           if (grams == null || bodyGrams <= 0) {
             _skip(w, m, reason ?? 'Нет массы периода', 1);
             continue;
@@ -330,7 +311,7 @@ class SportScore {
       if (held.isEmpty) return true;
       final mark = held.first;
       final id = mark.id;
-      final index = lifts[id]!.direction;
+      final index = sportLifts[id]!.direction;
       bool stronger(SportResult? than) =>
           than == null ||
           mark.points > than.points ||
@@ -341,11 +322,8 @@ class SportScore {
     });
   }
 
-  SportTotal? _total(int? q) => sportTotal(
-    [for (final result in leaders) result?.points],
-    days.coverage,
-    q: q,
-  );
+  SportTotal? _total(int q) =>
+      sportTotal([for (final result in leaders) result?.points], q: q);
 
   void _closeWeek(Day day, DisciplineTracker tracker, int oldQ) {
     final week = tracker.lastClosed;
@@ -366,8 +344,7 @@ class SportScore {
     );
   }
 
-  void _day(Day day, List<Session> sessions, bool paused, bool start, int? q) {
-    final previous = elo;
+  void _day(Day day, List<Session> sessions, bool paused, bool start, int q) {
     final before = leaders.toList();
     if (!paused) _strength(day, sessions);
     total = _total(q);
@@ -382,26 +359,24 @@ class SportScore {
       final now = leaders[i], old = before[i];
       if (old?.id == now?.id && old?.points == now?.points) continue;
       if (now == null) {
-        reasons.add('${directions[i]} · истёк срок');
+        reasons.add('${sportDirections[i]} · истёк срок');
       } else {
-        if (q != null && old != null && now.points < old.points) {
+        if (old != null && now.points < old.points) {
           reasons.add(
-            '${directions[i]} · истёк срок, учтён запасной результат',
+            '${sportDirections[i]} · истёк срок, учтён запасной результат',
           );
         }
         scores.add((name: name(now.id), points: now.points.floor()));
       }
     }
-    if (reasons.isEmpty && scores.isEmpty && previous == elo) return;
+    if (reasons.isEmpty && scores.isEmpty) return;
     changes.add(
       SportChange(
         day: day,
         elo: elo,
         collected: collected,
         scores: scores,
-        reason: reasons.isEmpty && scores.isEmpty
-            ? 'Изменилась регулярность'
-            : reasons.join('\n'),
+        reason: reasons.join('\n'),
       ),
     );
   }
@@ -412,14 +387,12 @@ SportScore? sportReplay(
   Day until, {
   Iterable<Session>? history,
   int? throughPeriod,
-  int? version,
 }) {
   if (j.periods.isEmpty || j.periods.first.day > until) return null;
-  final v4 = (version ?? j.sportVersion) == 4;
-  final score = SportScore(v4: v4);
+  final score = SportScore();
   final first = j.periods.first.day;
-  final from = v4 ? first - (date(first).weekday - 1) - 26 * 7 : first - 55;
-  final tracker = v4 ? DisciplineTracker(j) : null;
+  final from = first - (date(first).weekday - 1) - 26 * 7;
+  final tracker = DisciplineTracker(j);
   final cutoff = throughPeriod == null
       ? null
       : j.periods.elementAtOrNull(throughPeriod + 1);
@@ -448,17 +421,9 @@ SportScore? sportReplay(
   }
   int sets(List<Session> sessions) =>
       sessions.fold<int>(0, (n, w) => n + w.work.length);
-  bool passedPlan(Session w) => (!v4 || w.booking == null) && j.passed(w);
-  // Only attendance (3.0) or weekly plan facts (4.0) predate activation.
-  for (var day = from; day < first || !v4 && day == first; day++) {
-    final list = byDay[day];
-    if (tracker != null) {
-      tracker.add(day, list ?? const []);
-    } else if (list != null &&
-        !j.stopped(day) &&
-        (sets(list) >= 3 || list.any(j.passed))) {
-      score.days.seed(day);
-    }
+  // Only weekly plan facts predate activation.
+  for (var day = from; day < first; day++) {
+    tracker.add(day, byDay[day] ?? const []);
   }
   Day? counted;
   SplitLoad? yesterday;
@@ -470,14 +435,13 @@ SportScore? sportReplay(
     }
     final next = j.periods.elementAtOrNull(index + 1);
     score._start(j, period);
-    if (!v4) credits.clear();
     for (final c in period.credits) {
       (credits[c.day] ??= []).add(c);
     }
     for (var day = period.day; day <= min(next?.day ?? until, until); day++) {
       final paused = j.stopped(day);
       final all = byDay[day] ?? const <Session>[];
-      if (tracker != null && day != counted) {
+      if (day != counted) {
         // A category can cut a date into several periods. Use the complete
         // visible day for overlap, but pay each part in its own period.
         split = null;
@@ -489,7 +453,7 @@ SportScore? sportReplay(
           final qualified =
               load != null &&
               (load.sets >= 3 ||
-                  (j.slot(day) != null && eligible.any(passedPlan)));
+                  (j.slot(day) != null && eligible.any(j.passed)));
           if (day >= splitStart && qualified && yesterday != null) {
             split = compareTraining(yesterday, load);
           }
@@ -509,7 +473,7 @@ SportScore? sportReplay(
                   (day != next?.day || at < next!.at);
             }).toList();
       final planned = !paused && j.slot(day) != null;
-      final passed = planned && sessions.any(passedPlan);
+      final passed = planned && sessions.any(j.passed);
       score.days.apply(
         day,
         split: split,
@@ -521,35 +485,26 @@ SportScore? sportReplay(
             day < until &&
             day != next?.day &&
             !passed &&
-            !all.any(passedPlan),
+            !all.any(j.passed),
         newPeriod: day == period.day,
         // On a split date, process manual adjustments once, after the
         // final segment's reward and any penalty for a missed plan.
-        credits: v4 && next?.day == day && index != throughPeriod
+        credits: next?.day == day && index != throughPeriod
             ? const []
             : credits.remove(day) ?? const [],
       );
-      score._day(day, sessions, paused, day == period.day, tracker?.q);
+      score._day(day, sessions, paused, day == period.day, tracker.q);
     }
   }
-  score.discipline = tracker?.snapshot();
+  score.discipline = tracker.snapshot();
   return score;
 }
 
-({SportScore before, SportScore after})? sportReceipt(
-  Journal j,
-  Session w, {
-  int? version,
-}) {
+({SportScore before, SportScore after})? sportReceipt(Journal j, Session w) {
   final prefix = workoutPrefix(j, w);
   if (prefix == null) return null;
   final (:period, :earlier) = prefix;
-  SportScore through(List<Session> list) => sportReplay(
-    j,
-    w.day,
-    history: list,
-    throughPeriod: period,
-    version: version,
-  )!;
+  SportScore through(List<Session> list) =>
+      sportReplay(j, w.day, history: list, throughPeriod: period)!;
   return (before: through(earlier), after: through([...earlier, w]));
 }

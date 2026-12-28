@@ -15,7 +15,7 @@ String seedName(WorkoutSeed seed) {
 
 String workoutName(Session w) => w.setup != null
     ? seedName(w.setup!)
-    : _program(w.plan)?.name ?? 'Свободная тренировка';
+    : _program(w.source)?.name ?? 'Свободная тренировка';
 
 // A failed write reloads the same booking into another instance.
 bool bookingMatches(Day day, WorkoutSeed? expected) =>

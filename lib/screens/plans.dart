@@ -843,7 +843,7 @@ class _DayPage extends StatelessWidget {
           padding: 5,
         ),
         section('Упражнения'),
-        if (diary.usesV4 && moves.isNotEmpty) ...[
+        if (moves.isNotEmpty) ...[
           label(_programThresholds(Slot.total(moves))),
           gap(Space.small),
         ],

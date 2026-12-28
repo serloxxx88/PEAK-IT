@@ -17,7 +17,6 @@ void main() {
     });
     final d = today();
     store.data = Journal()
-      ..sportVersion = 4
       ..body.add(Measure(d, 0, 90000))
       ..periods.add(Period(d, 1, 90, 'M', [d]));
     store.refresh();
@@ -55,7 +54,7 @@ void main() {
                   initial: old,
                   editing: old != null,
                   onSave: (a) async {
-                    final j = Journal()..sportVersion = diary.sportVersion;
+                    final j = Journal();
                     j.history.add(
                       Session(
                         today(),
@@ -173,31 +172,11 @@ void main() {
       await choose(t, 'floorExternal', from: 'floorBar20');
       await tap(t, 'Сохранить');
       expect((saves.last.g, saves.last.loadVariant), (17500, 'floorExternal'));
-
-      diary.sportVersion = 3;
-      store.refresh();
-      await open(
-        t,
-        'bridge',
-        old: Entry(
-          g: 180000,
-          reps: 8,
-          loadVariant: 'floorBar20',
-          equipment: 'Гриф',
-          control: true,
-        ),
-      );
-      await t.enterText(weight, '17,5');
-      await tap(t, 'Сохранить');
-      expect(
-        (saves.last.g, saves.last.loadVariant, saves.last.control),
-        (17500, 'floorBar20', false),
-      );
     },
   );
 
   testWidgets(
-    'Стек · единица, предел и исходный ввод переживают правки и смену версии',
+    'Стек · единица, предел и исходный ввод переживают повторные правки',
     (t) async {
       await open(t, 'atlas168', narrow: true);
       await choose(t, 'seatedBilateralStack');
@@ -228,25 +207,21 @@ void main() {
       expect(find.text('90,718'), findsOneWidget);
       await tap(t, 'Сохранить');
       expect(saves.last.toJson(), a.toJson());
-      for (final v in [2, 3]) {
-        diary.sportVersion = v;
-        store.refresh();
-        await open(t, 'atlas168', old: a);
-        expect(find.text('Сидя · общий стек'), findsNothing);
-        await t.enterText(weight, '101');
-        await tap(t, 'Сохранить');
-        final edit = saves.last;
-        expect(
-          (
-            edit.inputWeight,
-            edit.inputLb,
-            edit.g,
-            edit.stackMax,
-            edit.loadVariant,
-          ),
-          ('101', true, 45813, 90718, 'seatedBilateralStack'),
-        );
-      }
+      await open(t, 'atlas168', old: a);
+      expect(find.text('Сидя · общий стек'), findsOneWidget);
+      await t.enterText(weight, '101');
+      await tap(t, 'Сохранить');
+      final edit = saves.last;
+      expect(
+        (
+          edit.inputWeight,
+          edit.inputLb,
+          edit.g,
+          edit.stackMax,
+          edit.loadVariant,
+        ),
+        ('101', true, 45813, 90718, 'seatedBilateralStack'),
+      );
     },
   );
 
@@ -268,13 +243,9 @@ void main() {
       (a.inputWeight, a.inputLb, a.g, a.loadVariant),
       ('7', null, 0, 'plateNumber'),
     );
-    diary.sportVersion = 3;
-    store.refresh();
     await open(t, 'legcurl', old: a);
     await tap(t, 'Сохранить');
     expect(saves.last.toJson(), a.toJson());
-    diary.sportVersion = 4;
-    store.refresh();
     await open(t, 'legcurl', old: a);
     await choose(t, 'proneBilateralStack', from: 'plateNumber');
     expect(t.widget<TextField>(weight).controller!.text, isEmpty);
@@ -289,7 +260,7 @@ void main() {
   testWidgets(
     'Старые и неизвестные варианты сохраняются. Снять подтверждение можно отдельно',
     (t) async {
-      final old = Entry(g: 310000, reps: 8, at: 4000, eloV2: false);
+      final old = Entry(g: 310000, reps: 8, at: 4000);
       await open(t, 'legpress', old: old);
       expect(
         find.text('Уточните вариант и способ записи веса'),
@@ -309,10 +280,7 @@ void main() {
       await choose(t, 'press45Plates');
       await tap(t, 'Сохранить');
       final confirmed = saves.last;
-      expect(
-        (confirmed.at, confirmed.eloV2, confirmed.loadVariant),
-        (4000, false, 'press45Plates'),
-      );
+      expect((confirmed.at, confirmed.loadVariant), (4000, 'press45Plates'));
       await open(t, 'legpress', old: confirmed);
       await choose(t, 'Снять подтверждение', from: 'press45Plates');
       await tap(t, 'Сохранить');

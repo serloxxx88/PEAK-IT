@@ -693,11 +693,7 @@ class _ExerciseFormState extends State<_ExerciseForm> {
             gap(8),
             label('Для свободной записи оставьте оба поля пустыми.', size: 13),
           ],
-          if (!session &&
-              diary.current != null &&
-              diary.usesV4 &&
-              !badCount &&
-              totalSets < 3)
+          if (!session && diary.current != null && !badCount && totalSets < 3)
             Padding(
               padding: const EdgeInsets.only(top: Space.small),
               child: label(planThresholds(totalSets), size: 13),

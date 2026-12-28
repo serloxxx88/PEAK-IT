@@ -46,13 +46,10 @@ class DiaryStore extends ChangeNotifier {
   }
 
   Journal data = Journal();
-  Json groups = {};
-  List<Score> scores = [];
-  Score? get score => scores.lastOrNull;
   SportScore? sport;
   Day get scoreDay => _day;
-  Map<int, Day> _awards(Journal journal, List<Score> old, SportScore? current) {
-    final result = badges(journal, current == null ? old : const []);
+  Map<int, Day> _awards(Journal journal, SportScore? current) {
+    final result = badges(journal);
     for (final entry in [
       ...?journal.priorAwards?.entries,
       ...?current?.awards.entries,
@@ -66,13 +63,15 @@ class DiaryStore extends ChangeNotifier {
 
   Map<int, Day> earned = {};
   Map<String, String> _saved = {};
+  // Old one-off bookings can still occupy a unique SQLite schedule slot.
+  // Reindex them on save, before inserting a planned session on the same day.
+  Set<String> _oldSlots = {};
   // Completed sessions are edited on a copy. Only a draft changes in place.
   Map<String, Session> _completed = {};
   String? _progressInputs;
   // The other inputs to replay and badges are the completed sessions and
   // the scoring day. Compare values, since period credits can mutate in place.
   String _inputs(Json meta) => jsonEncode([
-    meta['sportVersion'],
     meta['priorAwards'],
     meta['periods'],
     meta['body'],
@@ -102,9 +101,6 @@ class DiaryStore extends ChangeNotifier {
   Future<void> open() async {
     Profile? current;
     try {
-      groups = jsonDecode(
-        await rootBundle.loadString('assets/rating_rules_v1.json'),
-      )['groups'];
       current = await accounts.restore();
       await _load(current);
     } catch (e) {
@@ -195,8 +191,7 @@ class DiaryStore extends ChangeNotifier {
       final copy = await recover();
       if (copy == null) return false;
       validate(copy);
-      replay(copy, groups, _scoreDay(copy));
-      if (copy.usesSport) sportReplay(copy, _scoreDay(copy));
+      sportReplay(copy, _scoreDay(copy));
       if (!await commit()) return false;
       try {
         await _write(copy, next, replace: true);
@@ -206,13 +201,17 @@ class DiaryStore extends ChangeNotifier {
         rethrow;
       }
     }
-    final saved = {
-      for (final row in sessions) jsonDecode(row)['id'] as String: row,
-    };
+    final saved = <String, String>{};
+    final oldSlots = <String>{};
+    for (final row in sessions) {
+      final raw = jsonDecode(row);
+      final id = raw['id'] as String;
+      saved[id] = row;
+      if (raw['booking'] != null && raw['plan'] != null) oldSlots.add(id);
+    }
     final day = _scoreDay(journal);
-    final newScores = replay(journal, groups, day);
-    final newSport = journal.usesSport ? sportReplay(journal, day) : null;
-    final newEarned = _awards(journal, newScores, newSport);
+    final newSport = sportReplay(journal, day);
+    final newEarned = _awards(journal, newSport);
     if (commit != null && !await commit()) return false;
     pulse?.cancel();
     error = null;
@@ -223,9 +222,9 @@ class DiaryStore extends ChangeNotifier {
     _meta = db?['meta'] ?? jsonEncode(journal.meta());
     _completed = {for (final w in data.history) w.id: w};
     _saved = saved;
+    _oldSlots = oldSlots;
     _day = day;
     _progressInputs = _inputs(journal.meta());
-    scores = newScores;
     sport = newSport;
     earned = newEarned;
     if (persistent) {
@@ -242,9 +241,8 @@ class DiaryStore extends ChangeNotifier {
   void refresh() {
     _day = _scoreDay(data);
     _progressInputs = _inputs(data.meta());
-    scores = replay(data, groups, _day);
-    sport = data.usesSport ? sportReplay(data, _day) : null;
-    earned = _awards(data, scores, sport);
+    sport = sportReplay(data, _day);
+    earned = _awards(data, sport);
     notifyListeners();
   }
 
@@ -264,11 +262,10 @@ class DiaryStore extends ChangeNotifier {
           ..history = data.history
           ..breaks[from] = through;
     final day = _scoreDay(preview);
-    final old = replay(preview, groups, day);
-    final next = preview.usesSport ? sportReplay(preview, day) : null;
-    final projected = _awards(preview, old, next);
+    final next = sportReplay(preview, day);
+    final projected = _awards(preview, next);
     return (
-      elo: next == null ? old.lastOrNull?.r : next.elo,
+      elo: next?.elo,
       collected: next?.collected,
       season: next?.days.season,
       personal: next?.days.personal,
@@ -289,11 +286,7 @@ class DiaryStore extends ChangeNotifier {
           ..sort();
     _checkPriorAwards(preview);
     final day = _scoreDay(preview);
-    final projected = _awards(
-      preview,
-      replay(preview, groups, day),
-      preview.usesSport ? sportReplay(preview, day) : null,
-    );
+    final projected = _awards(preview, sportReplay(preview, day));
     return earned.keys.toSet().difference(projected.keys.toSet());
   }
 
@@ -311,27 +304,30 @@ class DiaryStore extends ChangeNotifier {
     }
   }
 
-  // A version switch preserves dates, but editing or deleting the workout
-  // that earned one must not leave an unsupported milestone in the snapshot.
+  // A corrected workout can invalidate a previously saved milestone.
   void _checkPriorAwards(Journal journal) {
     final saved = journal.priorAwards;
     if (saved == null || saved.isEmpty) return;
     final current = {for (final w in journal.history) w.id: w};
-    final changed = _completed.values.where(
-      (w) => !identical(current[w.id], w),
-    );
-    if (changed.isEmpty) return;
+    // The editor always saves a copy. Compare normalized workouts, not
+    // obsolete fields from the raw rows or a change to the session note.
+    Day? earliest;
+    for (final old in _completed.values) {
+      final next = current[old.id];
+      if (identical(old, next)) continue;
+      if (next != null &&
+          jsonEncode(old.toJson()..remove('note')) ==
+              jsonEncode(next.toJson()..remove('note'))) {
+        continue;
+      }
+      if (earliest == null || old.day < earliest) earliest = old.day;
+    }
+    if (earliest == null) return;
     final until = _scoreDay(journal);
-    final sources = [
-      badges(journal, replay(journal, groups, until)),
-      for (final version in [3, 4])
-        if (sportReplay(journal, until, version: version) case final score?)
-          score.awards,
-    ];
+    final awards = sportReplay(journal, until)?.awards ?? const <int, Day>{};
     saved.removeWhere(
       (id, day) =>
-          changed.any((w) => w.day <= day) &&
-          !sources.any((dates) => dates.containsKey(id) && dates[id]! <= day),
+          earliest! <= day && (awards[id] == null || awards[id]! > day),
     );
   }
 
@@ -352,10 +348,11 @@ class DiaryStore extends ChangeNotifier {
       'Достигнут лимит профиля. Создайте резервную копию.',
     );
     final updated = <String, String>{};
-    final changed = <Json>[];
+    final changed = <Json>[], reindexed = <Json>[];
     var historyChanged = replace || _completed.length != data.history.length;
     for (final w in [...data.history, ?data.draft]) {
-      if (!replace && identical(_completed[w.id], w)) {
+      final reindex = !replace && _oldSlots.contains(w.id);
+      if (!replace && !reindex && identical(_completed[w.id], w)) {
         updated[w.id] = _saved[w.id]!;
         continue;
       }
@@ -367,7 +364,7 @@ class DiaryStore extends ChangeNotifier {
       );
       updated[w.id] = payload;
       if (replace || payload != _saved[w.id]) {
-        changed.add({
+        (reindex ? reindexed : changed).add({
           'id': w.id,
           'payload': payload,
           'draft': w.end == null,
@@ -380,7 +377,7 @@ class DiaryStore extends ChangeNotifier {
       await local.invokeMethod('save', {
         'owner': owner.id,
         'meta': meta,
-        'changed': changed,
+        'changed': [...reindexed, ...changed],
         'removed': _saved.keys.where((id) => !updated.containsKey(id)).toList(),
         'replace': replace && !reset,
         'reset': reset,
@@ -414,6 +411,7 @@ class DiaryStore extends ChangeNotifier {
       }
       _meta = meta;
       _saved = updated;
+      _oldSlots.clear();
       if (historyChanged) _completed = {for (final w in data.history) w.id: w};
       if (!historyChanged &&
           _day == _scoreDay(data) &&
@@ -477,6 +475,7 @@ class DiaryStore extends ChangeNotifier {
       return true;
     } catch (e) {
       data = decode(_meta, _saved.values);
+      _completed = {for (final w in data.history) w.id: w};
       refresh();
       hint(
         e is FormatException

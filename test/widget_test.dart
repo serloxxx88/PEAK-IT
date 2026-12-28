@@ -300,6 +300,7 @@ void main() {
             finder: t.getRect(finder),
         };
         final monthCenter = t.getCenter(caption(0));
+        expect(monthCenter.dx, closeTo(rect.center.dx, .01));
         final grids = find.descendant(
           of: calendar,
           matching: find.byType(Table),
@@ -327,9 +328,13 @@ void main() {
           final label = find.textContaining(RegExp(r'\d{4}$'));
           expect(label, findsOneWidget);
           expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
-          // Both pages use the same unruled grid and keep full cell targets.
+          // Week separators travel with each month without shrinking the cells.
           for (final table in t.widgetList<Table>(grids)) {
-            expect(table.border, isNull);
+            expect(
+              table.border?.horizontalInside,
+              const BorderSide(color: Color(0xFF303136)),
+            );
+            expect(table.border?.verticalInside, BorderSide.none);
             final bounds = t.getRect(find.byWidget(table));
             for (final (row, cells) in table.children.indexed) {
               for (final (column, cell) in cells.children.indexed) {
@@ -457,6 +462,10 @@ void main() {
     final calendar = find.byKey(const ValueKey('calendar-glass'));
     final rating = find.byKey(const ValueKey('rating-glass'));
     final originalRating = t.element(rating);
+    expect(
+      find.descendant(of: calendar, matching: find.byIcon(Icons.expand_more)),
+      findsNothing,
+    );
     expect(find.text('Сегодня'), findsOneWidget);
     expect(find.text('По плану'), findsOneWidget);
     expect(find.text('Свободная'), findsOneWidget);

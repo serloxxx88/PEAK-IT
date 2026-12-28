@@ -57,23 +57,15 @@ void main() {
   });
 
   test(
-    'Old IDs, controls and ELO round-trip. Pre-v2 atlas sets stay unscored',
+    'Старые подходы и упражнения участвуют в калибровке после восстановления',
     () {
       final d = today();
       final period = Period(d, 1, 80, 'M', [d]);
-      final rules = <String, dynamic>{
-        'M80': {
-          for (final id in lifts.keys)
-            id: [50000, 65000, 80000, 100000, 120000, 140000],
-        },
-      };
       final j = Journal()
         ..periods.add(period)
         ..body.add(Measure(d, 0, 80000));
       final prior = Exercise.read(knownExercises['bench']!.toJson());
-      final old = Entry(g: 60000, reps: 1, control: true, at: 1).toJson()
-        ..remove('eloV2')
-        ..remove('strength');
+      final old = Entry(g: 60000, reps: 1, control: true, at: 1).toJson();
       final workout = Session(
         d,
         [
@@ -97,25 +89,22 @@ void main() {
         Move(knownExercises['farmer']!, sets: [Entry(g: 10000, seconds: 10)]),
       ]);
       final before = restore(backup(j));
-      expect(replay(before, rules, d).single.s, 40);
+      expect(sportReplay(before, d)!.best['bench']!.grams, 60000);
       expect(before.favorites, j.favorites);
       expect(before.plans.single.days[1], hasLength(legacyExercises.length));
       expect(before.archived, contains('mine'));
       expect(before.draft!.moves.single.ex.kind, Format.carry);
-      before.history.single.moves.single.sets.add(
-        Entry(g: 170000, reps: 1, eloV2: false),
-      );
+      before.history.single.moves.single.sets.add(Entry(g: 170000, reps: 1));
       for (final e in catalog.where((e) => e.kind == Format.weight)) {
         before.history.single.moves.add(
-          Move(e, sets: [Entry(g: 180000, reps: 2, eloV2: false)]),
+          Move(e, sets: [Entry(g: 180000, reps: 2)]),
         );
       }
       final after = restore(backup(before));
-      expect(replay(after, rules, d).single.s, 40);
-      after.history.single.moves.first.sets.removeAt(0);
-      expect(replay(after, rules, d).single.s, 0);
-      after.history.single.moves.first.sets.add(Entry(g: 45000, reps: 12));
-      expect(replay(restore(backup(after)), rules, d).single.s, 50);
+      expect(sportReplay(after, d)!.best['bench']!.grams, 180000);
+      expect(after.history.single.moves.first.sets.first.control, isTrue);
+      after.history.single.moves.removeWhere((m) => m.ex.id == 'bench');
+      expect(sportReplay(after, d)!.best.containsKey('bench'), isFalse);
       expect(jsonEncode(after), isNot(contains('assets/exercises')));
       after.favorites.add('unknown id');
       expect(() => validate(after), throwsFormatException);

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/rendering.dart';
@@ -152,15 +151,10 @@ void main() {
 
   void startRating() {
     final oldData = store.data;
-    final oldGroups = store.groups;
     addTearDown(() {
       store.data = oldData;
-      store.groups = oldGroups;
       store.refresh();
     });
-    store.groups = jsonDecode(
-      File('assets/rating_rules_v1.json').readAsStringSync(),
-    )['groups'];
     final day = today();
     store.data = Journal()
       ..body.add(Measure(day, 0, 80000))
@@ -204,8 +198,7 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     startRating();
-    diary.periods.single.credits.add(EloCredit('test', today(), 1999, ''));
-    store.refresh();
+    store.sport!.total = sportTotal(List.filled(4, 1999.0), q: 8064);
     for (final width in [320.0, 360.0, 402.0]) {
       t.view.physicalSize = Size(width, 780);
       for (final scale in [1.0, 1.3, 2.0]) {
@@ -215,7 +208,7 @@ void main() {
               data: MediaQueryData(textScaler: TextScaler.linear(scale)),
               child: Center(
                 child: HomeRating(
-                  score: store.score,
+                  sport: store.sport,
                   onOpen: () {},
                   onStats: () {},
                 ),
@@ -256,33 +249,38 @@ void main() {
       matching: find.text('Главная'),
     );
     final safeTop = t.view.padding.top / t.view.devicePixelRatio;
-    for (final elo in [0, 720, 1650, 1999, 2000, 2100, 12000]) {
-      if (elo > 0) {
-        diary.periods.single.credits
-          ..clear()
-          ..add(EloCredit('test', today(), elo, ''));
+    for (final elo in [null, 720, 1650, 1999, 2000, 2100, 12000]) {
+      if (elo != null) {
         store.refresh();
+        store.sport!.total = sportTotal(
+          List.filled(4, elo.toDouble()),
+          q: 8064,
+        );
         await t.pumpAndSettle();
       }
-      expect(find.text('${grouped(elo)} ELO'), findsOneWidget);
+      final caption = elo == null ? 'Собрано 0 из 4' : '${grouped(elo)} ELO';
+      expect(find.text(caption), findsOneWidget);
       final rating = t.getRect(find.byKey(const ValueKey('rating-glass')));
       final calendar = t.getRect(find.byKey(const ValueKey('calendar-glass')));
       final week = t.getCenter(find.text('За неделю')).dy;
       expect(rating.top - safeTop, closeTo(68, .01));
       expect(t.getCenter(heading).dy, closeTo((safeTop + rating.top) / 2, .01));
       expect(rating.size, const Size(328, 98));
-      final value = t.getRect(find.text('${grouped(elo)} ELO'));
+      final value = t.getRect(find.text(caption));
       expect(value.left - rating.left, 147);
       expect(value.center.dy - rating.top, closeTo(35, .01));
       expect(value.right, lessThanOrEqualTo(rating.right - 48));
-      final score = store.score!;
-      checkBounds(
-        t,
-        grouped(score.lower),
-        score.upper == null ? '∞' : grouped(score.upper!),
-      );
-      expect(t.getSize(find.text(grouped(score.lower))).height, lessThan(20));
-      expect(find.text(score.caption), findsNothing);
+      if (elo != null) {
+        checkBounds(
+          t,
+          grouped(elo.lower),
+          elo.upper == null ? '∞' : grouped(elo.upper!),
+        );
+        expect(t.getSize(find.text(grouped(elo.lower))).height, lessThan(20));
+        expect(find.text(elo.caption), findsNothing);
+      } else {
+        expect(find.text('0 ELO'), findsNothing);
+      }
       expect(calendar.top - rating.bottom, closeTo(12, .01));
       expect(calendar.size, const Size(328, 382));
       final grid = t.getRect(find.byKey(const ValueKey('calendar-grid')));
@@ -317,9 +315,7 @@ void main() {
     expect(t.widget<ScrollEdge>(edge).shortFade, isFalse);
   });
 
-  testWidgets('At 320 dp manual ELO can grow beyond 2100 at level 10', (
-    t,
-  ) async {
+  testWidgets('At 320 dp manual credits never replace calibration', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 720);
     addTearDown(t.view.reset);
@@ -328,9 +324,16 @@ void main() {
     store.refresh();
     await t.pumpWidget(const MaterialApp(home: RatingPage()));
     await t.pumpAndSettle();
-    expect(find.text('Высший уровень'), findsOneWidget);
-    expect(find.text('2 100'), findsNothing);
-    await t.tap(find.text('Добавить ELO'));
+    expect(find.text('Собрано 0 из 4'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.text('Личный баланс'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Личный баланс'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Добавить очки'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, '9223372036854775807');
     await t.pumpAndSettle();
@@ -341,9 +344,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Начислить'));
     await t.pumpAndSettle();
-    expect(store.score?.r, 12000);
-    expect(find.text('12 000 ELO'), findsOneWidget);
-    expect(find.text('Высший уровень'), findsOneWidget);
+    expect(store.sport!.days.personal, 12000);
+    expect(find.text('12 000'), findsOneWidget);
+    expect(store.sport!.elo, isNull);
   });
 
   testWidgets('S23 shows both trends and the original profile menu', (t) async {
@@ -353,18 +356,14 @@ void main() {
     t.view.viewPadding = t.view.padding;
     addTearDown(t.view.reset);
     final oldData = store.data;
-    final oldGroups = store.groups;
     addTearDown(() {
       store.data = oldData;
-      store.groups = oldGroups;
       store.refresh();
     });
     final day = today();
-    store.groups = jsonDecode(
-      File('assets/rating_rules_v1.json').readAsStringSync(),
-    )['groups'];
     store.data = Journal()
       ..name = 'Test'
+      ..body.add(Measure(day, 0, 80000))
       ..periods.add(Period(day, 1, 80, 'M', [day]))
       ..history.add(
         Session(

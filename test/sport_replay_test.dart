@@ -53,13 +53,6 @@ Session workout(
   );
 }
 
-// Together with an assessment on the last date, these cover 42 distinct days.
-void fiveWeeks(Journal j, Day last) {
-  for (var i = 5; i > 0; i--) {
-    j.history.add(workout(last - 7 * i, [lift('legpress', 60, sets: 3)]));
-  }
-}
-
 List<Move> alternatives() => [
   lift('dbpress', 86),
   lift('pull', 42.5),
@@ -69,7 +62,7 @@ List<Move> alternatives() => [
 
 void main() {
   test(
-    'Регулярность учитывает и утро дня включения, без начисления за прошлое',
+    'Утром до включения рейтинга не начисляются ни очки, ни оценки силы',
     () {
       for (final before in [2, 3]) {
         final j = diary(start);
@@ -83,8 +76,8 @@ void main() {
           j.history.add(workout(start, [lift('squat', 150)], hour: 16));
         }
         final score = sportReplay(j, start)!;
-        expect(score.days.coverage, 7);
-        expect(score.days.earned, 0);
+        expect(score.collected, before == 2 ? 1 : 0);
+        expect(score.days.seasonEarned, 0);
         expect(score.best.containsKey('bench'), isFalse);
       }
     },
@@ -104,6 +97,29 @@ void main() {
     expect(removed.accessoryMedals, isEmpty);
   });
 
+  test('Медали за вспомогательные упражнения не завершают калибровку', () {
+    final j = diary(start, kg: 80)
+      ..history.add(
+        workout(start, [
+          lift('laterals', 9.6),
+          lift('cross', 10, both: true, cable: Cable.two),
+          lift('rope', 100),
+          lift('atlas054', 50, cable: Cable.one),
+          Move(
+            knownExercises['dbcurl']!,
+            sets: [
+              Entry(g: 40000, reps: 1, warm: true),
+              Entry(g: 40000, reps: 1, assisted: true),
+            ],
+          ),
+        ]),
+      );
+    final score = sportReplay(restore(backup(j)), start)!;
+    expect(score.accessoryMedals, {'laterals': 4800, 'cross': 5000});
+    expect(score.medals, isEmpty);
+    expect((score.collected, score.elo, score.rank), (0, null, null));
+  });
+
   test('Без периода нет оценки, с одной группой нет общего ELO и уровня', () {
     expect(sportReplay(Journal(), start), isNull);
     final j = diary(start);
@@ -117,10 +133,9 @@ void main() {
     expect(partial.best.keys, unorderedEquals(['bench', 'dbpress']));
   });
 
-  test('М90 · жим 97,5 × 5 засчитывается как 95, итог 1400 на уровне 8', () {
+  test('М90 · жим 97,5 × 5 засчитывается как 95, итог 980 на уровне 5', () {
     final j = diary(start, kg: 90);
     final day = start + 35;
-    fiveWeeks(j, day);
     j.history.add(
       workout(day, [
         lift('bench', 97.5, reps: 5),
@@ -137,32 +152,29 @@ void main() {
       1400,
       closeTo(1421.42857, .0001),
     ]);
-    expect((s.days.coverage, s.elo, s.rank), (42, 1400, 8));
+    expect((s.discipline.q, s.elo, s.rank), (0, 980, 5));
     expect(s.total!.strength, 1400);
     expect(s.total!.limiter, isNotEmpty);
     j.body.add(Measure(day + 1, 0, 69000));
-    expect(sportReplay(j, day + 1)!.elo, 1400);
+    expect(sportReplay(j, day + 1)!.elo, 980);
   });
 
   test('М70 · четыре замены, из двух жимов выбирается лучшая оценка', () {
     final j = diary(start);
-    fiveWeeks(j, start);
     j.history.add(workout(start, alternatives()));
     final s = sportReplay(j, start)!;
     expect(s.leaders.map((r) => r!.grams), [43000, 42500, 38000, 135000]);
     expect(s.leaders.map((r) => r!.points), everyElement(2000));
-    expect(
-      (s.days.coverage, s.days.personal, s.elo, s.rank),
-      (42, 15, 2000, 10),
-    );
-    expect(s.awards[9], start);
+    expect((s.days.season, s.days.personal, s.elo, s.rank), (15, 0, 1400, 8));
+    expect(s.awards[8], start);
+    expect(s.awards[9], isNull);
     j.history.add(workout(start + 1, [lift('bench', 135)]));
     final improved = sportReplay(j, start + 1)!;
     expect(improved.leaders.first!.id, 'bench');
     expect(improved.leaders.first!.points, 3500);
     expect(
       (improved.best.length, improved.collected, improved.elo),
-      (5, 4, 2000),
+      (5, 4, 1400),
     );
   });
 
@@ -187,7 +199,7 @@ void main() {
           ]),
         );
       final s = sportReplay(j, start)!;
-      expect((s.collected, s.days.personal), (0, 15));
+      expect((s.collected, s.days.personal, s.days.season), (0, 0, 15));
       expect(s.excluded.keys.map((e) => e.reason).toSet(), hasLength(7));
       expect(s.excluded.values.reduce((a, b) => a + b), 7);
       j.history.add(
@@ -227,23 +239,19 @@ void main() {
     expect(mark(33).grams, 75000);
   });
 
-  test(
-    'Пауза останавливает срок силы, окно активности продолжает двигаться',
-    () {
-      final j = diary(start);
-      fiveWeeks(j, start);
-      j.history.add(workout(start, alternatives()));
-      j.breaks[start + 1] = start + 56;
-      j.history.add(workout(start + 50, [lift('bench', 200, sets: 3)]));
-      final s = sportReplay(j, start + 56)!;
-      expect((s.active, s.days.coverage, s.days.personal), (1, 0, 15));
-      expect((s.total!.strength, s.elo), (2000, 1700));
-      expect(s.best.containsKey('bench'), isFalse);
-      expect(s.best['rdl']!.grace, isNull);
-      expect(sportReplay(j, start + 56 + 84)!.elo, 1700);
-      expect(sportReplay(j, start + 56 + 85)!.elo, isNull);
-    },
-  );
+  test('Пауза останавливает срок силы и исключает новые подходы', () {
+    final j = diary(start);
+    j.history.add(workout(start, alternatives()));
+    j.breaks[start + 1] = start + 56;
+    j.history.add(workout(start + 50, [lift('bench', 200, sets: 3)]));
+    final s = sportReplay(j, start + 56)!;
+    expect((s.active, s.days.personal, s.days.season), (1, 0, 15));
+    expect((s.total!.strength, s.elo), (2000, 1400));
+    expect(s.best.containsKey('bench'), isFalse);
+    expect(s.best['rdl']!.grace, isNull);
+    expect(sportReplay(j, start + 56 + 84)!.elo, 1400);
+    expect(sportReplay(j, start + 56 + 85)!.elo, isNull);
+  });
 
   test('Два сопоставимых контрольных дня, возврат к действующему жиму', () {
     final j = diary(start);
@@ -300,7 +308,7 @@ void main() {
     final noon = workout(day, [lift('bench', 110, sets: 3)]);
     j.history.addAll([morning, noon]);
     final old = sportReceipt(j, morning)!.after;
-    expect((old.bodyGrams, old.collected, old.elo), (70000, 4, 1750));
+    expect((old.bodyGrams, old.collected, old.elo), (70000, 4, 1400));
     final next = sportReceipt(j, noon)!;
     expect((next.before.collected, next.before.elo), (0, null));
     final s = sportReplay(restore(backup(j)), day)!;
@@ -308,9 +316,9 @@ void main() {
     expect(s.best['bench']!.points, 2000);
     expect(
       (s.days.personal, s.days.season, s.days.archives.single.season),
-      (15, 0, 15),
+      (0, 0, 15),
     );
-    expect((s.days.coverage, s.days.training!.totalReward), (7, 15));
+    expect(s.days.training!.totalReward, 15);
   });
 
   test(
@@ -330,7 +338,7 @@ void main() {
       final initial = sportReplay(j, oct)!;
       expect(
         (initial.days.personal, initial.days.season, initial.days.streak),
-        (15, 8, 0),
+        (8, 8, 0),
       );
       j.current!.credits.add(EloCredit('m', sep, 1000, 'Личные'));
       final copy = restore(backup(restore(backup(j))));
@@ -341,9 +349,9 @@ void main() {
       ]) {
         expect(s.elo, initial.elo);
         expect(s.elo, isNotNull);
-        expect((s.days.coverage, s.days.earned, s.days.lost), (8, 23, 0));
-        expect((s.days.personal, s.days.season), (515, 8));
-        expect(s.days.log.map((e) => e.personalDelta), [15, 1000, -508, 8]);
+        expect((s.days.seasonEarned, s.days.seasonLost), (23, 0));
+        expect((s.days.personal, s.days.season), (508, 8));
+        expect(s.days.log.map((e) => e.personalDelta), [0, 1000, -500, 8]);
         expect(s.days.archives.single.season, 15);
         expect(s.days.log.last.reason, contains('подряд'));
       }
@@ -360,7 +368,7 @@ void main() {
       final early = sportReplay(j, start)!;
       expect((early.elo, early.days.personal), (null, 0));
       final late = sportReplay(j, start + 2)!;
-      expect((late.elo, late.days.personal, late.days.coverage), (1750, 15, 7));
+      expect((late.elo, late.days.personal, late.days.season), (1400, 0, 15));
       expect(late.days.log.single.day, start + 2);
     },
   );

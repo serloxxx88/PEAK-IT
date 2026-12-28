@@ -183,9 +183,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     await StartArt.load();
-    store.groups = jsonDecode(
-      await rootBundle.loadString('assets/rating_rules_v1.json'),
-    )['groups'];
   });
 
   testWidgets(

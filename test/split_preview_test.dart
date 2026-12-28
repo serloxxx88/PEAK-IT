@@ -16,12 +16,10 @@ TrainingPreview preview(
   bool deleting = false,
 }) => previewTraining(
   j,
-  {},
   w,
   through * millis,
   until: through,
   deleting: deleting,
-  sportDays: (day, history) => sportReplay(j, day, history: history)!.days,
 )!;
 
 void main() {
@@ -152,7 +150,6 @@ void main() {
   test('Подпись и суммы совпадают с итогом дня, без записи в базу', () async {
     final d = today();
     final j = Journal()
-      ..sportVersion = 4
       ..body.add(Measure(d - 1, 0, 70000))
       ..periods.add(Period(d - 1, 1, 70, 'M', [d - 1]))
       ..history.addAll([free(d - 1, 'bench'), free(d, 'barrow')]);

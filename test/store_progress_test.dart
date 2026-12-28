@@ -21,7 +21,6 @@ void main() {
           i: [Move(knownExercises['bench']!, target: 3, goal: 1)],
       });
       final j = Journal()
-        ..sportVersion = 4
         ..lastClock = noon(sunday)
         ..body.add(Measure(friday, 0, 70000))
         ..periods.add(Period(friday, noon(friday) - 60000, 70, 'M', [friday]))
@@ -45,12 +44,12 @@ void main() {
       final live = DiaryStore()
         ..data = j
         ..refresh();
-      expect(live.sport!.discipline!.q, 0);
-      expect(live.sport!.discipline!.lowQ, 420);
+      expect(live.sport!.discipline.q, 0);
+      expect(live.sport!.discipline.lowQ, 420);
       j.lastClock = noon(sunday + 1);
       live.tick();
       final monday = live.sport!;
-      expect(monday.discipline!.q, 420);
+      expect(monday.discipline.q, 420);
       live.tick();
       expect(live.sport, same(monday));
       final reopened = DiaryStore();
@@ -69,13 +68,7 @@ void main() {
   test(
     'Settings and drafts keep progress, schedule, credits and completed edits refresh it',
     () async {
-      final db = DiaryStore()
-        ..groups = {
-          'M80': {
-            for (final id in lifts.keys)
-              id: [50000, 65000, 80000, 100000, 120000, 140000],
-          },
-        };
+      final db = DiaryStore();
       final d = today();
       final period = Period(d - 1, 1, 80, 'M', [d - 1]);
       final j = Journal()
@@ -83,7 +76,7 @@ void main() {
         ..periods.add(period);
       final move = Move(catalog.first);
       expect(await db.change((_) {}, replace: j), isTrue);
-      final original = db.scores, awards = db.earned;
+      final original = db.sport, awards = db.earned;
       var notifications = 0;
       db.addListener(() => notifications++);
       expect(await db.change((j) => j.sound = false), isTrue);
@@ -101,39 +94,37 @@ void main() {
         isTrue,
       );
       expect(notifications, 5);
-      expect(db.scores, same(original));
+      expect(db.sport, same(original));
       expect(db.earned, same(awards));
       expect(await db.change((j) => j.finish(j.draft!, 60, nowMs())), isTrue);
       expect(db.earned[0], d);
       final edited = j.history.single.clone();
-      edited.moves.first.sets.add(
-        Entry(g: 50000, reps: 1, legacyStrength: true),
-      );
+      edited.moves.first.sets.add(Entry(g: 50000, reps: 1));
       expect(await db.change((j) => j.history[0] = edited), isTrue);
-      expect(db.score!.s, 40);
+      expect(db.sport!.best['bench']!.grams, 50000);
       expect(
         await db.change(
           (j) => j.current!.credits.add(EloCredit('a', d, 150, '')),
         ),
         isTrue,
       );
-      expect(db.score!.manual, 150);
+      expect(db.sport!.days.personal, 150);
       final plan = Plan('Вчера', {
         date(d - 1).weekday: [Move(catalog.first)],
       });
       expect(await db.change((j) => j.activate(plan, d - 1)), isTrue);
-      // Yesterday's balance was zero. Keep the miss, never collect a debt
-      // from today's strength or manual credit.
-      expect((db.score!.streak, db.score!.d, db.score!.r), (-1, 0, 190));
+      bool missed() => db.sport!.days.daily[d - 1]?.planned ?? false;
+      expect(missed(), isTrue);
+      expect(db.sport!.days.personal, 150);
       expect(await db.change((j) => j.transfers[d - 1] = d), isTrue);
-      expect((db.score!.streak, db.score!.d), (0, 0));
+      expect(missed(), isFalse);
       expect(await db.change((j) => j.transfers.clear()), isTrue);
-      expect((db.score!.streak, db.score!.d, db.score!.r), (-1, 0, 190));
+      expect(missed(), isTrue);
       expect(await db.change((j) => j.breaks[d - 1] = d - 1), isTrue);
-      expect((db.score!.streak, db.score!.d), (0, 0));
+      expect(missed(), isFalse);
       expect(await db.change((j) => j.history.clear()), isTrue);
       expect(db.earned[0], isNull);
-      expect(db.score!.s, 0);
+      expect(db.sport!.collected, 0);
       expect(
         await db.change(
           (j) => j.draft = Session(d, [
@@ -143,7 +134,7 @@ void main() {
         isFalse,
       );
       expect(db.data.draft, isNull);
-      expect(db.score!.r, 150);
+      expect(db.sport!.days.personal, 150);
     },
   );
 }

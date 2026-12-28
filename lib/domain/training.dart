@@ -3,9 +3,6 @@ import 'dart:math';
 import 'journal.dart';
 import 'split.dart';
 
-// Fixed local diary date. Reopening or restoring a backup must not move it.
-final trainingStart = civil(DateTime.utc(2026, 12, 27));
-
 // The first 4.0 diary rules include split training. Earlier dates keep their
 // original reward, even when they supply the previous day's workload.
 final splitStart = civil(DateTime.utc(2026, 12, 27));

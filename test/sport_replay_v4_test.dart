@@ -60,7 +60,6 @@ Journal journal({
   List<int> previous = const [],
 }) {
   final j = Journal()
-    ..sportVersion = 4
     ..body.add(Measure(monday, 0, kg * 1000))
     ..periods.add(Period(monday, monday * millis, kg, group, [monday]));
   if (previous.isEmpty) return j;
@@ -108,13 +107,13 @@ void main() {
       j.history.add(assessment(monday, loads));
       final score = sportReplay(j, monday)!;
       expect(
-        (score.discipline!.q, score.total!.strength, score.elo, score.rank),
+        (score.discipline.q, score.total!.strength, score.elo, score.rank),
         (q, strength, elo, level),
         reason: '$group$kg $q',
       );
       expect(score.awards[8], monday);
       if (q == 9072) {
-        final parts = score.total!.v4!;
+        final parts = score.total!.v4;
         expect((parts.base, parts.unlocked, parts.premium), (1400, 600, 50));
       }
     }
@@ -125,7 +124,7 @@ void main() {
     j.history.add(assessment(monday - 1));
     expect(sportReplay(j, monday - 1), isNull);
     final s = sportReplay(j, monday)!;
-    expect((s.discipline!.closedCount, s.discipline!.q), (26, 10080));
+    expect((s.discipline.closedCount, s.discipline.q), (26, 10080));
     expect(
       (s.elo, s.collected, s.days.season, s.days.personal),
       (null, 0, 0, 0),
@@ -157,7 +156,7 @@ void main() {
       expect(score.total!.strength, 2000);
       expect(score.best.length, 5);
       expect(score.collected, 4);
-      expect(score.discipline!.q, 9660);
+      expect(score.discipline.q, 9660);
       expect(
         score.changes
             .where((e) => e.reason.contains('Неделя закрыта'))
@@ -181,7 +180,7 @@ void main() {
       final w = scheduled(day);
       j.history.add(w);
       final complete = sportReplay(j, monday + 7)!;
-      expect((complete.discipline!.q, complete.elo), (84, 1406));
+      expect((complete.discipline.q, complete.elo), (84, 1406));
       expect(sportReplay(j, monday + 6)!.elo, 1400);
       expect(
         sportReplay(
@@ -194,7 +193,7 @@ void main() {
       final fixed = scheduled(day, sets: 2, id: w.id);
       j.history.add(fixed);
       final partial = sportReplay(j, monday + 7)!;
-      expect((partial.discipline!.q, partial.elo), (0, 1400));
+      expect((partial.discipline.q, partial.elo), (0, 1400));
       expect(sportReplay(j, monday + 6)!.elo, 1400);
       j.history.removeWhere((s) => s.id == w.id);
       expect(sportReplay(j, monday + 7)!.elo, 1400);
@@ -217,7 +216,7 @@ void main() {
       final sunday = sportReplay(j, monday + 6)!;
       expect(sunday.total!.strength, 1962.5);
       expect((sunday.elo, sunday.rank, sunday.awards[9]), (1999, 9, null));
-      expect((sunday.discipline!.q, sunday.discipline!.lowQ), (8820, 9240));
+      expect((sunday.discipline.q, sunday.discipline.lowQ), (8820, 9240));
       final next = monday + 7;
       final closed = sportReplay(j, next)!;
       expect((closed.elo, closed.rank, closed.awards[9]), (2019, 10, next));
@@ -229,8 +228,8 @@ void main() {
       expect((receipt.before.elo, receipt.after.elo), (2019, 2019));
       expect(receipt.before.changes, closed.changes);
       expect(receipt.after.changes, closed.changes);
-      expect(receipt.after.discipline!.current.done, 1);
-      expect(receipt.before.discipline!.current.done, 0);
+      expect(receipt.after.discipline.current.done, 1);
+      expect(receipt.before.discipline.current.done, 0);
       expect(receipt.after.awards[9], next);
     },
   );
@@ -245,7 +244,7 @@ void main() {
       final after = sportReplay(j, monday + 7)!;
       expect(before.elo, isNotNull);
       expect(after.elo, before.elo);
-      expect(after.discipline!.q, greaterThan(before.discipline!.q));
+      expect(after.discipline.q, greaterThan(before.discipline.q));
       expect(after.changes.last.day, monday + 7);
       expect(after.changes.last.reason, contains('Дисциплина'));
     },

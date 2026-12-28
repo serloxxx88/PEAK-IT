@@ -417,9 +417,6 @@ class _SummaryState extends State<Summary> {
       );
     final improved = prs.where((p) => p.improved).length;
     final receipt = store.sport == null ? null : sportReceipt(diary, w);
-    final legacy = store.sport == null && diary.periods.isNotEmpty
-        ? workoutElo(diary, store.groups, w)
-        : null;
     final content = <Widget>[
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.inset),
@@ -507,18 +504,13 @@ class _SummaryState extends State<Summary> {
       if (w.note.isNotEmpty) ...[gap(), Text(w.note)],
       if (!valid && (widget.source != null || widget.exercise != null))
         label('Результат изменился'),
-      if (store.sport != null ||
-          (w.work.any((a) => a.eloV2) && diary.periods.isNotEmpty))
+      if (store.sport != null)
         ExpansionTile(
           key: PageStorageKey('rating-$id'),
           title: const Text('Рейтинг'),
           subtitle: receipt != null
               ? Text(
                   'За занятие · ${signed(receipt.after.days.seasonEarned - receipt.before.days.seasonEarned)} в сезон',
-                )
-              : legacy != null
-              ? Text(
-                  'За занятие · ${signed(legacy.after.r - legacy.before.r)} ELO',
                 )
               : null,
           children: [WorkoutRating(w)],
@@ -635,15 +627,13 @@ class _SummaryState extends State<Summary> {
             final owner = store.profile;
             final day = today();
             final lost = store.lostForWorkout(w, deleting: true);
-            final preview = store.sport?.version == 4
-                ? trainingNotice(w, nowMs(), deleting: true)
-                : null;
+            final preview = trainingNotice(w, nowMs(), deleting: true);
             if (!await confirm(
               context,
               [
                 'Удалить запись? Рейтинг, достижения и статистика пересчитаются.',
                 if (preview != null) ...[
-                  'Очки сезона ${signed(preview.season!)} · личный баланс ${signed(preview.personal!)}',
+                  'Очки сезона ${signed(preview.season)} · личный баланс ${signed(preview.personal)}',
                   if (preview.message.isNotEmpty) preview.message,
                 ],
               ].join('\n\n'),
@@ -741,9 +731,6 @@ Widget _workoutProgress(Session w) {
       first == null ? 'Рейтинг не включён' : 'До включения рейтинга',
     );
   }
-  if (slot == null && !diary.usesSport && w.day < trainingStart) {
-    return label('За эту дату свободная тренировка не приносит очков за день.');
-  }
   final earlier = diary.history.where(
     (s) =>
         s.day == w.day &&
@@ -757,10 +744,10 @@ Widget _workoutProgress(Session w) {
   final target = slot?.requiredSets ?? 3;
   final already =
       slot == null &&
-      (done - w.work.length >= target || earlier.any(diary.passedForRating));
+      (done - w.work.length >= target || earlier.any(diary.passed));
   final reached = already || done >= target;
   final color = slot == null ? AppColors.freeWorkout : AppColors.planWorkout;
-  final detail = slot != null && eligible && diary.usesV4
+  final detail = slot != null && eligible
       ? slot.totalSets < 3
             ? 'Короткий план не входит в дисциплину.'
             : done >= max(3, target)
@@ -1185,7 +1172,7 @@ class _WorkoutState extends State<Workout> {
             gap(Space.small),
             label('По плану · ${plan.count(session)} из ${plan.totalSets}'),
             label(
-              diary.passedForRating(session)
+              diary.passed(session)
                   ? 'После сохранения план будет зачтён.'
                   : 'После сохранения план останется незачтённым.',
             ),
@@ -1201,10 +1188,8 @@ class _WorkoutState extends State<Workout> {
                   bold: true,
                   color: AppColors.text,
                 ),
-                if (preview.season case final season?) ...[
-                  stat('Очки сезона', signed(season)),
-                  stat('Личный баланс', signed(preview.personal!)),
-                ],
+                stat('Очки сезона', signed(preview.season)),
+                stat('Личный баланс', signed(preview.personal)),
                 if (preview.message.isNotEmpty) ...[
                   gap(Space.inset),
                   label(preview.message),

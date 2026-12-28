@@ -85,43 +85,29 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final sport = store.sport;
-      final score = sport == null ? store.score : null;
-      final rank = sport?.rank ?? score?.rank;
+      final rank = sport?.rank;
       final compact = MediaQuery.sizeOf(context).height < 840;
       final name =
           store.profile?.login ??
           (diary.name.isEmpty ? 'Мой профиль' : diary.name);
-      final wide = constraints.maxWidth >= 360;
-      final compactIdentity = !wide && score == null;
+      final compactIdentity = constraints.maxWidth < 360;
       final avatarSize = compactIdentity ? 42.0 : 52.0;
       final nameStyle = TextStyle(
         fontWeight: FontWeight.w700,
-        fontSize: compactIdentity
-            ? 16
-            : wide
-            ? 20
-            : 18,
+        fontSize: compactIdentity ? 16 : 20,
       );
-      final leading = score == null
-          ? Space.small
-          : wide
-          ? 19.0
-          : Space.field;
+      const leading = Space.small;
       final trailing = compactIdentity ? Space.inset : Space.small;
-      final avatarGap = wide && score != null ? Space.field : Space.small;
-      final ratingText = switch (sport) {
-        null => score == null ? 'Включить рейтинг' : null,
-        SportScore(elo: final elo?) => '${grouped(elo)} ELO',
-        SportScore(collected: 0) => null,
-        _ => 'Собрано ${sport.collected} из 4',
-      };
+      const avatarGap = Space.small;
+      final ratingText = sport == null
+          ? 'Включить рейтинг'
+          : sportResult(sport);
       const detailStyle = TextStyle(fontSize: 14);
       // Allow the identity column to grow beyond 54% for wider names.
       final fixedWidth = leading + avatarSize + avatarGap + 4 + 19 + trailing;
       final nameWidth = textWidth(context, name, nameStyle).ceilToDouble();
-      final actionWidth = ratingText != null
-          ? textWidth(context, ratingText, detailStyle) + 2 * Space.small
-          : 0.0;
+      final actionWidth =
+          textWidth(context, ratingText, detailStyle) + 2 * Space.small;
       final columns = constraints.maxWidth - 1;
       final recordWidth =
           textWidth(context, 'Последний рекорд', detailStyle) + 2 * Space.inset;
@@ -134,12 +120,7 @@ class _ProfileCard extends StatelessWidget {
           identityWidth + recordWidth > columns ||
           MediaQuery.textScalerOf(context).scale(14) > 16;
       final details = Padding(
-        padding: EdgeInsets.fromLTRB(
-          leading,
-          ratingText != null ? trailing : 14,
-          trailing,
-          ratingText != null ? 0 : 14,
-        ),
+        padding: EdgeInsets.fromLTRB(leading, trailing, trailing, 0),
         child: Row(
           children: [
             Stack(
@@ -155,19 +136,7 @@ class _ProfileCard extends StatelessWidget {
               ],
             ),
             gap(avatarGap),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(name, style: nameStyle),
-                  if (score != null) ...[
-                    gap(Space.inset),
-                    label('${grouped(score.r)} ELO', size: 15),
-                  ],
-                ],
-              ),
-            ),
+            Expanded(child: Text(name, style: nameStyle)),
 
             const Padding(
               padding: EdgeInsets.only(left: 4),
@@ -176,30 +145,22 @@ class _ProfileCard extends StatelessWidget {
           ],
         ),
       );
-      final identity = ratingText == null
-          ? InkWell(onTap: onEdit, child: details)
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InkWell(onTap: onEdit, child: details),
-                InkWell(
-                  onTap: () => push(context, const RatingPage()),
-                  child: Container(
-                    alignment: Alignment.center,
-                    constraints: const BoxConstraints(minHeight: Space.touch),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Space.small,
-                    ),
-                    child: label(
-                      ratingText,
-                      color: orange,
-                      align: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
-            );
+      final identity = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(onTap: onEdit, child: details),
+          InkWell(
+            onTap: () => push(context, const RatingPage()),
+            child: Container(
+              alignment: Alignment.center,
+              constraints: const BoxConstraints(minHeight: Space.touch),
+              padding: const EdgeInsets.symmetric(horizontal: Space.small),
+              child: label(ratingText, color: orange, align: TextAlign.center),
+            ),
+          ),
+        ],
+      );
       final record = peak;
       final recordContent = record == null
           ? Padding(
@@ -496,16 +457,14 @@ class _ProfileTools extends StatelessWidget {
 String _pauseNotice(Day day, Day until) {
   final next = store.previewPause(day, until);
   final current = store.sport;
-  final elo = current == null ? store.score?.r : current.elo;
+  final elo = current?.elo;
   final count = current?.collected;
   final days = current?.days;
   return [
     'Пауза с ${stamp(day)} по ${stamp(until)} включительно.',
     'Учёт возобновится ${stamp(until + 1)}. Тренировки сохранятся.',
-    if (diary.usesV4)
-      'В эти дни нет наград и штрафов за занятия. Сроки силы приостановятся. Дисциплина и кварталы продолжат меняться по календарю.'
-    else if (diary.current != null)
-      'На время паузы очки и сроки будут заморожены.',
+    if (current != null)
+      'В эти дни нет наград и штрафов за занятия. Сроки силы приостановятся. Дисциплина и кварталы продолжат меняться по календарю.',
     if (count != next.collected)
       'Направления $count из 4 → ${next.collected} из 4',
     if (elo != next.elo) 'ELO · ${elo ?? "—"} → ${next.elo ?? "—"}',
@@ -813,11 +772,7 @@ class Settings extends StatelessWidget {
         heading('Пауза в тренировках', '', top: compact ? 10 : 18),
         groupRows([
           item(
-            paused
-                ? 'Закончить паузу'
-                : diary.usesV4
-                ? 'Включить паузу'
-                : 'Приостановить рейтинг',
+            paused ? 'Закончить паузу' : 'Включить паузу',
             () => _togglePause(context),
             sub: paused
                 ? 'До ${stamp(diary.breaks.entries.firstWhere((e) => e.key <= day && e.value >= day).value)} включительно'
@@ -955,16 +910,12 @@ class Guide extends StatelessWidget {
         horizontalPadding: Space.page,
       ),
       ExpansionTile(
-        title: Text(
-          diary.usesSport ? 'Очки за тренировки' : 'ELO за тренировки',
-        ),
+        title: const Text('Очки за тренировки'),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: label(
-              diary.usesSport
-                  ? 'В первый свободный день 3 рабочих подхода дают 15 очков сезона.'
-                  : 'В первый свободный день 3 рабочих подхода дают 15 ELO.',
+              'В первый свободный день 3 рабочих подхода дают 15 очков сезона.',
             ),
           ),
           ExpansionTile(
@@ -972,9 +923,7 @@ class Guide extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: label(
-                  diary.usesSport ? sportTrainingRules : eloTrainingRules,
-                ),
+                child: label(sportTrainingRules),
               ),
             ],
           ),
@@ -995,9 +944,9 @@ class Guide extends StatelessWidget {
             'Тоннаж — сумма произведений внешнего веса на повторения. Плотность делит этот объём на минуты занятий с внешней нагрузкой. Это не оценка роста мышц.',
 
         'Упражнения и рейтинг':
-            '${diary.usesSport ? sportStrengthRules : eloStrengthRules}\n\nУчитывается фактический вес хотя бы одного полного рабочего повтора без помощи. Цели и сроки подтверждения смотрите в разделе «Рейтинг».',
+            '$sportStrengthRules\n\nУчитывается фактический вес хотя бы одного полного рабочего повтора без помощи. Цели и сроки подтверждения смотрите в разделе «Рейтинг».',
         'Данные и источники':
-            'Локальный дневник. Иллюстрации и описания взяты из атласа PEAK-IT. Источник данных для прежних силовых порогов — OpenPowerlifting, data.openpowerlifting.org.',
+            'Локальный дневник. Иллюстрации и описания взяты из атласа PEAK-IT.',
       }.entries)
         ExpansionTile(
           title: Text(e.key),

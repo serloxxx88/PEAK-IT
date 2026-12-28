@@ -17,7 +17,6 @@ void main() {
     ],
   );
   Journal sample() => Journal()
-    ..sportVersion = 4
     ..body.add(Measure(day, 0, 80000))
     ..periods.add(Period(day, 1, 80, 'M', [day]))
     ..activate(plan, day);
@@ -123,7 +122,7 @@ void main() {
     expect(find.byType(Summary), findsOneWidget);
     expect(t.widget<WorkoutMarker>(find.byType(WorkoutMarker)).filled, isTrue);
     expect((store.sport!.days.season, store.sport!.days.personal), (20, 20));
-    expect(store.sport!.discipline!.current.done, 0);
+    expect(store.sport!.discipline.current.done, 0);
     await t.ensureVisible(find.text('Рейтинг'));
     await t.pumpAndSettle();
     await t.tap(find.text('Рейтинг'));

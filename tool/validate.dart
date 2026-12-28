@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:peakit/domain/journal.dart';
 import 'package:peakit/domain/catalog.dart';
@@ -6,11 +5,13 @@ import 'package:peakit/domain/progress.dart';
 import 'package:peakit/domain/sport.dart';
 import 'package:peakit/domain/backup.dart';
 
-final groups =
-    jsonDecode(File('assets/rating_rules_v1.json').readAsStringSync())['groups']
-        as Json;
-final legacyStart = civil(DateTime(2023, 1, 2));
-final trio = [for (final id in lifts.keys) knownExercises[id]!];
+final start = civil(DateTime(2027, 1, 4));
+const loads = {
+  'bench': 100000,
+  'barrow': 95000,
+  'squat': 145000,
+  'deadlift': 175000,
+};
 Journal simulate(
   int frequency,
   double coefficient, {
@@ -18,14 +19,13 @@ Journal simulate(
   bool rest = false,
   bool change = false,
   bool decline = false,
-  bool legacyStrength = true,
-  Day? from,
 }) {
-  final start = from ?? legacyStart;
   final history = Journal()
     ..body.add(Measure(start, 0, 77000))
     ..periods.add(Period(start, 1, 80, 'M', [start]));
-  final exercises = single ? trio.take(1) : trio;
+  final exercises = (single ? loads.keys.take(1) : loads.keys).map(
+    (id) => knownExercises[id]!,
+  );
   final plan = Plan('Simulation', {
     for (final i in [1, 3, 5, 6, 7].take(frequency))
       i: [for (final e in exercises) Move(e, target: 1, goal: 1)],
@@ -58,8 +58,7 @@ Journal simulate(
               e,
               sets: [
                 Entry(
-                  legacyStrength: legacyStrength,
-                  g: (groups['M80'][e.id][3] * coefficient).round(),
+                  g: (loads[e.id]! * coefficient).round(),
                   reps: 1,
                   at: time,
                 ),
@@ -76,15 +75,6 @@ Journal simulate(
 }
 
 void main() {
-  final variant = jsonDecode(jsonEncode(groups)) as Json;
-  for (final group in variant.values) {
-    for (final id in lifts.keys) {
-      final v = group[id];
-      for (int i = 0; i < 3; i++) {
-        v[i] = (v[3] * [.45, .60, .75][i]).round();
-      }
-    }
-  }
   final scenarios = {
     'Starting': simulate(2, .50),
     'Regular': simulate(3, .8),
@@ -95,51 +85,38 @@ void main() {
     'Expired': simulate(2, 1, decline: true),
   };
   for (final entry in scenarios.entries) {
-    for (final rules in [groups, variant]) {
-      final result = [30, 90, 365, 1095].map((days) {
-        final s = replay(entry.value, rules, legacyStart + days - 1).last;
-        return '${s.r}/${s.rank}';
-      });
-      stdout.writeln(
-        '${entry.key} ${identical(groups, rules) ? "A" : "B"} ${result.join(" ")}',
-      );
-    }
+    final result = [30, 90, 365, 1095].map((days) {
+      final score = sportReplay(entry.value, start + days - 1)!;
+      if ((score.elo == null) != (score.collected < 4)) {
+        throw StateError(entry.key);
+      }
+      return score.elo == null ? '${score.collected}/4' : '${score.elo} ELO';
+    });
+    stdout.writeln('${entry.key} ${result.join(" ")}');
   }
-  final start = civil(DateTime(2027, 1, 4));
-  final current = simulate(3, .8, legacyStrength: false, from: start);
+  final current = scenarios['Regular']!;
   validate(current);
-  final score = replay(current, groups, start + 29).single;
-  if (score.s != 130 + 200 + 165 || score.d != 335 || score.r != 830) {
-    throw StateError(
-      'ELO 2.0: S=${score.s}, training=${score.d}, ELO=${score.r}',
-    );
+  final empty = sportReplay(current, start, history: const [])!;
+  if (empty.elo != null || empty.collected != 0) {
+    throw StateError('Calibration');
   }
-  stdout.writeln(
-    'ELO 2.0 30 days: ${score.r}/${score.rank} (S=${score.s}, training=${score.d})',
-  );
-  final sport = sportReplay(current, start + 29, version: 3)!;
-  if (sport.days.season != 335 || sport.collected != 3 || sport.elo != null) {
-    throw StateError(
-      'Sport: ${sport.collected}/4, season=${sport.days.season}, ELO=${sport.elo}',
-    );
-  }
-  stdout.writeln(
-    'Sport 30 days: ${sport.collected}/4, season=${sport.days.season}',
-  );
-  final modern = sportReplay(current, start + 29, version: 4)!;
+  final modern = sportReplay(current, start + 29)!;
   if (modern.days.season != 335 ||
       modern.days.personal != 335 ||
-      modern.discipline!.q != 4 * 420 ||
-      modern.elo != null) {
+      modern.discipline.q != 4 * 420 ||
+      modern.elo == null) {
     throw StateError(
-      'ELO 4.0: season=${modern.days.season}, Q=${modern.discipline!.q}',
+      'Unexpected season ${modern.days.season}, Q ${modern.discipline.q}',
     );
   }
-  stdout.writeln(
-    'ELO 4.0 30 days: ${modern.collected}/4, season=${modern.days.season}, Q=${modern.discipline!.q}',
-  );
+  current.current!.credits.add(EloCredit('m', start + 29, 1000, ''));
+  final credited = sportReplay(current, start + 29)!;
+  if (credited.elo != modern.elo ||
+      credited.days.personal != 1335 ||
+      credited.days.season != modern.days.season) {
+    throw StateError('Personal balance');
+  }
   final large = Journal()
-    ..sportVersion = 4
     ..body.add(Measure(start, 0, 77000))
     ..periods.add(Period(start, 1, 80, 'M', [start]));
   for (int i = 0; i < 1000; i++) {
@@ -164,8 +141,7 @@ void main() {
   }
   final timer = Stopwatch()..start();
   validate(large);
-  final scores = replay(large, groups, start + 1000);
-  badges(large, scores);
+  badges(large);
   final original = sportReplay(large, start + 1000)!;
   final replayMs = timer.elapsedMilliseconds;
   timer.reset();
@@ -175,9 +151,9 @@ void main() {
   final restored = restore(archive);
   final replayed = sportReplay(restored, start + 1000)!;
   if (restored.history.length != 1000 ||
-      restored.sportVersion != 4 ||
+      restored.meta()['sportVersion'] != 4 ||
       original.elo == null ||
-      original.discipline!.q != replayed.discipline!.q ||
+      original.discipline.q != replayed.discipline.q ||
       original.days.season != replayed.days.season ||
       original.days.personal != replayed.days.personal ||
       original.collected != replayed.collected ||

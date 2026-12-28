@@ -5,7 +5,7 @@ String disciplineText(int q) => '${numText(disciplinePercent(q))}%';
 
 String planOutcome(Session session) {
   final slot = diary.slot(session.day);
-  if (session.booking != null || slot == null || session.plan != slot.plan.id) {
+  if (slot == null || session.plan != slot.plan.id) {
     return 'Свободное занятие не входит в дисциплину.';
   }
   final done = slot.count(session);

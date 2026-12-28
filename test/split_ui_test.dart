@@ -157,13 +157,16 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Версия 3.0 сохраняет старое правило соседних дней', (t) async {
-    final j = _journal()..sportVersion = 3;
-    j.history.add(_squats(14, plan: j.plans.single));
+  testWidgets('Те же группы второй день подряд сбрасывают серию', (t) async {
+    final j = _journal();
+    j.history.add(workout(april, 14));
     await _summary(t, j);
-    expect(find.text('+8'), findsNWidgets(2));
-    expect(find.textContaining('бонусная серия сброшена'), findsOneWidget);
-    expect(find.textContaining('Совпадение'), findsNothing);
-    expect(sportTrainingRules, isNot(contains('50%')));
+    expect(find.text('+8'), findsOneWidget);
+    expect(
+      find.textContaining('Повтор групп · +8 за день, серия сброшена'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('100% · грудь'), findsOneWidget);
+    expect(store.sport!.days.streak, 0);
   });
 }

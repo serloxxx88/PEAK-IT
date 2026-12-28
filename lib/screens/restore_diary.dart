@@ -58,8 +58,7 @@ Future<Journal?> _pickBackup(
     if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
       return null;
     }
-    replay(imported, store.groups, today());
-    if (imported.usesSport) sportReplay(imported, today());
+    sportReplay(imported, today());
     if (initialOwner != store.backupOwner || active != diary) return null;
     final current = owner == store.profile && store.error == null
         ? diary

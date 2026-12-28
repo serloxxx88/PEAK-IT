@@ -93,11 +93,13 @@ void main() {
       );
       await t.pumpAndSettle();
       final settings = row('Группа и категория');
-      expect(
-        find.descendant(of: settings, matching: find.text(expected)),
-        findsOneWidget,
+      final details = find.text(
+        '$expected\nПри подтверждении · ${diary.weight(grams)} · ${stamp(day)}',
       );
-      await t.tap(find.text(expected));
+      expect(find.descendant(of: settings, matching: details), findsOneWidget);
+      await t.ensureVisible(details);
+      await t.pumpAndSettle();
+      await t.tap(details);
       await t.pumpAndSettle();
       expect(find.text('Рейтинговая категория'), findsOneWidget);
       expect(t.takeException(), isNull);

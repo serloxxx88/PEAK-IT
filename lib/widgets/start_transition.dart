@@ -77,9 +77,7 @@ class _StartTransitionState extends State<StartTransition> {
   }
 
   Widget _badge(double glow) {
-    final rank = store.sport == null
-        ? store.score?.rank ?? 1
-        : store.sport!.rank;
+    final rank = store.sport?.rank;
     if (rank == null) {
       return sportPlaceholder;
     }

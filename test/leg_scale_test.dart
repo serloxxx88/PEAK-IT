@@ -6,29 +6,25 @@ const _goals = [200, 400, 600, 800, 1000, 1200, 1400, 1650, 2000, 3500, 5000];
 const _ids = ['legpress', 'hack', 'bridge', 'legcurl', 'atlas168'];
 
 void main() {
-  final lifts = sportLiftsFor(4);
-
-  test('01–02 · новые упражнения и названия только в 4.0', () {
-    expect(eloExercises, hasLength(36));
-    expect(sportLiftsFor(3), same(sportLifts));
-    expect(sportLifts, hasLength(22));
+  test('01–02 · полный каталог и четыре направления', () {
+    expect(sportLifts, hasLength(27));
+    expect(eloExercises.values.where((e) => e.accessory), hasLength(14));
     expect(
-      lifts.keys.toSet().difference(sportLifts.keys.toSet()),
-      _ids.toSet(),
+      sportLifts.keys,
+      unorderedEquals([
+        for (final exercise in eloExercises.values)
+          if (!exercise.accessory) exercise.id,
+        ..._ids,
+      ]),
     );
-    expect(eloExercises.keys.where(_ids.contains), isEmpty);
-    for (final lift in sportLifts.values) {
-      expect(lifts[lift.id], same(lift));
-    }
     expect(
       [
         for (var i = 0; i < 4; i++)
-          lifts.values.where((e) => e.direction == i).length,
+          sportLifts.values.where((e) => e.direction == i).length,
       ],
       [6, 9, 6, 6],
     );
-    expect(sportDirectionsFor(3), same(sportDirections));
-    expect(sportDirectionsFor(4), [
+    expect(sportDirections, [
       'Жим',
       'Тяга верха',
       'Квадрицепсы',
@@ -36,11 +32,8 @@ void main() {
     ]);
     for (final i in [2, 3]) {
       final values = [3500.0, 3500.0, 3500.0, 3500.0]..[i] = 1000;
-      final v3 = sportTotal(values, 42)!;
-      final v4 = sportTotal(values, 0, q: 8064)!;
-      expect(v3.strength, v4.strength);
-      expect(v3.limiter, contains(sportDirections[i]));
-      expect(v4.limiter, contains(sportDirectionsFor(4)[i]));
+      final total = sportTotal(values, q: 8064)!;
+      expect(total.limiter, contains(sportDirections[i]));
     }
   });
 
@@ -63,7 +56,7 @@ void main() {
     };
     rows.forEach((profile, expected) {
       for (final (i, id) in _ids.indexed) {
-        final marks = lifts[id]!.marks(profile.$1, profile.$2);
+        final marks = sportLifts[id]!.marks(profile.$1, profile.$2);
         expect(
           _goals.map(marks.target),
           expected[i].map((kg) => kg * 1000),
@@ -96,7 +89,7 @@ void main() {
             ? [80000, 70000, 70000, 80000]
             : [60000, 60000, 60000, 60000];
         for (final (id, m, f, percent, step) in exercises) {
-          final lift = lifts[id]!;
+          final lift = sportLifts[id]!;
           expect(lift.step, step);
           final base = [
             male ? m : f,
@@ -140,12 +133,12 @@ void main() {
           }
         }
       }
-      expect(lifts['bridge']!.marks('M', 70000).grams[1], 150000);
+      expect(sportLifts['bridge']!.marks('M', 70000).grams[1], 150000);
     },
   );
 
   test('07–10 · действительная нагрузка, шаг и минимум грифа', () {
-    final bridge = lifts['bridge']!.marks('F', 60000);
+    final bridge = sportLifts['bridge']!.marks('F', 60000);
     expect(bridge.value(10000), 200);
     expect(bridge.value(17500), 350);
     expect(bridge.value(20000), 400);
@@ -153,24 +146,25 @@ void main() {
     expect(bridge.target(200, floorBar: true), 20000);
     expect(bridge.next(10000), 15000);
     expect(bridge.next(10000, floorBar: true), 20000);
-    final press = lifts['legpress']!.marks('M', 90000);
+    final press = sportLifts['legpress']!.marks('M', 90000);
     expect(press.target(0), 5000);
     expect(() => press.target(-1), throwsArgumentError);
     expect(() => press.target(double.nan), throwsArgumentError);
     expect(press.value(305000), closeTo(1959.09090909, 1e-8));
     expect(press.value(307500), closeTo(1979.54545455, 1e-8));
     expect(press.next(307500), 310000);
-    expect(lifts['legcurl']!.marks('M', 90000).value(100000), 3125);
+    expect(sportLifts['legcurl']!.marks('M', 90000).value(100000), 3125);
     expect(
-      lifts['atlas168']!.marks('M', 90000).value(100000),
+      sportLifts['atlas168']!.marks('M', 90000).value(100000),
       closeTo(1883.87096774, 1e-8),
     );
   });
 
   test('05, 07 · полные примеры М90 и дробные баллы до округления ELO', () {
-    double points(String id, int g) => lifts[id]!.marks('M', 90000).value(g);
+    double points(String id, int g) =>
+        sportLifts[id]!.marks('M', 90000).value(g);
     List<int> results(List<double> values) => [
-      for (final q in [0, 8064, 10080]) sportTotal(values, 0, q: q)!.elo,
+      for (final q in [0, 8064, 10080]) sportTotal(values, q: q)!.elo,
     ];
     for (final front in [points('legpress', 310000), points('hack', 210000)]) {
       for (final back in [
@@ -199,14 +193,14 @@ void main() {
 
   test('16 · рост после последней отметки и ограничение слабейшим', () {
     for (final id in _ids) {
-      final marks = lifts[id]!.marks('M', 90000);
+      final marks = sportLifts[id]!.marks('M', 90000);
       final peak = marks.grams.last;
       expect(marks.value(peak), 5000);
       expect(marks.value(peak * 11 ~/ 10), 5100);
       final target = marks.target(5100);
       expect(marks.value(target), greaterThanOrEqualTo(5100));
-      expect(marks.value(target - lifts[id]!.step), lessThan(5100));
+      expect(marks.value(target - sportLifts[id]!.step), lessThan(5100));
     }
-    expect(sportTotal([5100, 5100, 5100, 5000], 0, q: 8064)!.strength, 5000);
+    expect(sportTotal([5100, 5100, 5100, 5000], q: 8064)!.strength, 5000);
   });
 }

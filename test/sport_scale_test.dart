@@ -1,10 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:peakit/domain/elo_scale.dart';
 import 'package:peakit/domain/sport_scale.dart';
 
 void main() {
-  test('22 движения и все ориентиры калькулятора для М70 и Ж60', () {
-    // Each row is the four targets per sex in ELO_STRENGTH_PILOT.
+  test('27 движений и все ориентиры калькулятора для М70 и Ж60', () {
+    // Each row is the four targets per sex for each lift.
     const expected = <String, List<num>>{
       'bench': [40, 100, 135, 185, 20, 55, 75, 110],
       'incline': [30, 90, 115, 150, 20, 50, 70, 100],
@@ -28,21 +27,13 @@ void main() {
       'dbLungeForward': [6, 36, 52, 72, 4, 23, 35, 49],
       'split': [6, 38, 53, 72, 4, 25, 37, 52],
       'atlas159': [25, 95, 130, 175, 20, 60, 85, 120],
+      'legpress': [75, 265, 345, 440, 40, 165, 225, 270],
+      'hack': [40, 175, 230, 295, 20, 110, 150, 180],
+      'bridge': [20, 150, 190, 240, 10, 100, 130, 155],
+      'legcurl': [20, 72.5, 90, 112.5, 10, 47.5, 60, 72.5],
+      'atlas168': [25, 90, 112.5, 140, 12.5, 57.5, 75, 90],
     };
     expect(sportLifts.keys, unorderedEquals(expected.keys));
-    expect(
-      sportLifts.keys,
-      unorderedEquals(
-        eloExercises.keys.where((id) => !eloExercises[id]!.accessory),
-      ),
-    );
-    expect(
-      [
-        for (var i = 0; i < 4; i++)
-          sportLifts.values.where((e) => e.direction == i).length,
-      ],
-      [6, 9, 4, 3],
-    );
     for (final lift in sportLifts.values) {
       final male = lift.marks('M', 70000);
       final female = lift.marks('F', 60000);
@@ -116,42 +107,24 @@ void main() {
     ];
     expect(scores.take(3), [1400, 1400, 1400]);
     expect(scores.last, closeTo(1421.42857, .00001));
-    expect(sportTotal(scores, 42)!.elo, 1400);
-    expect(sportTotal([1400, 5000, 5000, 5000], 42)!.elo, 1555);
+    expect(sportTotal(scores, q: 8064)!.elo, 1400);
+    expect(sportTotal([1400, 5000, 5000, 5000], q: 8064)!.elo, 1555);
   });
 
   test('Итог требует четыре оценки, ограничен средним, вторым и слабейшим', () {
-    expect(sportTotal([2000, null, 2000, 2000], 42), isNull);
-    expect(sportTotal([2000, 2000, 2000], 42), isNull);
-    final single = sportTotal([5000, 1800, 1800, 1800], 42)!;
+    expect(sportTotal([2000, null, 2000, 2000], q: 8064), isNull);
+    expect(sportTotal([2000, 2000, 2000], q: 8064), isNull);
+    final single = sportTotal([5000, 1800, 1800, 1800], q: 8064)!;
     expect(single.elo, 1800);
     expect(single.limiter, contains('второй'));
-    final weak = sportTotal([3500, 3500, 3500, 2000], 42)!;
+    final weak = sportTotal([3500, 3500, 3500, 2000], q: 8064)!;
     expect(weak.elo, 2222);
     expect(weak.limiter, contains(sportDirections[3]));
-    expect(sportTotal([5000, 3500, 3150, 3150], 42)!.elo, 3500);
-    expect(sportTotal([5000, 5000, 5000, 4999], 42)!.elo, 4999);
-    expect(sportTotal([5200, 5100, 5100, 5200], 42)!.elo, 5100);
-    expect(sportTotal([1850, 2000, 2000, 2000], 42)!.elo, 1962);
-    expect(sportTotal([1850, 2150, 2000, 2000], 42)!.elo, 2000);
-    expect(sportTotal([1999.9, 2000.1, 2000, 2000], 42)!.elo, 2000);
-  });
-
-  test('Коэффициент регулярности от 85% до 100% на 42 датах', () {
-    for (final (coverage, expected) in [
-      (0, 1700),
-      (7, 1750),
-      (12, 1785),
-      (28, 1900),
-      (41, 1992),
-      (42, 2000),
-      (43, 2000),
-      (56, 2000),
-    ]) {
-      final total = sportTotal([2000, 2000, 2000, 2000], coverage)!;
-      expect(total.elo, expected, reason: 'C=$coverage');
-      expect(total.factor, sportFactor(coverage));
-      expect(total.strength, 2000);
-    }
+    expect(sportTotal([5000, 3500, 3150, 3150], q: 8064)!.elo, 3500);
+    expect(sportTotal([5000, 5000, 5000, 4999], q: 8064)!.elo, 4999);
+    expect(sportTotal([5200, 5100, 5100, 5200], q: 8064)!.elo, 5100);
+    expect(sportTotal([1850, 2000, 2000, 2000], q: 8064)!.elo, 1962);
+    expect(sportTotal([1850, 2150, 2000, 2000], q: 8064)!.elo, 2000);
+    expect(sportTotal([1999.9, 2000.1, 2000, 2000], q: 8064)!.elo, 2000);
   });
 }

@@ -83,11 +83,11 @@ void main() {
     for (final q in [-1, 10081]) {
       expect(() => ratingV4(2000, q), throwsArgumentError);
     }
-    expect(sportTotal([2000, null, null, null], 42, q: 10080), isNull);
-    expect(sportTotal([0, 0, 0, 0], 42, q: 0)!.elo, 0);
+    expect(sportTotal([2000, null, null, null], q: 10080), isNull);
+    expect(sportTotal([0, 0, 0, 0], q: 0)!.elo, 0);
   });
 
-  test('Сила не меняется между версиями, примеры М90, М70 и Ж60', () {
+  test('Сила не зависит от дисциплины, примеры М90, М70 и Ж60', () {
     for (final (group, mass, loads, strength) in [
       ('M', 90, [97500, 85000, 135000, 165000], 1400),
       ('M', 70, [100000, 95000, 150000, 180000], 2000),
@@ -97,20 +97,19 @@ void main() {
         for (final (i, id) in ['bench', 'barrow', 'squat', 'deadlift'].indexed)
           sportLifts[id]!.marks(group, mass * 1000).value(loads[i]),
       ];
-      final v3 = sportTotal(points, 0)!;
-      expect(v3.strength, strength);
-      expect(v3.v4, isNull);
       for (final (q, elo, rank)
           in (mass == 90
               ? [(0, 980, 5), (8064, 1400, 8), (10080, 1470, 8)]
               : [(9072, 2050, 10), (10080, 2100, 10)])) {
-        final v4 = sportTotal(points, 0, q: q)!;
-        expect((v4.strength, v4.elo, level(v4.elo)), (v3.strength, elo, rank));
-        expect(v4.limiter, isNot(contains('регулярности')));
-        expect(v4.v4!.elo, v4.elo);
+        final total = sportTotal(points, q: q)!;
+        expect(
+          (total.strength, total.elo, level(total.elo)),
+          (strength, elo, rank),
+        );
+        expect(total.v4.elo, total.elo);
       }
     }
-    expect(sportTotal([1800, 1800, 1800, 5000], 42, q: 10080)!.elo, 1890);
-    expect(sportTotal([5100, 5100, 5100, 5100], 42, q: 10080)!.elo, 5200);
+    expect(sportTotal([1800, 1800, 1800, 5000], q: 10080)!.elo, 1890);
+    expect(sportTotal([5100, 5100, 5100, 5100], q: 10080)!.elo, 5200);
   });
 }

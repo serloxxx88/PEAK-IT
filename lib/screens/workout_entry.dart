@@ -37,7 +37,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
 
   Format get format => widget.move.ex.kind;
   String get id => widget.move.ex.id;
-  bool get legInput => diary.usesV4 && legVariants.containsKey(id);
+  bool get legInput => legVariants.containsKey(id);
   bool get plateNumber => variant == 'plateNumber';
   bool get stackInput => isLegStack(id) && legVariants[id]!.contains(variant);
   final weightFocus = FocusNode();
@@ -170,8 +170,6 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   Entry readEntry({bool clearControl = false}) {
     final old = widget.editing ? widget.initial : null;
     return Entry(
-      legacyStrength: old?.legacyStrength ?? false,
-      eloV2: old?.eloV2 ?? true,
       cable: cable,
       bothSides: bothSides,
       equipment: equipment.text.trim(),
@@ -193,8 +191,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   }
 
   bool canControlLeg(Entry entry) =>
-      entry.equipment.isNotEmpty &&
-      sportLoad(widget.move, entry, version: 4).grams != null;
+      entry.equipment.isNotEmpty && sportLoad(widget.move, entry).grams != null;
 
   void changeUnit(bool value) {
     if (value == lb) return;
@@ -622,7 +619,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
   Iterable<Widget> legDetails(Entry entry) sync* {
     final confirmed = legVariants[id]!.contains(variant);
     final rated = diary.current != null;
-    final result = sportLoad(widget.move, entry, version: 4);
+    final result = sportLoad(widget.move, entry);
     final valid = invalid(entry) == null;
     final bodyZero =
         id == 'bridge' && weight.text.trim().isNotEmpty && load == 0;
@@ -775,7 +772,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       yield flag(
         'Выполнено с обеих сторон',
         subtitle: const Text(
-          'Для ELO нужен хотя бы один повтор каждой стороной. Укажите результат более слабой стороны.',
+          'Выполните хотя бы один повтор каждой стороной. Укажите результат более слабой стороны.',
         ),
         value: bothSides,
         onChanged: (v) => setState(() {
@@ -942,10 +939,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             a.cable != input.cable) {
           continue;
         }
-        if (diary.usesSport &&
-            sportLiftsFor(diary.sportVersion).containsKey(id) &&
-            sportLoad(previous.move, a, version: diary.sportVersion).grams ==
-                null) {
+        if (sportLifts.containsKey(id) &&
+            sportLoad(previous.move, a).grams == null) {
           continue;
         }
         final name = format == Format.body && a.g == 0
@@ -1065,9 +1060,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             (load ?? 0) > 0 && (variant != 'floorBar20' || load! >= 20000));
     final eligible =
         legReady ||
-        entry.legacyStrength && lifts.containsKey(exercise.id) ||
-        entry.eloV2 &&
-            rule != null &&
+        rule != null &&
             (!rule.cable || cable.divisor != null) &&
             (!rule.perSide || bothSides);
     final allowControl = eligible && !warm && !assisted;
@@ -1085,8 +1078,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     );
     // Keep the comment with the numeric fields when the load selector needs
     // a separate section of its own.
-    final beforeDetails =
-        entry.eloV2 && (rule?.cable == true || rule?.perSide == true);
+    final beforeDetails = rule?.cable == true || rule?.perSide == true;
     final comment = detailField(
       TextField(
         controller: note,
@@ -1158,15 +1150,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                 ],
                 if (legInput) ...legDetails(entry),
                 if (beforeDetails) ...[gap(), comment],
-                if (rule != null)
-                  if (entry.eloV2 || diary.usesSport && diary.current != null)
-                    ...loadDetails(rule)
-                  else ...[
-                    gap(Space.small),
-                    label(
-                      'Этот подход сохранит прежние правила рейтинга. ELO 2.0 действует для новых подходов.',
-                    ),
-                  ],
+                if (rule != null) ...loadDetails(rule),
                 EffortSelector(
                   warm: warm,
                   effort: effort,
@@ -1225,10 +1209,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                             if (control && legInput) revealTechnique();
                           },
                   ),
-                if (legInput && control && eligible) ...technique(rule, entry),
-                if ((rule != null && entry.eloV2 || legInput) &&
-                    !(legInput && control && eligible))
-                  ...technique(rule, entry),
+                if (rule != null || legInput) ...technique(rule, entry),
                 if (widget.editing && widget.onDelete != null)
                   TextButton(
                     onPressed: busy ? null : () => commit(remove: true),

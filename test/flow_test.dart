@@ -70,10 +70,6 @@ void main() {
   });
 
   test('Level 10 starts at 2000 and keeps a full gauge as ELO grows', () {
-    final score = Score(Period(today(), nowMs(), 80, 'M', [today()]), {
-      for (final id in lifts.keys)
-        id: [50000, 65000, 80000, 100000, 120000, 140000],
-    });
     for (final (elo, rank, fraction) in [
       (0, 1, 0.0),
       (720, 4, .6),
@@ -83,14 +79,13 @@ void main() {
       (2100, 10, 1.0),
       (12000, 10, 1.0),
     ]) {
-      score.manual = elo;
-      expect(score.rank, rank);
-      expect(score.fraction, closeTo(fraction, 1e-6));
+      expect(level(elo), rank);
+      expect(elo.fraction, closeTo(fraction, 1e-6));
       if (rank == 10) {
-        expect(score.upper, isNull);
-        expect(score.caption, 'Высший уровень');
+        expect(elo.upper, isNull);
+        expect(elo.caption, 'Высший уровень');
       }
-      if (elo == 1999) expect(score.caption, 'До уровня 10 ещё 1 ELO');
+      if (elo == 1999) expect(elo.caption, 'До уровня 10 ещё 1 ELO');
     }
   });
 
@@ -101,20 +96,13 @@ void main() {
       t.view.physicalSize = const Size(402, 874);
       addTearDown(t.view.reset);
       final old = store.data;
-      final rules = store.groups;
       addTearDown(() {
         store.data = old;
-        store.groups = rules;
         store.refresh();
       });
       final d = today(), now = nowMs();
-      store.groups = {
-        'M80': {
-          for (final id in lifts.keys)
-            id: [50000, 65000, 80000, 100000, 120000, 140000],
-        },
-      };
       store.data = Journal()
+        ..body.add(Measure(d - 10, 0, 80000))
         ..periods.add(
           Period(
             d - 10,
@@ -141,24 +129,19 @@ void main() {
       store.refresh();
       await t.pumpWidget(const MaterialApp(home: NavigationShell()));
       await t.pumpAndSettle();
-      expect(find.text('720 ELO'), findsOneWidget);
-      expect(find.text('600'), findsOneWidget);
-      expect(find.text('800'), findsOneWidget);
-      expect(find.textContaining('ещё 80 ELO'), findsNothing);
-      expect(
-        find.bySemanticsLabel(RegExp('До уровня 5 ещё 80 ELO')),
-        findsOneWidget,
-      );
+      expect(find.text('Собрано 1 из 4'), findsOneWidget);
+      expect(find.text('720 ELO'), findsNothing);
+      expect(find.text('0 ELO'), findsNothing);
       await t.tap(find.byTooltip('Предыдущий месяц'));
       await t.pumpAndSettle();
       final nowDate = date(d);
       final month = DateTime.utc(nowDate.year, nowDate.month - 1);
       final caption = find.text('${months[month.month - 1]} ${month.year}');
       expect(caption, findsOneWidget);
-      await t.tap(find.text('800'));
+      await t.tap(find.text('Собрано 1 из 4'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
-      expect(find.text('До уровня 5 ещё 80 ELO'), findsOneWidget);
+      expect(find.text('Сила по направлениям'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(caption, findsOneWidget);
@@ -179,8 +162,8 @@ void main() {
       await t.pumpWidget(const MaterialApp(home: Achievements()));
       await t.pumpAndSettle();
       expect(find.text('9 из 10'), findsOneWidget);
-      expect(find.text('Ещё 80 ELO'), findsOneWidget);
-      expect(store.score!.r, 720);
+      expect(store.sport!.elo, isNull);
+      expect(store.sport!.days.personal, 720);
     },
   );
 
@@ -188,14 +171,6 @@ void main() {
     testWidgets(
       'Bar contours stay at least 20 dp from badge through each load at $width',
       (t) async {
-        final group = {
-          for (final id in lifts.keys)
-            id: [50000, 65000, 80000, 100000, 120000, 140000],
-        };
-        final score = Score(
-          Period(today(), nowMs(), 80, 'M', [today()]),
-          group,
-        );
         final disc = GlobalKey(), plate = GlobalKey();
         for (final value in [
           -1,
@@ -213,7 +188,11 @@ void main() {
           0,
           -1,
         ]) {
-          score.manual = value;
+          final score = SportScore()
+            ..total = sportTotal(
+              List.filled(4, value.clamp(0, 5000).toDouble()),
+              q: 8064,
+            );
           await t.pumpWidget(
             MaterialApp(
               home: Center(
@@ -223,7 +202,7 @@ void main() {
                     plate: plate,
                     disc: disc,
                     child: HomeRating(
-                      score: value < 0 ? null : score,
+                      sport: value < 0 ? null : score,
                       onOpen: () {},
                       onStats: () {},
                     ),
@@ -232,7 +211,7 @@ void main() {
               ),
             ),
           );
-          final count = value < 0 ? 0 : plateCount(score.rank);
+          final count = value < 0 ? 0 : plateCount(score.rank!);
           for (int i = 0; i <= 11; i++) {
             if (i > 0) await t.pump(const Duration(milliseconds: 40));
             final badge = t.getRect(find.byKey(disc));
@@ -399,12 +378,6 @@ void main() {
     'Program copy, weekly schedule, profile and local ranking opt-in',
     (t) async {
       store.data = Journal();
-      store.groups = {
-        'F60': {
-          for (final id in lifts.keys)
-            id: [50000, 65000, 80000, 100000, 120000, 140000],
-        },
-      };
       store.refresh();
       t.view.physicalSize = const Size(400, 910);
       t.view.devicePixelRatio = 1;
@@ -440,55 +413,42 @@ void main() {
       await tap('Женская');
       await tap('Мне есть 18 лет');
       await tap('Включить рейтинг');
-      expect(store.score?.period.key, 'F60');
-      expect(diary.sportVersion, 4);
+      expect(store.sport?.period.key, 'F60');
+      expect(diary.meta()['sportVersion'], 4);
       expect(store.sport?.rank, isNull);
       expect(find.text('Собрано 0 из 4'), findsOneWidget);
       expect(diary.body.single.value, 55000);
+      expect(find.text('Сравнить расчёты'), findsNothing);
       await t.scrollUntilVisible(
-        find.text('Сравнить расчёты'),
-        360,
+        find.text('Личный баланс'),
+        350,
         scrollable: find.byType(Scrollable).first,
       );
-      await tap('Сравнить расчёты');
-      await tap('ELO 2.0');
-      await tap('Вернуть ELO 2.0');
-      expect(store.sport, isNull);
-      expect(store.score?.rank, 1);
-      await t.scrollUntilVisible(
-        find.text('Добавить ELO'),
-        -360,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tap('Добавить ELO');
+      await tap('Личный баланс');
+      await tap('Добавить очки');
       await t.enterText(find.byType(TextField).first, '0');
       await t.pump();
       expect(find.text('Введите целое число больше нуля'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '2101');
       await t.pump();
-      expect(find.text('2101 ELO'), findsOneWidget);
-      expect(find.text('10'), findsOneWidget);
-      expect(store.score?.r, 0);
+      expect(find.text('2101 очко'), findsOneWidget);
+      expect(store.sport!.elo, isNull);
       await t.enterText(find.byType(TextField).first, '1250');
       await t.enterText(find.byType(TextField).last, 'Перенос');
       await t.pump();
       await tap('Начислить');
-      expect(store.score?.rank, 7);
-      expect(store.score?.manual, 1250);
-      await t.tap(find.byType(BackButton));
-      await t.pumpAndSettle();
-      expect(find.text('1 250 ELO'), findsOneWidget);
-      expect(find.byKey(const ValueKey('plate-3')), findsOneWidget);
-      await tap('1 250 ELO');
-      await tap('Убрать ELO');
+      expect(store.sport!.rank, isNull);
+      expect(store.sport!.days.personal, 1250);
+      expect(store.sport!.days.season, 0);
+      await tap('Убрать очки');
       await t.enterText(find.byType(TextField).first, '1251');
       await t.pump();
       expect(find.text('Введите целое число от 1 до 1250'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '1250');
       await t.pump();
       await tap('Списать');
-      expect(store.score?.r, 0);
-      expect(store.score?.rank, 1);
+      expect(store.sport!.days.personal, 0);
+      expect(store.sport!.rank, isNull);
       await tap('История рейтинга');
       await t.scrollUntilVisible(
         find.text('Ручное списание'),
@@ -497,7 +457,7 @@ void main() {
       );
       await tap('Ручное списание');
       await tap('Отменить списание');
-      expect(store.score?.r, 1250);
+      expect(store.sport!.days.personal, 1250);
       await t.scrollUntilVisible(
         find.text('Ручное начисление · Перенос'),
         450,
@@ -505,7 +465,7 @@ void main() {
       );
       await tap('Ручное начисление · Перенос');
       await tap('Отменить начисление');
-      expect(store.score?.r, 0);
+      expect(store.sport!.days.personal, 0);
     },
   );
   testWidgets('Profile shows six Pixso shadows for an actual record', (
@@ -635,12 +595,6 @@ void main() {
   testWidgets(
     'Small portrait screens, text scale, five entry types, active rating',
     (t) async {
-      store.groups = {
-        'M80': {
-          for (final id in lifts.keys)
-            id: [50000, 65000, 80000, 100000, 120000, 140000],
-        },
-      };
       final now = today();
       store.data = Journal()
         ..body.add(Measure(now, 0, 80000))

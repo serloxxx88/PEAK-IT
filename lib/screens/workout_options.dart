@@ -209,8 +209,6 @@ Iterable<({String numbers, Entry entry})> setRanges(List<Entry> sets) sync* {
     s.control,
     s.assisted,
     s.note,
-    s.legacyStrength,
-    s.eloV2,
     s.cable,
     s.bothSides,
     s.equipment,

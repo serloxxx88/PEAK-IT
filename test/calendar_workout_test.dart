@@ -18,7 +18,6 @@ Journal sampleDay() {
   });
   final start = day * millis + (8 * 60 + 10) * 60000;
   return Journal()
-    ..sportVersion = 4
     ..body.add(Measure(day, 0, 80000))
     ..periods.add(Period(day, 1, 80, 'M', [day]))
     ..activate(plan, day)
@@ -69,9 +68,6 @@ void main() {
       );
     }
     await loader.load();
-    store.groups = jsonDecode(
-      File('assets/rating_rules_v1.json').readAsStringSync(),
-    )['groups'];
   });
 
   setUp(() {

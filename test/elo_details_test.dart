@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/domain/backup.dart';
 import 'package:peakit/screens/athlete.dart';
+import 'package:peakit/screens/sport_rating.dart';
 import 'package:peakit/screens/workout.dart';
 import 'package:peakit/ui.dart';
 
@@ -58,52 +59,38 @@ void main() {
     await t.tap(find.text('Рейтинг').first);
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
-      find.text('+85 ELO').last,
-      170,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await t.pumpAndSettle();
-    expect(find.text('50 → 135'), findsOneWidget);
-    expect(
-      find.textContaining('В зачёте · 0 → 85 очков (+85)'),
-      findsOneWidget,
-    );
-    await t.pumpWidget(const MaterialApp(home: RatingPage()));
-    await t.pumpAndSettle();
-    final total = find.text('Жимы · 135 очков');
-    await t.scrollUntilVisible(
-      total,
+      find.text('Собрано 1 из 4'),
       180,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('0 ELO'), findsNothing);
+    final score = store.sport!;
+    expect(score.best.keys, containsAll(['bench', 'dbpress']));
+    expect(score.collected, 1);
+    expect(score.elo, isNull);
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), home: const RatingPage()));
     await t.pumpAndSettle();
-    expect(find.text('Зачтено упражнений · 2'), findsOneWidget);
-    await t.tap(total);
+    expect(find.text('Собрано 1 из 4'), findsOneWidget);
+    await t.tap(find.text('Жим'));
     await t.pumpAndSettle();
-    expect(find.textContaining('Основное · 50 очков'), findsOneWidget);
-    expect(
-      find.textContaining('85 очков · ступень по 20,5 кг'),
-      findsOneWidget,
-    );
-    expect(store.score!.log.last.reason, contains('ступень по 20,5 кг'));
-    expect(find.textContaining('на 30% меньше'), findsOneWidget);
+    expect(find.textContaining('В зачёте ·'), findsOneWidget);
+    for (final id in ['bench', 'dbpress']) {
+      expect(find.text(score.name(id)), findsWidgets);
+    }
     expect(t.takeException(), isNull);
   });
 
-  test(
-    'Цель учитывает полное списание после исправления старого результата',
-    () {
-      final j = journal()..history.add(workout(1, 40));
-      j.current!.credits.add(EloCredit('m', d, -50, ''));
-      final s = replay(j, {}, d).single;
-      expect(s.r, 0);
-      final goal = s.nextGoal('bench')!;
-      expect((goal.step.grams, goal.delta), (50000, 10));
-      j.history.add(workout(2, 50));
-      expect(replay(j, {}, d).single.r, goal.delta);
-      expect(replay(j, {}, d + 1).single.nextGoal('bench')!.delta, 12);
-    },
-  );
+  test('Списание личных очков не влияет на зачёт силы', () {
+    final j = journal()..history.add(workout(1, 40));
+    j.current!.credits.add(EloCredit('m', d, -50, ''));
+    final score = sportReplay(j, d)!;
+    expect(score.days.personal, 0);
+    expect(score.best['bench']!.grams, 40000);
+    j.history.add(workout(2, 50));
+    final next = sportReplay(j, d)!;
+    expect(next.best['bench']!.grams, 50000);
+    expect(next.elo, isNull);
+  });
   test(
     'Турник без груза даёт первую точку для рекорда с теми же повторами',
     () {
@@ -115,7 +102,7 @@ void main() {
       final weights = records(j.history).where((p) => p.reps == 5);
       expect(weights.map((p) => p.value), [0, 5000]);
       expect(weights.last.previous, 0);
-      expect(badges(j, replay(j, {}, d))[6], d);
+      expect(badges(j)[6], d);
     },
   );
 
@@ -126,11 +113,11 @@ void main() {
         workout(2, 60, id: 'latWide', cable: Cable.two),
       ]);
     expect(records(j.history).where((p) => p.improved), isEmpty);
-    expect(badges(j, replay(j, {}, d))[6], isNull);
+    expect(badges(j)[6], isNull);
     expect(Totals(j.history).volume, 90000);
   });
 
-  test('Same-day workout delta, uncapped ELO, backup and reopening', () {
+  test('Same-day rewards and calibration survive backup and reopening', () {
     final j = journal()
       ..history.addAll([workout(1, 40), workout(2, 45), workout(3, 45)]);
     j.current!.credits.add(EloCredit('m', d, 2059, 'проверка'));
@@ -141,47 +128,54 @@ void main() {
       jsonEncode(copy.meta()),
       copy.history.map(jsonEncode),
     );
-    final result = workoutElo(data, {}, data.history[1])!;
-    expect((result.before.r, result.after.r), (2099, 2109));
-    expect((result.before.s, result.after.s), (40, 50));
-    expect(result.after.nextGoal('bench')!.delta, 10);
-    expect(result.after.manual, 2059);
-    final repeated = workoutElo(data, {}, data.history.last)!;
-    expect(repeated.before.s, repeated.after.s);
-    expect(repeated.after.r - repeated.before.r, 15);
-    expect(repeated.after.training!.sets, 3);
+    final result = sportReceipt(data, data.history[1])!;
+    expect(result.before.best['bench']!.grams, 40000);
+    expect(result.after.best['bench']!.grams, 45000);
+    expect(result.after.elo, isNull);
+    final repeated = sportReceipt(data, data.history.last)!;
+    expect(
+      repeated.before.best['bench']!.points,
+      repeated.after.best['bench']!.points,
+    );
+    expect(repeated.after.days.season - repeated.before.days.season, 15);
+    expect(repeated.after.days.training!.sets, 3);
+    expect(repeated.after.days.personal, 2059);
     expect(data.history, hasLength(3));
     expect(data.current!.credits, hasLength(1));
     expect(
-      replay(data, {}, d).single.log.where((c) => c.credit != null),
+      sportReplay(data, d)!.days.log.where((c) => c.credit != null),
       hasLength(1),
     );
   });
 
-  test('Original schema 1 archive without ELO metadata remains unscored', () {
-    final j = journal()..history.add(workout(1, 100));
-    final raw = jsonDecode(jsonEncode(j)) as Json;
-    raw.remove('heightCm');
-    (raw['history'][0]['moves'][0]['sets'][0] as Json).remove('eloV2');
-    final bytes = utf8.encode(jsonEncode(raw));
-    final data = restore(
-      pack({
-        'manifest.json': utf8.encode(
-          jsonEncode({
-            'format': 1,
-            'schema': 1,
-            'rules': 1,
-            'files': {'journal.json': sha256.convert(bytes).toString()},
-          }),
-        ),
-        'journal.json': bytes,
-      }),
-    );
-    expect(data.heightCm, isNull);
-    expect(replay(data, {}, d).single.s, 0);
-    data.history.add(workout(2, 40));
-    expect(replay(restore(backup(data)), {}, d).single.s, 40);
-  });
+  test(
+    'Original schema 1 archive contributes to calibration without metadata',
+    () {
+      final j = journal()..history.add(workout(1, 100));
+      final raw = jsonDecode(jsonEncode(j)) as Json;
+      raw.remove('heightCm');
+      raw.remove('sportVersion');
+      final bytes = utf8.encode(jsonEncode(raw));
+      final data = restore(
+        pack({
+          'manifest.json': utf8.encode(
+            jsonEncode({
+              'format': 1,
+              'schema': 1,
+              'rules': 1,
+              'files': {'journal.json': sha256.convert(bytes).toString()},
+            }),
+          ),
+          'journal.json': bytes,
+        }),
+      );
+      expect(data.heightCm, isNull);
+      final score = sportReplay(restore(backup(data)), d)!;
+      expect(score.collected, 1);
+      expect(score.best['bench']!.grams, 100000);
+      expect(score.elo, isNull);
+    },
+  );
 
   test(
     'Record comparison uses equal repetitions and the same machine and outlet',
@@ -219,15 +213,22 @@ void main() {
         true,
         false,
       ]);
-      expect(replay(data, {}, d).single.s, 0);
+      expect(sportReplay(data, d)!.elo, isNull);
     },
   );
 
   for (final width in [320.0, 402.0]) {
-    testWidgets('Цель только в итогах тренировки, $width', (t) async {
+    testWidgets('Силовые ориентиры и личные рекорды до калибровки, $width', (
+      t,
+    ) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = Size(width, width * 2.15);
       addTearDown(t.view.reset);
+      final previous = store.data;
+      addTearDown(() {
+        store.data = previous;
+        store.refresh();
+      });
       final j = journal()
         ..history.addAll([
           workout(1, 40),
@@ -236,100 +237,41 @@ void main() {
         ]);
       store.data = j;
       store.refresh();
-      Future<void> tap(Finder f) async {
-        await t.scrollUntilVisible(
-          f,
-          210,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await t.pumpAndSettle();
-        await t.tap(f);
-        await t.pumpAndSettle();
-      }
-
-      await t.pumpWidget(const MaterialApp(home: RatingPage()));
-      await tap(find.text('Жимы · 50 очков'));
-      await tap(find.text(knownExercises['bench']!.name));
-      expect(find.text('Силовые ступени'), findsOneWidget);
-      expect(find.textContaining('Цель ·'), findsNothing);
-      final heading = find.text('Очки за упражнение');
-      expect(heading, findsOneWidget);
-      expect(find.textContaining('Жимы · Основное ·'), findsNothing);
-      final exercise = find.text(knownExercises['bench']!.name);
-      expect(
-        t.getTopLeft(heading).dy - t.getBottomLeft(exercise).dy,
-        closeTo(18, 1),
-      );
-      expect(find.textContaining('На сторону'), findsNothing);
-      expect(find.textContaining('ступень 45 кг'), findsNothing);
-      expect(t.takeException(), isNull);
-      for (var i = 0; i < 2; i++) {
-        await t.pageBack();
-        await t.pumpAndSettle();
-      }
-      await tap(find.text('Тяги верха · 40 очков'));
-      await tap(find.text(knownExercises['latWide']!.name));
-      expect(heading, findsOneWidget);
-      expect(find.textContaining('Тяги верха · Основное ·'), findsNothing);
-      expect(find.textContaining('Цель ·'), findsNothing);
-      expect(find.textContaining('На плитах'), findsNothing);
-      expect(t.takeException(), isNull);
-      for (final i in [1, 2]) {
+      for (final id in ['bench', 'latWide']) {
         await t.pumpWidget(
-          MaterialApp(key: UniqueKey(), home: Summary(j.history[i].id)),
+          MaterialApp(key: UniqueKey(), home: sportScalePage(store.sport!, id)),
         );
         await t.pumpAndSettle();
-        await t.scrollUntilVisible(
-          find.text('Рейтинг').first,
-          140,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await t.pumpAndSettle();
-        await t.tap(find.text('Рейтинг').first);
-        await t.pumpAndSettle();
-        await t.scrollUntilVisible(
-          find.text(i == 1 ? '+10 ELO' : '+55 ELO').last,
-          160,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await t.pumpAndSettle();
-        if (i == 1) {
-          expect(find.textContaining('В зачёте · 40 → 50'), findsOneWidget);
-          expect(find.textContaining('На сторону · 15 кг'), findsOneWidget);
-          expect(
-            find.textContaining('Цель · 50 кг × 1 · +10 ELO'),
-            findsOneWidget,
-          );
-          Future<void> expand(Finder row) async {
-            await t.scrollUntilVisible(
-              row,
-              120,
-              scrollable: find.byType(Scrollable).first,
-            );
-            await t.pumpAndSettle();
-            await t.tap(row);
-            await t.pumpAndSettle();
-          }
-
-          await expand(find.text('Личные рекорды'));
-          await expand(find.textContaining('Вес × 1 · 45 кг').first);
-          await t.scrollUntilVisible(
-            find.textContaining('Вес × 1 · +5 кг'),
-            120,
-            scrollable: find.byType(Scrollable).first,
-          );
-        } else {
-          expect(
-            find.textContaining('Цель · 32,5 кг на рукояти × 1 · +10 ELO'),
-            findsOneWidget,
-          );
-          expect(
-            find.textContaining('На плитах · 65 кг (2:1)'),
-            findsOneWidget,
-          );
-        }
+        expect(find.text('Силовые ориентиры'), findsOneWidget);
+        expect(find.textContaining('Следующий шаг ·'), findsOneWidget);
+        expect(find.textContaining('На сторону'), findsNothing);
+        expect(find.text('0 ELO'), findsNothing);
         expect(t.takeException(), isNull);
       }
+      await t.pumpWidget(
+        MaterialApp(key: UniqueKey(), home: Summary(j.history[1].id)),
+      );
+      await t.pumpAndSettle();
+      Future<void> expand(Finder row) async {
+        await t.scrollUntilVisible(
+          row,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        await t.tap(row);
+        await t.pumpAndSettle();
+      }
+
+      await expand(find.text('Личные рекорды'));
+      await expand(find.textContaining('Вес × 1 · 45 кг').first);
+      await t.scrollUntilVisible(
+        find.textContaining('Вес × 1 · +5 кг'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+
+      expect(t.takeException(), isNull);
     });
   }
 }

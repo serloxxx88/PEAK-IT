@@ -42,7 +42,6 @@ void main() {
       final day = today() - 1;
       final weekday = date(day).weekday;
       final j = Journal()
-        ..sportVersion = 4
         ..body.add(Measure(day, 0, 90000))
         ..periods.add(Period(day, day * millis, 90, 'M', [day]));
       final moves = [
@@ -66,15 +65,13 @@ void main() {
       }
       j.finish(session, 120, session.start + 120000);
       final restored = restore(backup(j));
-      expect(restored.passedForRating(restored.history.single), isTrue);
+      expect(restored.passed(restored.history.single), isTrue);
       final score = sportReplay(restored, day)!;
       expect(
         (score.elo, score.collected, score.days.season, score.days.personal),
         (1400, 4, 20, 20),
       );
       expect(score.best['legcurl']!.stackMax, 100000);
-      expect(sportReplay(restored, day, version: 3)!.collected, 2);
-      expect(sportReplay(restored, day, version: 4)!.elo, 1400);
     },
   );
 
@@ -96,7 +93,7 @@ void main() {
         j.history.add(workout(monday, [...top(), ...moves], hour: 17));
         final score = sportReplay(j, monday)!;
         expect(
-          (score.discipline!.q, score.elo, score.total!.strength),
+          (score.discipline.q, score.elo, score.total!.strength),
           (q, elo, 2000),
         );
         expect(score.leaders.map((r) => r!.points), everyElement(2000));
@@ -274,48 +271,40 @@ void main() {
     }
   });
 
-  test(
-    '02,14,15 · сравнение до переключения, снятие подтверждения и повтор ZIP',
-    () {
-      final j = journal(kg: 90)..sportVersion = 3;
-      final w = workout(monday, [
-        ...top(),
-        leg('hack', 210),
-        leg('legpress', 310),
-        leg('legcurl', 85),
-      ]);
-      j.history.add(w);
-      final data = jsonEncode(j.history);
-      expect(sportReplay(j, monday)!.collected, 2);
-      expect(sportReplay(j, monday, version: 4)!.elo, 1400);
-      expect(sportReceipt(j, w, version: 4)!.after.elo, 1400);
-      expect(j.sportVersion, 3);
-      j.switchRating(4, {});
-      final accepted = sportReplay(j, monday)!;
-      j.switchRating(3, accepted.awards);
-      final reopened = restore(backup(j));
-      expect(sportReplay(reopened, monday)!.collected, 2);
-      reopened.switchRating(4, {});
-      expect(jsonEncode(reopened.history), data);
-      final copy = restore(backup(reopened));
-      expect(sportReplay(copy, monday)!.changes, accepted.changes);
-      final edited = copy.history.single.clone();
-      edited.moves.last.sets[0] = Entry(g: 85000, reps: 1);
-      copy.history[0] = edited;
-      final stale = sportReplay(copy, monday)!;
-      expect(
-        (stale.elo, stale.collected, stale.days.season, stale.days.personal),
-        (null, 3, 15, 0),
-      );
-      expect(
-        stale.excluded.keys.single.reason,
-        'Уточни вариант и способ записи веса',
-      );
-      expect(stale.medals.containsKey('legcurl'), isFalse);
-      copy.history.clear();
-      expect(sportReplay(copy, monday)!.days.season, 0);
-    },
-  );
+  test('02,14,15 · итог тренировки, снятие подтверждения и повтор ZIP', () {
+    final j = journal(kg: 90);
+    final w = workout(monday, [
+      ...top(),
+      leg('hack', 210),
+      leg('legpress', 310),
+      leg('legcurl', 85),
+    ]);
+    j.history.add(w);
+    final data = jsonEncode(j.history);
+    final accepted = sportReplay(j, monday)!;
+    expect((accepted.collected, accepted.elo), (4, 1400));
+    expect(sportReceipt(j, w)!.after.elo, 1400);
+    final reopened = restore(backup(j));
+    expect(sportReplay(reopened, monday)!.collected, 4);
+    expect(jsonEncode(reopened.history), data);
+    final copy = restore(backup(reopened));
+    expect(sportReplay(copy, monday)!.changes, accepted.changes);
+    final edited = copy.history.single.clone();
+    edited.moves.last.sets[0] = Entry(g: 85000, reps: 1);
+    copy.history[0] = edited;
+    final stale = sportReplay(copy, monday)!;
+    expect(
+      (stale.elo, stale.collected, stale.days.season, stale.days.personal),
+      (null, 3, 15, 0),
+    );
+    expect(
+      stale.excluded.keys.single.reason,
+      'Уточни вариант и способ записи веса',
+    );
+    expect(stale.medals.containsKey('legcurl'), isFalse);
+    copy.history.clear();
+    expect(sportReplay(copy, monday)!.days.season, 0);
+  });
 
   test(
     'ZIP и CSV · исходные фунты, номер плиты, неизвестная версия и запрет чужих вариантов',
@@ -328,7 +317,6 @@ void main() {
         equipment: 'A',
         loadVariant: 'seatedBilateralStack',
         stackMax: 100000,
-        eloV2: false,
         control: true,
       );
       final number = Entry(
@@ -393,7 +381,6 @@ void main() {
         lift('legcurl', 85),
       ]);
       final j = Journal()
-        ..sportVersion = 4
         ..body.add(Measure(d, 0, 90000))
         ..periods.add(Period(d, d * millis, 90, 'M', [d]))
         ..history.add(session);

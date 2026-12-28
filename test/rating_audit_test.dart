@@ -15,7 +15,6 @@ import 'package:peakit/ui.dart';
 final d = today();
 
 Journal filled() => Journal()
-  ..sportVersion = 4
   ..body.add(Measure(d, 0, 68300))
   ..periods.add(
     Period(d, 1, 70, 'M', [d], credits: [EloCredit('m', d, 10, '')]),
@@ -227,19 +226,14 @@ void main() {
       await t.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: HomeRating(
-              score: store.score,
-              sport: score,
-              onOpen: () {},
-              onStats: () {},
-            ),
+            body: HomeRating(sport: score, onOpen: () {}, onStats: () {}),
           ),
         ),
       );
       expect(score.leaders.indexOf(null), skip);
       expect(
         find.bySemanticsLabel(
-          RegExp('Осталось направление · ${score.directions[skip]}'),
+          RegExp('Осталось направление · ${sportDirections[skip]}'),
         ),
         findsOneWidget,
       );
@@ -320,7 +314,7 @@ void main() {
           day: [Move(knownExercises['bench']!, target: 3, goal: 5)],
       });
       await store.change((j) => j.activate(plan, d));
-      final ds = store.sport!.discipline!;
+      final ds = store.sport!.discipline;
       expect(ds.current.planned, greaterThan(0));
       for (final size in [
         const Size(320, 568),
@@ -355,34 +349,21 @@ void main() {
       expect(find.textContaining('· исключена'), findsNWidgets(2));
     },
   );
-  testWidgets('047 059 060 057 · Версии правил и целые числовые группы', (
-    t,
-  ) async {
-    for (final version in [2, 3, 4]) {
-      await store.change((j) => j.sportVersion = version);
-      await t.pumpWidget(MaterialApp(key: UniqueKey(), home: ratingRules()));
-      await tap(t, 'Как учитывается сила?');
-      expect(
-        find.textContaining(version == 2 ? '36\u00a0упражнений' : '5\u00a0000'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('жим ногами под 45°'),
-        version == 4 ? findsOneWidget : findsNothing,
-      );
-      await tap(t, 'Как учитывается сила?');
-      await tap(t, 'Что будет при пропуске?');
-      expect(find.textContaining('Пропуск обнуляет бонус'), findsOneWidget);
-      await tap(t, 'Что будет при пропуске?');
-      if (version >= 3) {
-        await tap(t, 'Когда меняется сезон?');
-        expect(find.text(quarterRule), findsOneWidget);
-      }
-    }
+  testWidgets('047 059 060 057 · Правила и целые числовые группы', (t) async {
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), home: ratingRules()));
+    await tap(t, 'Как учитывается сила?');
+    expect(find.textContaining('5\u00a0000'), findsOneWidget);
+    expect(find.textContaining('жим ногами под 45°'), findsOneWidget);
+    await tap(t, 'Как учитывается сила?');
+    await tap(t, 'Что будет при пропуске?');
+    expect(find.textContaining('Пропуск обнуляет бонус'), findsOneWidget);
+    await tap(t, 'Что будет при пропуске?');
+    await tap(t, 'Когда меняется сезон?');
+    expect(find.text(quarterRule), findsOneWidget);
     await store.change((_) {}, replace: Journal());
     await t.pumpWidget(MaterialApp(key: UniqueKey(), home: const RatingPage()));
     expect(find.textContaining('Рейтинг по желанию'), findsOneWidget);
-    for (final title in sportDirectionsFor(4)) {
+    for (final title in sportDirections) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.textContaining('70%'), findsNothing);
@@ -487,12 +468,11 @@ void main() {
     expect(copy.body.singleWhere((m) => m.type == 5).value, 540);
   });
 
-  testWidgets('061 · Дни и доля силы независимы до и после полного зачёта', (
+  testWidgets('061 · Свободные занятия не дают дисциплину или уровень', (
     t,
   ) async {
     for (final n in [0, 1, 6, 7]) {
       await store.change((j) {
-        j.sportVersion = 3;
         j.periods[0] = Period(d - 55, 1, 70, 'M', [d - 55]);
         j.body[0] = Measure(d - 55, 0, 68300);
         j.history = [
@@ -510,39 +490,19 @@ void main() {
             ),
         ];
       });
-      final coverage = n * 7;
-      expect(store.sport!.days.coverage, coverage);
+      expect(store.sport!.discipline.q, 0);
+      expect(store.sport!.elo, isNull);
       await t.pumpWidget(
         MaterialApp(key: UniqueKey(), home: const RatingPage()),
       );
       await t.scrollUntilVisible(
-        find.text('Учитываются последние 56 дней'),
+        find.text('Для дисциплины нужен день программы от 3 подходов'),
         170,
         scrollable: find.byType(Scrollable).first,
       );
       await t.pumpAndSettle();
-      expect(
-        find.text(
-          coverage >= 42
-              ? 'Полный зачёт · $coverage из 56 дней'
-              : 'Для полного зачёта · $coverage из 42 дней',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.bySemanticsLabel('Охвачено $coverage из 56 дней. Цель 42 дня'),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          'В зачёте силы · ${n == 0
-              ? '85'
-              : n == 1
-              ? '87,5'
-              : '100'} %',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Регулярность'), findsNothing);
+      expect(find.text('0 ELO'), findsNothing);
     }
   });
   testWidgets(

@@ -172,7 +172,6 @@ void main() {
         key: [Move(catalog.first, target: 10, goal: 8)],
       });
       diary
-        ..sportVersion = 4
         ..periods.add(Period(day, 1, 80, 'M', [day]))
         ..activate(plan, day);
       Future<void> check({required bool planned}) async {
@@ -216,7 +215,6 @@ void main() {
       key: [Move(catalog.first, target: 3, goal: 6)],
     });
     diary
-      ..sportVersion = 4
       ..periods.add(Period(today(), 1, 80, 'M', [today()]))
       ..activate(plan, day);
     t.view.devicePixelRatio = 1;

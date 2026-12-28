@@ -116,7 +116,7 @@ class DisciplineTracker {
       if (w.end == null || w.plan != slot.plan.id) continue;
       // A linked result occupies the slot even if it missed the minimum.
       _todayAvailable = false;
-      if (w.booking == null && _journal.passed(w) && slot.count(w) >= 3) {
+      if (_journal.passed(w) && slot.count(w) >= 3) {
         _done++;
         break;
       }

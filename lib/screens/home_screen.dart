@@ -62,7 +62,6 @@ class _HomeState extends State<HomeScreen> {
                     RepaintBoundary(
                       child: HomeRating(
                         panelKey: widget.ratingKey,
-                        score: store.score,
                         sport: store.sport,
                         onOpen: () => push(context, const RatingPage()),
                         onStats:
@@ -396,11 +395,13 @@ class _CalendarState extends State<_Calendar>
     }
 
     final table = Table(
-      border: MediaQuery.highContrastOf(context)
-          ? const _WeekDividers(
-              horizontalInside: BorderSide(color: Colors.white70),
-            )
-          : null,
+      border: _WeekDividers(
+        horizontalInside: BorderSide(
+          color: MediaQuery.highContrastOf(context)
+              ? Colors.white70
+              : const Color(0xFF303136),
+        ),
+      ),
       children: [
         for (int r = 0; r < 6; r++)
           TableRow(
@@ -467,8 +468,7 @@ class _CalendarState extends State<_Calendar>
         );
         // Keep the controls in place when paging from a short month to a long one.
         final available = bounds.maxWidth - 2 * Space.touch;
-        final stack =
-            textWidth(context, 'Сентябрь 2000', style) + 40 > available;
+        final stack = textWidth(context, 'Сентябрь 2000', style) > available;
         final caption = Semantics(
           onTapHint: 'Выбрать дату из списка',
           onLongPressHint: 'Выбрать дату из списка',
@@ -479,16 +479,7 @@ class _CalendarState extends State<_Calendar>
             ),
             onPressed: () => _selectDay(month),
             onLongPress: () => _selectDay(month),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: 20),
-                Flexible(
-                  child: Text(name, textAlign: TextAlign.center, style: style),
-                ),
-                const Icon(Icons.expand_more, size: 20),
-              ],
-            ),
+            child: Text(name, textAlign: TextAlign.center, style: style),
           ),
         );
         final controls = Row(

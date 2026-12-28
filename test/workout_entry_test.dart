@@ -105,15 +105,13 @@ void main() {
     },
   );
 
-  testWidgets('Repeating a legacy control set starts a fresh ELO 2.0 set', (
-    t,
-  ) async {
+  testWidgets('A repeated set needs a fresh control confirmation', (t) async {
     Entry? saved;
     await open(
       t,
       WorkoutEntry(
         move: Move(bar),
-        initial: Entry(g: 75000, reps: 6, legacyStrength: true, control: true),
+        initial: Entry(g: 75000, reps: 6, control: true),
         editing: false,
         onSave: (entry) async {
           saved = entry;
@@ -124,8 +122,6 @@ void main() {
     final control = find.widgetWithText(CheckboxListTile, 'Контрольный подход');
     expect(t.widget<CheckboxListTile>(control).value, isFalse);
     await tap(t, find.text(add));
-    expect(saved!.legacyStrength, isFalse);
-    expect(saved!.eloV2, isTrue);
     expect(saved!.control, isFalse);
     expect(saved!.g, 75000);
   });
@@ -287,12 +283,9 @@ void main() {
   });
 
   test(
-    'Rating metadata is optional on import, never merges unlike sets and survives backup and CSV',
+    'Equipment metadata is optional on import, separates sets and survives backup and CSV',
     () {
-      final old = Entry.read(
-        Entry(g: 12000, reps: 1).toJson()..remove('eloV2'),
-      );
-      expect(old.eloV2, isFalse);
+      final old = Entry.read(Entry(g: 12000, reps: 1).toJson());
       expect(old.cable, Cable.unknown);
       final move = Move(
         knownExercises['cross']!,
@@ -312,17 +305,16 @@ void main() {
       );
       final j = Journal()
         ..history.add(Session(today(), [move], start: 5, end: 10005));
-      expect(setRanges(move.sets), hasLength(5));
+      expect(setRanges(move.sets), hasLength(4));
       final restored = restore(backup(j));
       expect(jsonEncode(restored), jsonEncode(j));
       final sets = ZipDecoder().decodeBytes(exportCsv(j)).findFile('sets.csv')!;
       final csv = utf8.decode(sets.content).split('\r\n');
-      expect(csv.first.split(';').length, 22);
+      expect(csv.first.split(';').length, 21);
       expect(csv.last.split(';').skip(14), [
         '"Плиты 2:1"',
         '"true"',
         '"\'=test"',
-        '"true"',
         '""',
         '""',
         '""',
@@ -404,7 +396,6 @@ void main() {
         reps: 7,
         at: 2,
         control: true,
-        legacyStrength: true,
         effort: Effort.low,
       );
       final move = Move(
@@ -432,7 +423,7 @@ void main() {
         ),
       );
       expect(find.text('7 из 6'), findsOneWidget);
-      expect(find.textContaining('прежние правила рейтинга'), findsOneWidget);
+      expect(find.text('Техника и инвентарь'), findsOneWidget);
       await tap(t, find.text('Вес, кг'));
       await tap(t, find.text('Фунты'));
       expect(find.text('Вес, фунт.'), findsOneWidget);
@@ -558,12 +549,7 @@ void main() {
         t,
         WorkoutEntry(
           move: Move(bar),
-          initial: Entry(
-            g: 30000,
-            reps: 4,
-            control: true,
-            legacyStrength: true,
-          ),
+          initial: Entry(g: 30000, reps: 4, control: true),
           editing: true,
           onSave: (entry) {
             saves.add(entry);

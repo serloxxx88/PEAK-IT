@@ -10,13 +10,11 @@ import 'package:peakit/ui.dart';
 final _day = today();
 
 Journal _journal({
-  int version = 4,
   int weight = 90000,
   String group = 'M',
   List<Move> moves = const [],
 }) {
   final j = Journal()
-    ..sportVersion = version
     ..body.add(Measure(_day, 0, weight))
     ..periods.add(Period(_day, 1, category(weight), group, [_day]));
   if (moves.isNotEmpty) {
@@ -106,40 +104,31 @@ void main() {
     },
   );
 
-  testWidgets('План показывает возможный охват по выбранной версии', (t) async {
+  testWidgets('План показывает возможный охват двух направлений для ног', (
+    t,
+  ) async {
     final plan = Plan('Ноги', {
       1: [Move(knownExercises['legpress']!)],
       3: [Move(knownExercises['legcurl']!)],
     });
-    for (final v in [3, 4]) {
-      expect(await store.change((_) {}, replace: _journal(version: v)), isTrue);
-      await _open(
-        t,
-        Scaffold(body: ListView(children: [planCoverage(plan)])),
-        narrow: true,
-      );
-      expect(
-        find.text('Направления ELO в программе · ${v == 4 ? 2 : 0} из 4'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('Квадрицепсы · Задняя поверхность бедра и ягодицы'),
-        v == 4 ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.textContaining('подтвердите вариант'),
-        v == 4 ? findsOneWidget : findsNothing,
-      );
-      expect(store.sport!.collected, 0);
-      expect(t.takeException(), isNull);
-    }
+    expect(await store.change((_) {}, replace: _journal()), isTrue);
+    await _open(
+      t,
+      Scaffold(body: ListView(children: [planCoverage(plan)])),
+      narrow: true,
+    );
+    expect(find.text('Направления ELO в программе · 2 из 4'), findsOneWidget);
+    expect(
+      find.textContaining('Квадрицепсы · Задняя поверхность бедра и ягодицы'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('подтвердите вариант'), findsOneWidget);
+    expect(store.sport!.collected, 0);
+    expect(t.takeException(), isNull);
   });
 
-  testWidgets('3.0 и 4.0 · сравнение показывает свой каталог без активации', (
-    t,
-  ) async {
+  testWidgets('Жим и сгибание ног сразу видны в калибровке', (t) async {
     final j = _journal(
-      version: 3,
       moves: [
         _move('legpress', 310000, variant: 'press45Plates'),
         _move('legcurl', 85000, variant: 'proneBilateralStack'),
@@ -148,18 +137,11 @@ void main() {
     expect(await store.change((_) {}, replace: j), isTrue);
     final original = jsonEncode(j);
     await _open(t, const RatingPage());
-    await _tap(t, 'Сравнить расчёты');
-    expect(find.text('Сила · 22 упражнения'), findsOneWidget);
-    expect(find.text('Присед или выпад'), findsOneWidget);
-    expect(find.text('Тазобедренная тяга'), findsOneWidget);
-    await _show(t, find.text('Сила · 27 упражнений'));
     expect(find.text('Собрано 2 из 4'), findsOneWidget);
-    expect(find.text('Квадрицепсы'), findsOneWidget);
-    expect(find.text('Задняя поверхность бедра и ягодицы'), findsOneWidget);
-    await t.pageBack();
-    await t.pumpAndSettle();
+    expect(find.text('Сравнить расчёты'), findsNothing);
     expect(jsonEncode(diary), original);
-    expect(store.sport!.collected, 0);
+    expect(store.sport!.collected, 2);
+    expect(store.sport!.elo, isNull);
     expect(t.takeException(), isNull);
   });
 

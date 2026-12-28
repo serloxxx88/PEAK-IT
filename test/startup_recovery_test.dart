@@ -15,7 +15,6 @@ void main() {
       var meta = 'broken';
       var attempts = 0;
       final copy = backup(Journal()..name = 'Мой дневник');
-      rootBundle.evict('assets/rating_rules_v1.json');
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(local, (
         call,
       ) async {
@@ -137,7 +136,6 @@ void main() {
             fail(call.method);
         }
       });
-      rootBundle.evict('assets/rating_rules_v1.json');
       await store.open();
       expect(store.error, isNotNull);
       await t.pumpWidget(const PeakItApp());

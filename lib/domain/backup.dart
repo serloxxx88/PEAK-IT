@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'catalog.dart';
 import 'elo_scale.dart';
 import 'journal.dart';
-import 'progress.dart' show creditsFit, lifts;
+import 'progress.dart' show creditsFit;
 
 const maxBackup = 32 * 1024 * 1024;
 bool _validLoad(String id, Entry set) {
@@ -42,7 +42,6 @@ bool _validLoad(String id, Entry set) {
 
 void validate(Journal data) {
   bool day(int d) => d >= 0 && d <= 100000;
-  require(Journal.ratingVersions.contains(data.sportVersion));
   require(
     data.priorAwards?.entries.every(
           (e) => e.key >= 7 && e.key <= 9 && day(e.value),
@@ -128,9 +127,7 @@ void validate(Journal data) {
                     a.loadVariant != 'other' &&
                     a.g > 0 &&
                     (a.loadVariant != 'floorBar20' || a.g >= 20000)) ||
-                (a.legacyStrength && lifts.containsKey(m.ex.id)) ||
-                (a.eloV2 &&
-                    rule != null &&
+                (rule != null &&
                     (!rule.cable || a.cable.divisor != null) &&
                     (!rule.perSide || a.bothSides))),
       ),
@@ -216,7 +213,11 @@ void validate(Journal data) {
       checkSeed(setup);
       require(w.plan == null || w.plan == setup.source);
     }
-    if (w.booking != null) require(day(w.booking!));
+    if (w.booking != null) {
+      require(
+        day(w.booking!) && (w.source == null || programs.containsKey(w.source)),
+      );
+    }
     if (w.plan != null) {
       require(slots.add(w.day) && data.slot(w.day)?.plan.id == w.plan);
     }
@@ -315,7 +316,7 @@ Uint8List backup(Journal data) {
       jsonEncode({
         'format': 1,
         'schema': 1,
-        'rules': data.sportVersion,
+        'rules': Journal.ratingVersion,
         'created': DateTime.now().toUtc().toIso8601String(),
         'files': {'journal.json': sha256.convert(content).toString()},
       }),
@@ -372,7 +373,8 @@ Journal restore(Uint8List bytes) => readBackup(bytes).journal;
     meta['format'] == 1 &&
         meta['schema'] == 1 &&
         meta['rules'] is int &&
-        (meta['rules'] == 1 || Journal.ratingVersions.contains(meta['rules'])),
+        meta['rules'] >= 1 &&
+        meta['rules'] <= Journal.ratingVersion,
   );
   final source = read('journal.json');
   require(
@@ -380,8 +382,12 @@ Journal restore(Uint8List bytes) => readBackup(bytes).journal;
         offset == u32(tail + 16) &&
         meta['files']['journal.json'] == sha256.convert(source).toString(),
   );
-  final data = Journal.read(jsonDecode(utf8.decode(source)));
-  require(data.sportVersion == (meta['rules'] == 1 ? 2 : meta['rules']));
+  final raw = jsonDecode(utf8.decode(source)) as Json;
+  require(
+    Journal.storedRatingVersion(raw) ==
+        (meta['rules'] == 1 ? 2 : meta['rules']),
+  );
+  final data = Journal.read(raw);
   validate(data);
   final created = meta['created'];
   return (
@@ -402,7 +408,7 @@ Uint8List exportCsv(Journal j) {
     'id;дата;программа_id;секунды;заметка;название;цель;источник_id;день_программы',
   ];
   final sets = [
-    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения;маркировка_блока;обе_стороны;техника_и_инвентарь;elo_v2;вариант_нагрузки;введено;единица_ввода;предел_стека_г',
+    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения;маркировка_блока;обе_стороны;техника_и_инвентарь;вариант_нагрузки;введено;единица_ввода;предел_стека_г',
   ];
   for (final w in j.history) {
     sessions.add(
@@ -439,7 +445,6 @@ Uint8List exportCsv(Journal j) {
             if (eloExercises[m.ex.id]?.cable == true) a.cable.title else null,
             if (eloExercises[m.ex.id]?.perSide == true) a.bothSides else null,
             a.equipment,
-            a.eloV2,
             a.loadVariant,
             a.inputWeight,
             if (a.loadVariant == 'plateNumber')

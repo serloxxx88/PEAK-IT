@@ -157,9 +157,6 @@ const legVariantLabels = {
 bool isLegStack(String id) => id == 'legcurl' || id == 'atlas168';
 
 class Entry {
-  // Only pre-atlas sets participate in replay of the old strength rules.
-  // Store this per set: a new set may be added to an old plan or workout.
-  final bool legacyStrength, eloV2;
   final Cable cable;
   final bool bothSides;
   final String equipment;
@@ -173,8 +170,6 @@ class Entry {
   final bool warm, control, assisted;
   final String note;
   Entry({
-    this.legacyStrength = false,
-    bool eloV2 = true,
     this.cable = Cable.unknown,
     this.bothSides = false,
     this.equipment = '',
@@ -192,8 +187,7 @@ class Entry {
     this.assisted = false,
     this.note = '',
     int? at,
-  }) : eloV2 = !legacyStrength && eloV2,
-       at = at ?? nowMs();
+  }) : at = at ?? nowMs();
   String? get plateLabel =>
       loadVariant == 'plateNumber' ? 'Плита №$inputWeight' : null;
   Iterable<String> get conditions sync* {
@@ -219,10 +213,7 @@ class Entry {
       (f.timed
           ? seconds > 0 && seconds <= 86400 && reps == 0
           : reps > 0 && reps <= 10000 && seconds == 0) &&
-      (!control ||
-          (!warm &&
-              !assisted &&
-              (eloV2 || loadVariant != null ? reps > 0 : best != null)));
+      (!control || (!warm && !assisted && reps > 0));
   Json toJson() => {
     'g': g,
     'reps': reps,
@@ -231,8 +222,6 @@ class Entry {
     if (effort != null) 'effort': effort!.name,
     if (suggestionId != null) 'suggestionId': suggestionId,
     'control': control,
-    if (!legacyStrength) 'strength': false,
-    if (eloV2) 'eloV2': true,
     if (cable != Cable.unknown) 'cable': cable.name,
     if (bothSides) 'bothSides': true,
     if (equipment.isNotEmpty) 'equipment': equipment,
@@ -245,9 +234,6 @@ class Entry {
     'at': at,
   };
   factory Entry.read(Json j) => Entry(
-    legacyStrength: !j.containsKey('strength'),
-    // Missing metadata must not turn a historical set into a new submission.
-    eloV2: j['eloV2'] ?? false,
     cable: j['cable'] == null ? Cable.unknown : Cable.values.byName(j['cable']),
     bothSides: j['bothSides'] ?? false,
     equipment: j['equipment'] ?? '',
@@ -660,9 +646,7 @@ class WorkoutSeed {
       setup: this,
       logged: logged,
       booking: booking,
-      plan: (booking == null || !diary.usesV4) && countsForPlan(diary)
-          ? source
-          : null,
+      plan: booking == null && countsForPlan(diary) ? source : null,
     );
   }
 
@@ -692,12 +676,15 @@ class Session {
   WorkoutSeed? setup;
   final bool logged;
   final Day? booking;
-  String? get source => setup?.source ?? plan;
+  // Older bookings may carry a plan ID. Preserve the source in storage
+  // without letting a one-off session occupy a scheduled workout.
+  String? get source => setup?.source ?? _plan;
+  String? get plan => booking == null ? _plan : null;
   final String id;
   int start;
   final int offset;
   Day day;
-  final String? plan;
+  final String? _plan;
   final List<Move> moves;
   String note;
   int? end, paused, restEnd, restLeft, completedAt;
@@ -705,7 +692,7 @@ class Session {
   Session(
     this.day,
     this.moves, {
-    this.plan,
+    this._plan,
     this.setup,
     this.logged = false,
     this.booking,
@@ -759,6 +746,7 @@ class Session {
     'day': day,
     'moves': moves,
     'plan': plan,
+    if (booking != null && _plan != null) 'source': _plan,
     if (setup != null) 'setup': setup,
     if (logged) 'logged': true,
     if (booking != null) 'booking': booking,
@@ -776,7 +764,7 @@ class Session {
     j['day'],
     rows(j['moves'], Move.read),
     id: j['id'] as String,
-    plan: j['plan'],
+    plan: j['booking'] == null ? j['plan'] : j['source'] ?? j['plan'],
     setup: j['setup'] == null ? null : WorkoutSeed.read(j['setup']),
     logged: j['logged'] ?? false,
     booking: j['booking'],
@@ -1010,29 +998,18 @@ class Journal {
   Session? draft;
   List<Measure> body = [];
   List<Period> periods = [];
-  // Absent in older diaries. A switch changes only the chosen calculation.
-  static const ratingVersions = [2, 3, 4];
-  int sportVersion = 2;
-  bool get usesV4 => current == null || sportVersion == 4;
-  bool get usesSport => usesV4 || sportVersion == 3;
-  // null means the diary has never switched versions. An empty snapshot
-  // prevents a later switch from importing levels earned by manual credits.
-  Map<int, Day>? priorAwards;
-  void switchRating(int target, Map<int, Day> earned) {
-    require(ratingVersions.contains(target));
-    if (sportVersion == target) return;
-    // Preserve sports milestones on every departure. A detour through 2.0
-    // must not turn a personal credit into a new sports achievement.
-    if (sportVersion != 2 || priorAwards == null) {
-      final saved = priorAwards ??= {};
-      for (final e in earned.entries) {
-        if (e.key >= 7 && e.key <= 9) {
-          saved[e.key] = min(saved[e.key] ?? e.value, e.value);
-        }
-      }
-    }
-    sportVersion = target;
+  // Backups before version 3 usually omitted the tag. Validate the source
+  // before normalizing it, but never let stored metadata select the engine.
+  static const ratingVersion = 4;
+  static int storedRatingVersion(Json raw) {
+    if (!raw.containsKey('sportVersion')) return 2;
+    final value = raw['sportVersion'];
+    require(value is int && value >= 2 && value <= ratingVersion);
+    return value as int;
   }
+
+  // Previously saved achievement dates remain part of the diary.
+  Map<int, Day>? priorAwards;
 
   String get unit => lb ? 'фунт.' : 'кг';
   String weight(int g) => '${mass(g, lb)} $unit';
@@ -1141,8 +1118,6 @@ class Journal {
 
   Session? linked(Day d) =>
       history.where((w) => w.day == d && w.plan != null).firstOrNull;
-  bool passedForRating(Session w) =>
-      (!usesV4 || w.booking == null) && passed(w);
 
   bool passed(Session w) {
     final s = slot(w.day);
@@ -1187,7 +1162,7 @@ class Journal {
 
   Json meta() => {
     'name': name,
-    if (sportVersion != 2) 'sportVersion': sportVersion,
+    'sportVersion': ratingVersion,
     if (priorAwards case final snapshot?)
       'priorAwards': snapshot.map((k, v) => MapEntry('$k', v)),
     if (heightCm != null) 'heightCm': heightCm,
@@ -1220,13 +1195,8 @@ class Journal {
   };
   Json toJson() => {...meta(), 'history': history, 'draft': draft};
   factory Journal.read(Json j) {
-    if (j.containsKey('sportVersion')) {
-      require(
-        j['sportVersion'] is int && ratingVersions.contains(j['sportVersion']),
-      );
-    }
+    storedRatingVersion(j);
     final data = Journal()
-      ..sportVersion = j['sportVersion'] ?? 2
       ..name = j['name']
       ..heightCm = j['heightCm']
       ..avatar = j['avatar']

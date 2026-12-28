@@ -7,12 +7,11 @@ import 'package:peakit/widgets/workout_marker.dart';
 final d = today();
 final dayKey = date(d).weekday;
 
-Plan activate(int sets, {int version = 4}) {
+Plan activate(int sets) {
   final plan = Plan('Утренняя', {
     dayKey: [Move(knownExercises['bench']!, target: sets, goal: 5)],
   })..dayInfo[dayKey] = PlanInfo('Жимы');
   store.data = Journal()
-    ..sportVersion = version
     ..body.add(Measure(d, 0, 70000))
     ..periods.add(Period(d, 1, 70, 'M', [d]))
     ..activate(plan, d);
@@ -28,24 +27,22 @@ void main() {
   test(
     'Разовая запись на дату той же программы не становится плановой в 4.0',
     () {
-      for (final version in [2, 3, 4]) {
-        final plan = activate(3, version: version);
-        final seed = WorkoutSeed(day: d, source: plan.id, weekday: dayKey);
-        expect(seed.begin(diary, plan, logged: false).plan, plan.id);
-        final booking = seed.begin(diary, plan, logged: false, booking: d);
-        expect(booking.plan, version == 4 ? null : plan.id);
-        booking.moves.single.sets.addAll([
-          for (int i = 0; i < 3; i++) Entry(g: 30000, reps: 4),
-        ]);
-        final legacy = Session(
-          d,
-          booking.moves,
-          plan: plan.id,
-          booking: d,
-          end: nowMs(),
-        );
-        expect(diary.passedForRating(legacy), version != 4);
-      }
+      final plan = activate(3);
+      final seed = WorkoutSeed(day: d, source: plan.id, weekday: dayKey);
+      expect(seed.begin(diary, plan, logged: false).plan, plan.id);
+      final booking = seed.begin(diary, plan, logged: false, booking: d);
+      expect(booking.plan, isNull);
+      booking.moves.single.sets.addAll([
+        for (int i = 0; i < 3; i++) Entry(g: 30000, reps: 4),
+      ]);
+      final legacy = Session(
+        d,
+        booking.moves,
+        plan: plan.id,
+        booking: d,
+        end: nowMs(),
+      );
+      expect(diary.passed(legacy), isFalse);
     },
   );
 
@@ -130,19 +127,6 @@ void main() {
       await setup();
       await reveal('Для плана и дисциплины · 4 из 6');
       expect(find.text('Как считается зачёт'), findsOneWidget);
-      for (final version in [2, 3]) {
-        final legacy = activate(2, version: version);
-        await setup();
-        await reveal('Для плана · 2 из 2');
-        checkType(true);
-        await setup(
-          booking: WorkoutSeed(day: d, source: legacy.id, weekday: dayKey),
-        );
-        await reveal('Для плана · 2 из 2');
-        checkType(true);
-        expect(find.textContaining('2 из 2'), findsOneWidget);
-        expect(find.textContaining('Дисциплина не учитывается'), findsNothing);
-      }
     });
   }
 }

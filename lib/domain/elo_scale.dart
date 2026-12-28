@@ -1,193 +1,126 @@
 import 'dart:math';
 
+import 'journal.dart';
+
 enum _Gear { bar, ez, pair, single, body, cable }
 
-const _push = 'Жимы', _pull = 'Тяги верха', _legs = 'Ноги и таз';
-
-const accessoryDiscount = 30;
-const _prices = [40, 50, 60, 72, 85, 100, 130, 165, 200, 235, 280, 335, 400];
-
-// Original (start, ceiling) anchors in kg for M80 and F60 from ELO_LAB.
-// The rounded endpoints in ELO_RATING_V2 are valid only at those masses.
+// Equipment for recording and validating sets. Accessory movements have
+// personal medal thresholds only, never points or a strength direction.
 const eloExercises = <String, EloExercise>{
-  'bench': ._('bench', _push, .bar, (40, 112.5), (20, 52.5)),
-  'incline': ._('incline', _push, .bar, (32, 110), (16, 50)),
-  'dbpress': ._('dbpress', _push, .pair, (12.8, 52), (6.4, 24)),
-  'dbincline': ._('dbincline', _push, .pair, (11.2, 50), (4.8, 25)),
-  'dip': ._('dip', _push, .body, (80, 170), (60, 105)),
-  'shoulder': ._('shoulder', _push, .pair, (9.6, 40), (4.8, 19)),
-  'laterals': ._(
-    'laterals',
-    _push,
-    .pair,
-    (4.8, 21),
-    (2.4, 12),
-    accessory: true,
-  ),
-  'french': ._('french', _push, .bar, (16, 45), (8, 25), accessory: true),
-  'cross': ._(
-    'cross',
-    _push,
-    .cable,
-    (5, 40),
-    (2.5, 22.5),
-    accessory: true,
-    perSide: true,
-  ),
+  'bench': ._('bench', .bar),
+  'incline': ._('incline', .bar),
+  'dbpress': ._('dbpress', .pair),
+  'dbincline': ._('dbincline', .pair),
+  'dip': ._('dip', .body),
+  'shoulder': ._('shoulder', .pair),
+  'laterals': ._('laterals', .pair, medals: ((4.8, 21), (2.4, 12))),
+  'french': ._('french', .bar, medals: ((16, 45), (8, 25))),
+  'cross': ._('cross', .cable, perSide: true, medals: ((5, 40), (2.5, 22.5))),
   'atlas054': ._(
     'atlas054',
-    _push,
     .cable,
-    (2.5, 20),
-    (1.5, 12.5),
-    accessory: true,
     perSide: true,
+    medals: ((2.5, 20), (1.5, 12.5)),
   ),
-  'atlas098': ._('atlas098', _push, .cable, (10, 55), (5, 30), accessory: true),
-  'rope': ._('rope', _push, .cable, (7.5, 45), (2.5, 25), accessory: true),
-  'atlas102': ._(
-    'atlas102',
-    _push,
-    .cable,
-    (5, 42.5),
-    (2.5, 22.5),
-    accessory: true,
-  ),
-  'barrow': ._('barrow', _pull, .bar, (32, 112.5), (16, 55)),
-  'dbrow': ._('dbrow', _pull, .single, (12.8, 56), (6.4, 27), perSide: true),
-  'atlas033': ._('atlas033', _pull, .pair, (9.6, 42), (4.8, 21)),
-  'pull': ._('pull', _pull, .body, (80, 150), (60, 95)),
-  'chin': ._('chin', _pull, .body, (80, 155), (60, 100)),
-  'atlas070': ._('atlas070', _pull, .ez, (20, 57.5), (8, 30), accessory: true),
-  'atlas072': ._('atlas072', _pull, .pair, (8, 28), (3.2, 16), accessory: true),
-  'dbcurl': ._('dbcurl', _pull, .pair, (6.4, 25), (3.2, 14), accessory: true),
-  'hammer': ._('hammer', _pull, .pair, (8, 31), (4, 15.5), accessory: true),
-  'latWide': ._('latWide', _pull, .cable, (30, 130), (15, 75)),
-  'atlas021': ._('atlas021', _pull, .cable, (30, 130), (15, 75)),
-  'atlas023': ._('atlas023', _pull, .cable, (30, 130), (15, 75)),
-  'rowV': ._('rowV', _pull, .cable, (30, 140), (15, 80)),
-  'pullover': ._(
-    'pullover',
-    _pull,
-    .cable,
-    (7.5, 52.5),
-    (5, 30),
-    accessory: true,
-  ),
-  'face': ._('face', _pull, .cable, (7.5, 47.5), (5, 32.5), accessory: true),
-  'cablecurl': ._(
-    'cablecurl',
-    _pull,
-    .cable,
-    (7.5, 50),
-    (2.5, 25),
-    accessory: true,
-  ),
-  'squat': ._('squat', _legs, .bar, (48, 140), (24, 85)),
-  'deadlift': ._('deadlift', _legs, .bar, (64, 177.5), (32, 102.5)),
-  'rdl': ._('rdl', _legs, .bar, (40, 160), (24, 85)),
-  'atlas164': ._('atlas164', _legs, .pair, (11.2, 52), (6.4, 28)),
-  'dbLungeForward': ._(
-    'dbLungeForward',
-    _legs,
-    .pair,
-    (6.4, 34),
-    (3.2, 22),
-    perSide: true,
-  ),
-  'split': ._('split', _legs, .pair, (6.4, 36), (3.2, 24), perSide: true),
-  'atlas159': ._('atlas159', _legs, .bar, (24, 85), (12, 55), perSide: true),
+  'atlas098': ._('atlas098', .cable, medals: ((10, 55), (5, 30))),
+  'rope': ._('rope', .cable, medals: ((7.5, 45), (2.5, 25))),
+  'atlas102': ._('atlas102', .cable, medals: ((5, 42.5), (2.5, 22.5))),
+  'barrow': ._('barrow', .bar),
+  'dbrow': ._('dbrow', .single, perSide: true),
+  'atlas033': ._('atlas033', .pair),
+  'pull': ._('pull', .body),
+  'chin': ._('chin', .body),
+  'atlas070': ._('atlas070', .ez, medals: ((20, 57.5), (8, 30))),
+  'atlas072': ._('atlas072', .pair, medals: ((8, 28), (3.2, 16))),
+  'dbcurl': ._('dbcurl', .pair, medals: ((6.4, 25), (3.2, 14))),
+  'hammer': ._('hammer', .pair, medals: ((8, 31), (4, 15.5))),
+  'latWide': ._('latWide', .cable),
+  'atlas021': ._('atlas021', .cable),
+  'atlas023': ._('atlas023', .cable),
+  'rowV': ._('rowV', .cable),
+  'pullover': ._('pullover', .cable, medals: ((7.5, 52.5), (5, 30))),
+  'face': ._('face', .cable, medals: ((7.5, 47.5), (5, 32.5))),
+  'cablecurl': ._('cablecurl', .cable, medals: ((7.5, 50), (2.5, 25))),
+  'squat': ._('squat', .bar),
+  'deadlift': ._('deadlift', .bar),
+  'rdl': ._('rdl', .bar),
+  'atlas164': ._('atlas164', .pair),
+  'dbLungeForward': ._('dbLungeForward', .pair, perSide: true),
+  'split': ._('split', .pair, perSide: true),
+  'atlas159': ._('atlas159', .bar, perSide: true),
 };
 
 class EloExercise {
   const EloExercise._(
     this.id,
-    this.direction,
-    this._gear,
-    this._male,
-    this._female, {
-    this.accessory = false,
+    this._gear, {
     this.perSide = false,
+    this._medals,
   });
 
-  final String id, direction;
-  final bool accessory, perSide;
+  final String id;
   final _Gear _gear;
-  final (double, double) _male, _female;
+  final bool perSide;
+  final ((double, double), (double, double))? _medals;
 
-  int get maxPoints => _price(_prices.last);
-
-  int _price(int price) =>
-      accessory ? (price * (100 - accessoryDiscount) / 100).round() : price;
-
+  bool get accessory => _medals != null;
   bool get pair => _gear == .pair;
   bool get cable => _gear == .cable;
   bool get body => _gear == .body;
-  int get _barKg => switch (_gear) {
-    .bar => 20,
-    .ez => 10,
-    _ => 0,
-  };
+  int? divisor(Entry set) => cable ? set.cable.divisor : (pair ? 2 : 1);
 
-  /// Plate weights in grams on one side, or null if the load cannot be built.
-  List<int>? plates(int grams) {
-    if (_barKg == 0 || grams < _barKg * 1000 || grams % 5000 != 0) return null;
-    var left = (grams - _barKg * 1000) ~/ 2;
-    final result = <int>[];
-    for (final plate in const [20000, 15000, 10000, 5000, 2500]) {
-      while (left >= plate) {
-        left -= plate;
-        result.add(plate);
+  int? medalFor(Move move, String group, int bodyGrams) {
+    var best = 0;
+    for (final set in move.work) {
+      if (set.assisted ||
+          set.reps < 1 ||
+          set.seconds != 0 ||
+          set.g <= 0 ||
+          (perSide && !set.bothSides)) {
+        continue;
       }
+      final scale = divisor(set);
+      if (scale != null) best = max(best, set.g ~/ scale);
     }
-    return result;
+    if (best == 0) return null;
+    return medalWeights(group, bodyGrams).where((g) => g <= best).lastOrNull;
   }
 
-  /// Input and output loads use grams per dumbbell, per handle or added to body.
-  EloStep? reached(String group, int bodyGrams, int grams) =>
-      steps(group, bodyGrams).where((step) => step.grams <= grams).lastOrNull;
-
-  List<EloStep> steps(String group, int bodyGrams) {
-    if (bodyGrams <= 0 || (group != 'M' && group != 'F')) return const [];
-    final (start, anchor) = group == 'M' ? _male : _female;
-    final mass = bodyGrams / 1000;
-    final k = pow(mass / (group == 'M' ? 80 : 60), 2 / 3).toDouble();
-    final ceiling = switch (_gear) {
-      .cable => anchor,
-      .body => start + (anchor - start) * (200 / 142.5),
-      _ => anchor * (200 / 112.5),
+  /// Personal medal loads in grams per dumbbell, per handle or per bar.
+  List<int> medalWeights(String group, int bodyGrams) {
+    if (_medals == null || bodyGrams <= 0 || (group != 'M' && group != 'F')) {
+      return const [];
+    }
+    final (start, anchor) = group == 'M' ? _medals.$1 : _medals.$2;
+    final k = pow(
+      bodyGrams / 1000 / (group == 'M' ? 80 : 60),
+      2 / 3,
+    ).toDouble();
+    final ceiling = cable ? anchor : anchor * (200 / 112.5);
+    final bar = switch (_gear) {
+      .bar => 20,
+      .ez => 10,
+      _ => 0,
     };
-    final bar = _barKg;
     // Both bars are multiples of 5 kg. Round up once, after mass scaling.
     int tenths(double kg) => bar == 0
         ? (kg * 10 - 1e-8).ceil()
         : max(bar * 10, (kg / 5 - 1e-9).ceil() * 50);
-    final lo = body ? 0 : tenths(start * k);
-    final hi = tenths(ceiling * k - (body ? mass : 0));
+    final lo = tenths(start * k);
+    final hi = tenths(ceiling * k);
     if (hi <= lo) return const [];
-    final marks = _weights(lo, hi, bar > 0);
-    return [
-      for (final (i, weight) in marks.indexed)
-        EloStep._(weight * 100, _price(_stepPrice(i, marks.length))),
-    ];
+    return [for (final weight in _weights(lo, hi, bar > 0)) weight * 100];
   }
 }
 
-class EloStep {
-  const EloStep._(this.grams, this.points);
-  final int grams, points;
+String eloWeight(EloExercise rule, int grams, {String Function(int)? format}) {
+  final weight = format?.call(grams) ?? '${mass(grams, false)} кг';
+  if (rule.body) return grams == 0 ? 'Свой вес' : '+$weight';
+  if (rule.pair) return 'по $weight';
+  if (rule.cable) return '$weight на рукояти';
+  return weight;
 }
 
-// A short barbell scale skips positions on the same curve, keeping both ends.
-int _stepPrice(int index, int length) {
-  final position = index * (_prices.length - 1) / (length - 1);
-  final left = _prices[position.floor()];
-  final right = _prices[position.ceil()];
-  return (left + (right - left) * (position - position.floor())).round();
-}
-
-// Preserve the original minimum spacing of the weight grid independently
-// of the points now awarded at each step.
 final _minFirstGap = log(1 + (exp(2) - 1) / 180) / 2;
 
 // Endpoints and grids are in tenths of a kg. Interpolate the reference curve

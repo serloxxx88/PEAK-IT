@@ -33,7 +33,7 @@ void earn100(SportDays d, Day start) {
 
 void main() {
   late SportDays d;
-  setUp(() => d = SportDays(v4: true));
+  setUp(() => d = SportDays());
 
   test('A01 · за 2 + 1 подход и ещё одну сессию начисляется 15/0', () {
     settle(d, jan, sets: 2);

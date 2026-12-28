@@ -9,7 +9,7 @@ import 'widgets/primary_action.dart';
 export 'widgets/primary_action.dart';
 export 'widgets/glass.dart';
 export 'core/app_colors.dart';
-export 'package:flutter/material.dart' hide Threshold;
+export 'package:flutter/material.dart';
 export 'store.dart';
 export 'domain/journal.dart';
 export 'domain/catalog.dart';

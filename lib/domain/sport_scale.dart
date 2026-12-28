@@ -5,19 +5,9 @@ import 'elo_scale.dart';
 const sportDirections = [
   'Жим',
   'Тяга верха',
-  'Присед или выпад',
-  'Тазобедренная тяга',
-];
-
-const _directionsV4 = [
-  'Жим',
-  'Тяга верха',
   'Квадрицепсы',
   'Задняя поверхность бедра и ягодицы',
 ];
-
-List<String> sportDirectionsFor(int version) =>
-    version == 4 ? _directionsV4 : sportDirections;
 
 // ELO_STRENGTH_PILOT, 27.12.2026. Each tuple holds the start, 2,000
 // and reference elite loads in kg for one sex, before mass scaling.
@@ -50,12 +40,9 @@ const sportLifts = <String, SportLift>{
   'dbLungeForward': ._('dbLungeForward', 2, (6.4, 35.4, 57), (3.2, 22.211, 39)),
   'split': ._('split', 2, (6.4, 37.4, 57), (3.2, 24.211, 41)),
   'atlas159': ._('atlas159', 2, (24, 90.6, 138), (12, 57.421, 92), bar: true),
-};
 
-// For these five alternatives the third load is the actual 3,500 anchor.
-// The final pair gives the 5,000 anchors for men and women, before scaling.
-const _liftsV4 = <String, SportLift>{
-  ...sportLifts,
+  // For these five alternatives the third load is the actual 3,500 anchor.
+  // The final pair gives the 5,000 anchors for men and women, before scaling.
   'legpress': ._(
     'legpress',
     2,
@@ -97,9 +84,6 @@ const _liftsV4 = <String, SportLift>{
     step: 2500,
   ),
 };
-
-Map<String, SportLift> sportLiftsFor(int version) =>
-    version == 4 ? _liftsV4 : sportLifts;
 
 class SportLift {
   final String id;
@@ -222,9 +206,6 @@ class SportMarks {
   }
 }
 
-/// [coverage] counts distinct dates covered in the last 56 calendar days.
-double sportFactor(int coverage) => 0.85 + 0.15 * coverage.clamp(0, 42) / 42;
-
 class V4Rating {
   final int elo, base, unlocked, premium;
   final double premiumRaw, premiumCap;
@@ -257,47 +238,24 @@ V4Rating ratingV4(double strength, int q) {
 
 class SportTotal {
   final double strength;
-  final double? factor;
-  final V4Rating? v4;
-  final int elo;
+  final V4Rating v4;
   final String limiter;
-  const SportTotal._(
-    this.strength,
-    this.factor,
-    this.elo,
-    this.limiter,
-    this.v4,
-  );
+  const SportTotal._(this.strength, this.v4, this.limiter);
+
+  int get elo => v4.elo;
 }
 
-SportTotal? sportTotal(List<double?> values, int coverage, {int? q}) {
+SportTotal? sportTotal(List<double?> values, {required int q}) {
   if (values.length != sportDirections.length || values.contains(null)) {
     return null;
   }
-  final (strength, limit) = _strength(
-    values.cast<double>(),
-    sportDirectionsFor(q == null ? 3 : 4),
-  );
-  if (q != null) {
-    final result = ratingV4(strength, q);
-    return SportTotal._(strength, null, result.elo, limit ?? _average, result);
-  }
-  final factor = sportFactor(coverage);
-  final hint = factor < 1
-      ? 'При полной регулярности с теми же весами будет ${_floor(strength)} ELO.'
-      : _average;
-  return SportTotal._(
-    strength,
-    factor,
-    _floor(strength * factor),
-    limit ?? hint,
-    null,
-  );
+  final (strength, limit) = _strength(values.cast<double>());
+  return SportTotal._(strength, ratingV4(strength, q), limit ?? _average);
 }
 
 const _average = 'Силу определяет среднее четырёх оценок, до 5 000 за каждую.';
 
-(double, String?) _strength(List<double> values, List<String> directions) {
+(double, String?) _strength(List<double> values) {
   final ranked = values.toList()..sort();
   final weakest = ranked.first;
   final second = ranked[2];
@@ -306,7 +264,7 @@ const _average = 'Силу определяет среднее четырёх о
       min(mean, min(second, weakest * 10 / 9)) + max(0.0, weakest - 5000);
   String names(double score) => [
     for (final (i, v) in values.indexed)
-      if (v == score) '«${directions[i]}»',
+      if (v == score) '«${sportDirections[i]}»',
   ].join(', ');
   String? limiter;
   if (weakest >= 5000 || (strength < mean && strength < second)) {

@@ -37,16 +37,11 @@ String planThresholds(int total, {int? done}) {
 
 /// Potential coverage across the entire program, independent of today's sets.
 Widget planCoverage(Plan plan) {
-  final version = diary.usesV4 ? 4 : 3;
-  final catalog = sportLiftsFor(version);
-  final directions = sportDirectionsFor(version);
-  final examples = diary.usesV4
-      ? const ['dbpress', 'barrow', 'legpress', 'legcurl']
-      : const ['dbpress', 'barrow', 'split', 'rdl'];
+  const examples = ['dbpress', 'barrow', 'legpress', 'legcurl'];
   final lifts = plan.days.values
       .expand((moves) => moves)
       .where((m) => m.ex.kind == knownExercises[m.ex.id]?.kind)
-      .map((move) => catalog[move.ex.id])
+      .map((move) => sportLifts[move.ex.id])
       .nonNulls
       .toList();
   final covered = lifts.map((lift) => lift.direction).toSet();
@@ -70,7 +65,7 @@ Widget planCoverage(Plan plan) {
           gap(Space.inset),
           label(
             [
-              for (final (i, name) in directions.indexed)
+              for (final (i, name) in sportDirections.indexed)
                 if (covered.contains(i)) name,
             ].join(' · '),
           ),
@@ -87,7 +82,7 @@ Widget planCoverage(Plan plan) {
             'Для зачёта тяги верха укажите передачу блока или вес на рукояти.',
           ),
         ],
-        if (covered.length < directions.length) ...[
+        if (covered.length < sportDirections.length) ...[
           gap(Space.small),
           label('Можно выполнить отдельно', color: orange, bold: true),
           for (final (i, id) in examples.indexed)
@@ -402,29 +397,20 @@ class _ActivationState extends State<_Activation> {
               ),
             ],
           ],
-          if (diary.usesV4) ...[
-            section(
-              diary.current == null ? 'Зачёт по плану' : 'Обязательные дни',
+          section(
+            diary.current == null ? 'Зачёт по плану' : 'Обязательные дни',
+          ),
+          if (diary.current != null)
+            label(
+              'Для зачёта плана в сезоне нужно выполнить 60% рабочих подходов. Лишние подходы одного упражнения не заменяют другое.',
             ),
-            if (diary.current != null)
-              label(
-                'Для зачёта плана в сезоне нужно выполнить 60% рабочих подходов. Лишние подходы одного упражнения не заменяют другое.',
-              ),
-            for (final day in days) ...[
-              gap(Space.field),
-              label(
-                widget.plan.dayName(day),
-                color: AppColors.text,
-                bold: true,
-              ),
-              gap(Space.inset),
-              label(_programThresholds(Slot.total(widget.plan.days[day]!))),
-            ],
+          for (final day in days) ...[
+            gap(Space.field),
+            label(widget.plan.dayName(day), color: AppColors.text, bold: true),
+            gap(Space.inset),
+            label(_programThresholds(Slot.total(widget.plan.days[day]!))),
           ],
-          if (diary.current != null && diary.usesSport) ...[
-            gap(),
-            planCoverage(widget.plan),
-          ],
+          if (diary.current != null) ...[gap(), planCoverage(widget.plan)],
         ],
         bottom: Column(
           mainAxisSize: MainAxisSize.min,

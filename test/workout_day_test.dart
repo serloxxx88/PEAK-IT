@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:peakit/domain/backup.dart';
 import 'package:peakit/domain/catalog.dart';
 import 'package:peakit/domain/journal.dart';
 import 'package:peakit/domain/workout_markers.dart';
@@ -12,12 +13,11 @@ void main() {
   late Journal journal;
   late Plan plan;
 
-  void schedule({int target = 10, int version = 4}) {
+  void schedule({int target = 10}) {
     plan = Plan('Верх тела', {
       weekday: [Move(bench, target: target, goal: 5)],
     });
     journal = Journal()
-      ..sportVersion = version
       ..body.add(Measure(day, 0, 80000))
       ..periods.add(Period(day, 1, 80, 'M', [day]))
       ..activate(plan, day);
@@ -193,7 +193,6 @@ void main() {
 
   test('Без периода рейтинга назначенная тренировка остаётся свободной', () {
     journal.periods.clear();
-    journal.sportVersion = 2;
     final seed = journal.bookings[day] = program();
     save(seed, 6, booked: true);
     expect(view().planDone, isFalse);
@@ -201,25 +200,26 @@ void main() {
     expect(view().canStartPlan, isTrue);
   });
 
-  test(
-    'Совпадающий шаблон в назначении учитывает версию и блокировку связи',
-    () {
-      for (final version in [2, 3, 4]) {
-        schedule(version: version);
-        final seed = journal.bookings[day] = program();
-        final w = save(seed, 6, booked: true);
-        expect(view().planDone, version != 4);
-        expect(view().freeDone, version == 4);
-        expect(view().canStartPlan, version == 4);
-        if (version == 4) continue;
-        journal.switchRating(4, {});
-        final after = view();
-        expect(after.linked, same(w));
-        expect(after.planSession, isNull);
-        expect(after.freeSessions.single, same(w));
-        expect(after.planDone, isFalse);
-        expect(after.canStartPlan, isFalse);
-      }
-    },
-  );
+  test('Бронь из старого дневника не закрывает и не блокирует план', () {
+    final seed = journal.bookings[day] = program();
+    final booked = save(seed, 6, booked: true);
+    final raw = jsonDecode(jsonEncode(journal));
+    raw['history'].single
+      ..remove('setup')
+      ..['plan'] = plan.id;
+    journal = Journal.read(raw);
+    final after = view();
+    expect(after.linked, isNull);
+    expect(after.planSession, isNull);
+    expect(after.freeSessions.single.id, booked.id);
+    expect(after.freeSessions.single.source, plan.id);
+    expect(after.freeSessions.single.plan, isNull);
+    expect(after.planDone, isFalse);
+    expect(after.canStartPlan, isTrue);
+    save(program(), 6);
+    journal = restore(backup(journal));
+    expect(view().planDone, isTrue);
+    expect(view().freeSessions.single.id, booked.id);
+    expect(view().freeSessions.single.source, plan.id);
+  });
 }

@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math';
 
 import 'journal.dart';
@@ -36,40 +35,17 @@ class SeasonArchive {
 
 /// Replay in diary order. A category change can split one day in two.
 class SportDays {
-  SportDays({this.v4 = false});
-
-  final bool v4;
   final log = <SportDayEvent>[];
   final archives = <SeasonArchive>[];
   // Keep the final state of a date, including days split across categories.
   final Map<Day, TrainingDay> daily = {};
-  final _covered = Queue<Day>();
   Day? _start;
   late Day _nextQuarter;
   int personal = 0, season = 0;
   int personalEarned = 0, personalLost = 0, seasonEarned = 0, seasonLost = 0;
-  int get earned => seasonEarned;
-  int get lost => v4 ? seasonLost : personalLost;
   TrainingDay? training;
 
-  int get coverage => _covered.length;
   int get streak => training?.streak ?? 0;
-
-  void _trim(Day day) {
-    while (_covered.isNotEmpty && _covered.first <= day - 56) {
-      _covered.removeFirst();
-    }
-  }
-
-  /// Also accepts qualifying dates before the first period, oldest first.
-  /// Their activity counts, but their points and streak do not.
-  void seed(Day day) {
-    _trim(day);
-    final first = _covered.isEmpty ? day - 6 : max(day - 6, _covered.last + 1);
-    for (var d = first; d <= day; d++) {
-      _covered.addLast(d);
-    }
-  }
 
   void _record(
     Day day,
@@ -154,30 +130,22 @@ class SportDays {
       planned: planned,
       passed: passed,
       missed: missed,
-      split: v4 ? split : null,
+      split: split,
     );
     training = result;
-    if (v4 && (result.sets > 0 || result.planned)) daily[day] = result;
-    if (!v4) {
-      if (result.qualified) {
-        seed(day);
-      } else {
-        _trim(day);
-      }
-    }
+    if (result.sets > 0 || result.planned) daily[day] = result;
     final reward = result.reward;
     // A plan after a free workout can still pay the full personal amount,
     // even when a previous period already paid the entire seasonal reward.
-    final personalReward = v4
-        ? result.personalRewardV4 -
-              (previous?.day == day ? previous!.personalRewardV4 : 0)
-        : reward;
+    final personalReward =
+        result.personalRewardV4 -
+        (previous?.day == day ? previous!.personalRewardV4 : 0);
     if (reward > 0 || personalReward > 0) {
       final reason = switch ((result.consecutive, result.passed)) {
         (_, true) when result.split != null => 'План выполнен',
         (_, false) when result.split != null =>
           'Тренировка · ${workingSets(result.sets)}',
-        (true, true) when v4 => 'План выполнен · дни подряд без бонуса',
+        (true, true) => 'План выполнен · дни подряд без бонуса',
         (true, _) => 'Дни подряд · бонусная серия сброшена',
         (_, true) => 'Выполнен $streak-й план в серии',
         _ => 'Тренировка · ${workingSets(result.sets)}',

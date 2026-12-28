@@ -35,9 +35,9 @@ Session _done(Journal j, Day day, {int hour = 12}) {
 
 void main() {
   test('Четыре графика · начисления за одну и двенадцать недель', () {
-    for (final (week, first, total, oldFirst, oldTotal) in [
-      ({1: 'bench', 3: 'bench', 5: 'bench'}, 63, 1025, 63, 1025),
-      ({1: 'bench', 2: 'squat', 4: 'bench', 5: 'squat'}, 86, 1385, 56, 672),
+    for (final (week, first, total) in [
+      ({1: 'bench', 3: 'bench', 5: 'bench'}, 63, 1025),
+      ({1: 'bench', 2: 'squat', 4: 'bench', 5: 'squat'}, 86, 1385),
       (
         {
           1: 'bench',
@@ -49,10 +49,8 @@ void main() {
         },
         135,
         2105,
-        60,
-        720,
       ),
-      ({1: 'bench', 2: 'bench', 4: 'bench', 5: 'bench'}, 56, 672, 56, 672),
+      ({1: 'bench', 2: 'bench', 4: 'bench', 5: 'bench'}, 56, 672),
     ]) {
       final j = journal();
       _plan(j, monday, {for (final e in week.entries) e.key: _target(e.value)});
@@ -61,18 +59,14 @@ void main() {
           _done(j, monday + w * 7 + d - 1);
         }
       }
-      for (final (weeks, v4, v3) in [
-        (1, first, oldFirst),
-        (12, total, oldTotal),
-      ]) {
+      for (final (weeks, expected) in [(1, first), (12, total)]) {
         final until = monday + weeks * 7 - 1;
         final days = sportReplay(j, until)!.days;
         expect(
           (days.seasonEarned, days.personalEarned),
-          (v4, v4),
+          (expected, expected),
           reason: '$week · $weeks нед.',
         );
-        expect(sportReplay(j, until, version: 3)!.days.seasonEarned, v3);
       }
     }
   });
@@ -127,8 +121,8 @@ void main() {
         (20 + n, 20 + n),
       ]);
       expect(score.days.streak, n + 1);
-      expect(score.discipline!.weeks.last.done, n);
-      expect(score.discipline!.current.done, 1);
+      expect(score.discipline.weeks.last.done, n);
+      expect(score.discipline.current.done, 1);
     }
   });
 
@@ -153,7 +147,7 @@ void main() {
         repeat ? 1 : 2,
       ]);
       expect(
-        (score.discipline!.current.planned, score.discipline!.current.done),
+        (score.discipline.current.planned, score.discipline.current.done),
         (1, 1),
       );
     }
@@ -300,7 +294,7 @@ void main() {
     expect(s.days.log.map((e) => e.seasonDelta), [20, 8, 20]);
     expect(s.days.log.map((e) => e.personalDelta), [20, 0, 20]);
     expect(
-      (s.days.training!.splitReason, s.days.streak, s.discipline!.current.done),
+      (s.days.training!.splitReason, s.days.streak, s.discipline.current.done),
       (SplitReason.different, 1, 2),
     );
   });
@@ -346,7 +340,7 @@ void main() {
     },
   );
 
-  test('Исправление прошлой даты, дубли, два ZIP и переход 4 → 3 → 4', () {
+  test('Исправление прошлой даты, дубли и два ZIP', () {
     final j = journal();
     _plan(j, monday, {
       1: _target('bench'),
@@ -365,7 +359,7 @@ void main() {
     );
     final changed = sportReplay(j, d, history: [...j.history, edited])!;
     expect(changed.days.log.map((e) => e.nominal), [20, 8, 8]);
-    expect(changed.discipline!.current.done, 3);
+    expect(changed.discipline.current.done, 3);
     j.history[1] = edited;
     expect(sportReplay(j, d)!.days.streak, 0);
     j.history[1] = second;
@@ -373,12 +367,6 @@ void main() {
     final s = sportReplay(copy, d, history: [...copy.history, ...j.history])!;
     expect(s.days.log.map((e) => e.nominal), [20, 21, 22]);
     expect((s.days.season, s.days.personal, s.days.streak), (63, 63, 3));
-    copy.switchRating(3, s.awards);
-    final old = sportReplay(copy, d)!;
-    expect(old.days.log.map((e) => e.nominal), [20, 8, 8]);
-    expect(sportReplay(copy, d, version: 4)!.days.season, 63);
-    expect(copy.sportVersion, 3);
-    copy.switchRating(4, old.awards);
     expect(sportReplay(copy, d)!.days.season, 63);
     expect(copy.history, hasLength(3));
   });
@@ -386,7 +374,6 @@ void main() {
   test('Вчерашняя нагрузка учитывается с первой даты нового правила', () {
     final d = splitStart;
     final j = Journal()
-      ..sportVersion = 4
       ..body.add(Measure(d - 2, 0, 70000))
       ..periods.add(Period(d - 2, (d - 2) * millis, 70, 'M', [d - 2]))
       ..history.addAll([
@@ -447,7 +434,7 @@ void main() {
     );
     final s = sportReplay(j, monday + 3)!;
     expect(s.days.log.map((e) => e.nominal), [20, 8, 20]);
-    expect(s.discipline!.current.done, 3);
+    expect(s.discipline.current.done, 3);
   });
 
   test(
@@ -474,7 +461,7 @@ void main() {
         (13, 13),
       );
       expect((after.days.training!.totalReward, after.days.streak), (21, 2));
-      expect(after.discipline!.current.done, 1);
+      expect(after.discipline.current.done, 1);
     },
   );
 }

@@ -23,7 +23,6 @@ Session workout(int day, int hour, {Plan? plan}) {
 Journal split() {
   final evidence = [first + 1, first + 4, april];
   return Journal()
-    ..sportVersion = 4
     ..body.add(Measure(first, 0, 70000))
     ..body.addAll([for (final day in evidence) Measure(day, 0, 80000)])
     ..periods.add(Period(first, first * millis, 70, 'M', [first]))
@@ -46,17 +45,18 @@ void main() {
       j.activate(plan, april);
       j.history.add(workout(april, 20, plan: plan));
       expect(
-        sportReplay(j, april, throughPeriod: 1)!.discipline!.current.done,
+        sportReplay(j, april, throughPeriod: 1)!.discipline.current.done,
         0,
       );
-      expect(sportReplay(j, april)!.discipline!.current.done, 1);
+      expect(sportReplay(j, april)!.discipline.current.done, 1);
     },
   );
   test('ZIP · принимаются только согласованные пары правил и дневника', () {
     final j = split();
-    for (final version in [2, 3, 4]) {
-      j.sportVersion = version;
-      final content = utf8.encode(jsonEncode(j));
+    for (final version in [null, 2, 3, 4]) {
+      final raw = j.toJson()..remove('sportVersion');
+      if (version != null) raw['sportVersion'] = version;
+      final content = utf8.encode(jsonEncode(raw));
       for (final rules in [1, 2, 3, 4, 5, 4.0]) {
         final bytes = pack({
           'manifest.json': utf8.encode(
@@ -69,8 +69,8 @@ void main() {
           ),
           'journal.json': content,
         });
-        if (rules is int && (rules == 1 ? 2 : rules) == version) {
-          expect(restore(bytes).sportVersion, version);
+        if (rules is int && (rules == 1 ? 2 : rules) == (version ?? 2)) {
+          expect(restore(bytes).meta()['sportVersion'], 4);
         } else {
           expect(() => restore(bytes), throwsFormatException);
         }
@@ -82,11 +82,6 @@ void main() {
         throwsFormatException,
       );
     }
-    expect(() => j.switchRating(5, {}), throwsFormatException);
-    j.switchRating(4, {9: first});
-    expect(j.priorAwards, isNull);
-    j.switchRating(2, {});
-    expect(restore(backup(j)).priorAwards, isEmpty);
   });
 
   for (final yesterday in [true, false]) {
@@ -103,7 +98,7 @@ void main() {
       final receipt = sportReceipt(j, pm)!;
       final before = receipt.before, after = receipt.after;
       expect(
-        (before.discipline!.current.done, after.discipline!.current.done),
+        (before.discipline.current.done, after.discipline.current.done),
         (0, 1),
       );
       expect((before.days.season, before.days.personal), (0, 0));
@@ -113,9 +108,9 @@ void main() {
       ), yesterday ? (0, 8) : (5, 20));
       expect(after.days.archives.last.season, yesterday ? 8 : 15);
       expect(after.days.training!.totalReward, yesterday ? 8 : 20);
-      expect(sportReceipt(j, am)!.after.discipline!.current.done, 0);
+      expect(sportReceipt(j, am)!.after.discipline.current.done, 0);
       expect(
-        sportReplay(j, april, throughPeriod: 0)!.discipline!.current.done,
+        sportReplay(j, april, throughPeriod: 0)!.discipline.current.done,
         0,
       );
       final copy = restore(backup(j));
@@ -124,7 +119,7 @@ void main() {
         april,
         history: [...copy.history, ...j.history],
       )!;
-      expect(repeated.discipline!.current.done, 1);
+      expect(repeated.discipline.current.done, 1);
       expect(repeated.days.personal, after.days.personal);
     });
   }
@@ -147,10 +142,10 @@ void main() {
         s.changes.where((c) => c.reason.contains('Неделя закрыта')),
         hasLength(1),
       );
-      expect(s.discipline!.q, 210);
+      expect(s.discipline.q, 210);
       // Monday counts once. Sunday is still ahead in the same week.
-      expect(s.discipline!.current.planned, 2);
-      expect(s.discipline!.available, 2);
+      expect(s.discipline.current.planned, 2);
+      expect(s.discipline.available, 2);
       expect(s.collected, 0);
       j.periods.first.credits.add(EloCredit('m2', april, 50, ''));
       j.current!.credits.add(EloCredit('m3', april, -25, ''));
@@ -165,9 +160,9 @@ void main() {
     },
   );
 
-  test('Пересчёт 2/3 → 4 → исходная версия не меняет ни один факт', () {
+  test('Повторный импорт переносит факты и награды без двойной выплаты', () {
     for (final v in [2, 3]) {
-      final j = split()..sportVersion = v;
+      final j = split()..priorAwards = {7: april};
       final p = Plan('Жим', {
         1: [bench()],
       });
@@ -176,18 +171,17 @@ void main() {
       j.breaks[first + 1] = first + 2;
       j.history.add(workout(april, 17, plan: p));
       j.current!.credits.add(EloCredit('gift', april, 50, 'тест'));
-      final old = jsonEncode(j);
-      j.switchRating(4, {7: april});
-      final copy = restore(backup(j));
+      final raw = jsonDecode(jsonEncode(j)) as Json;
+      raw['sportVersion'] = v;
+      final copy = restore(backup(Journal.read(raw)));
       final reopened = store.decode(
         jsonEncode(copy.meta()),
         copy.history.map(jsonEncode),
       );
-      expect(reopened.sportVersion, 4);
+      expect(reopened.meta()['sportVersion'], 4);
       expect(sportReplay(reopened, april)!.days.personal, 70);
-      reopened.switchRating(v, {});
       expect(reopened.priorAwards, {7: april});
-      expect(jsonEncode(reopened.toJson()..remove('priorAwards')), old);
+      expect(jsonEncode(reopened), jsonEncode(j));
     }
   });
 }

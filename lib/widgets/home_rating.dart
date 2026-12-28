@@ -30,8 +30,7 @@ class RatingAnchors extends InheritedWidget {
 
 class HomeRating extends StatelessWidget {
   const HomeRating({
-    required this.score,
-    this.sport,
+    required this.sport,
     this.panelKey,
     required this.onOpen,
     required this.onStats,
@@ -39,7 +38,6 @@ class HomeRating extends StatelessWidget {
   });
   static const cornerRadius = 20.0;
   final GlobalKey? panelKey;
-  final Score? score;
   final SportScore? sport;
   final VoidCallback onOpen, onStats;
   @override
@@ -56,12 +54,9 @@ class HomeRating extends StatelessWidget {
           ? 170.0
           : 147.0;
       final current = sport;
-      final elo = current == null ? score?.r : current.elo;
-      final rank = elo == null ? null : level(elo);
-      // Training and manual changes no longer indicate a change in sports ELO.
-      final delta = current == null ? score?.log.lastOrNull?.delta ?? 0 : 0;
-      final available =
-          width - 2 * margin - valueLeft - Space.touch - (delta == 0 ? 0 : 22);
+      final elo = current?.elo;
+      final rank = current?.rank;
+      final available = width - 2 * margin - valueLeft - Space.touch;
       final scaler = MediaQuery.textScalerOf(c);
       final amount = elo != null
           ? grouped(elo)
@@ -69,7 +64,7 @@ class HomeRating extends StatelessWidget {
           ? 'Настроить рейтинг'
           : 'Собрано ${current.collected} из 4';
       final day = today();
-      final until = current == null && score == null
+      final until = current == null
           ? null
           : diary.breaks.entries
                 .where((e) => e.key <= day && e.value >= day)
@@ -136,7 +131,6 @@ class HomeRating extends StatelessWidget {
             : MainAxisAlignment.start,
         children: [
           Flexible(child: Text.rich(text, textAlign: TextAlign.center)),
-          if (delta != 0) ...[gap(4), _Momentum(delta)],
         ],
       );
       final discX = narrow
@@ -157,9 +151,9 @@ class HomeRating extends StatelessWidget {
                     ? '$amount. $caption${current == null
                           ? ". Мужская или женская группа"
                           : current.collected == 3
-                          ? ". Осталось направление · ${current.directions[current.leaders.indexOf(null)]}"
+                          ? ". Осталось направление · ${sportDirections[current.leaders.indexOf(null)]}"
                           : ""}'
-                    : 'Рейтинг $amount ELO, уровень $rank. ${end != null ? caption : elo.caption}${delta == 0 ? '' : '. Последнее изменение в истории ${signed(delta)} ELO'}',
+                    : 'Рейтинг $amount ELO, уровень $rank. ${end != null ? caption : elo.caption}',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onOpen,
@@ -313,29 +307,6 @@ class _LevelScale extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Momentum extends StatelessWidget {
-  const _Momentum(this.delta);
-  final int delta;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 18,
-    height: 22,
-    child: Stack(
-      children: [
-        for (final dy in [0.0, 5.0])
-          Positioned(
-            top: dy,
-            child: Icon(
-              delta > 0 ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-              color: delta > 0 ? green : red,
-              size: 18,
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 class Barbell extends StatefulWidget {

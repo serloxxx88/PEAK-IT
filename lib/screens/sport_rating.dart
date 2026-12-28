@@ -6,18 +6,17 @@ import '../widgets/glass_segments.dart';
 import 'sport_discipline.dart';
 import 'workout.dart' show Summary, Workout;
 import 'profile_screen.dart' show Settings;
-import 'athlete.dart' show adjustElo, configureRating, undoCredit, ratingRules;
+import 'athlete.dart'
+    show adjustPersonalBalance, configureRating, undoCredit, ratingRules;
 
-String get sportStrengthRules => diary.usesV4
-    ? 'Спортивный ELO 4.0 учитывает лучший результат в каждом из четырёх направлений. База — 70% силы. Выполнение программы открывает ещё 30%. Выше 80% дисциплины добавляется премия до 5% силы, максимум 100 ELO.'
-    : 'Для спортивного ELO нужны четыре направления. В каждом учитывается лучший действующий результат. Регулярность определяет от 85 до 100% оценки силы.';
-String get sportTrainingRules => diary.usesV4
-    ? 'За день полагается одна награда. Три рабочих подхода дают +15 в сезон. Выполненный план приносит от +20 до +30 в сезон и личный баланс.\n\n'
-          'С ${stamp(splitStart)} за два зачётных дня подряд можно получить полную награду. Сравниваем подходы по основным группам мышц. За 100% берём день с меньшим числом подходов. При совпадении от 50% за второй день даём +8 и сбрасываем серию.\n\n'
-          'Если данных о группах не хватает для решения, даём +8 и сохраняем серию без роста. То же правило действует, если группы разные, план выполнен, но за весь второй день набралось только 1–2 рабочих подхода.'
-    : 'За три рабочих подхода за день даётся 15 очков, за выполненный план — от 20 до 30. Если вчера был зачёт, сегодня даётся 8. Очки идут в сезон и личный баланс.';
+const sportStrengthRules =
+    'Спортивный ELO 4.0 учитывает лучший результат в каждом из четырёх направлений. База — 70% силы. Выполнение программы открывает ещё 30%. Выше 80% дисциплины добавляется премия до 5% силы, максимум 100 ELO.';
+String get sportTrainingRules =>
+    'За день полагается одна награда. Три рабочих подхода дают +15 в сезон. Выполненный план приносит от +20 до +30 в сезон и личный баланс.\n\n'
+    'С ${stamp(splitStart)} за два зачётных дня подряд можно получить полную награду. Сравниваем подходы по основным группам мышц. За 100% берём день с меньшим числом подходов. При совпадении от 50% за второй день даём +8 и сбрасываем серию.\n\n'
+    'Если данных о группах не хватает для решения, даём +8 и сохраняем серию без роста. То же правило действует, если группы разные, план выполнен, но за весь второй день набралось только 1–2 рабочих подхода.';
 
-String _result(SportScore score) => score.elo == null
+String sportResult(SportScore score) => score.elo == null
     ? 'Собрано ${score.collected} из 4'
     : '${grouped(score.elo!)} ELO';
 
@@ -70,7 +69,7 @@ final _legMilestones = [...levels.skip(1), 3500, 5000];
   Entry? set,
   bool details = false,
 }) {
-  final lift = score.lifts[id]!;
+  final lift = sportLifts[id]!;
   final leader = score.leaders[lift.direction];
   final current = score.best[id];
   final marks = score.marks(id);
@@ -154,7 +153,7 @@ String _target(SportScore score, String id, {Entry? set}) =>
 List<Widget> _resultDetails(SportScore score, String id, {String? forecast}) {
   final result = score.best[id];
   final fraction = result != null && result.points != result.points.floor();
-  final first = score.leaders[score.lifts[id]!.direction]?.id == id;
+  final first = score.leaders[sportLifts[id]!.direction]?.id == id;
   return [
     if (result != null) ...[
       gap(Space.small),
@@ -208,7 +207,7 @@ Widget _header(SportScore score) {
                     bold: true,
                   ),
                   gap(4),
-                  metric(_result(score), size: complete ? 30 : 23),
+                  metric(sportResult(score), size: complete ? 30 : 23),
                 ],
               ),
             ),
@@ -240,36 +239,33 @@ Widget _header(SportScore score) {
           gap(Space.field),
           label(
             score.collected == 3
-                ? 'Осталось одно направление · ${score.directions[score.leaders.indexOf(null)]}'
+                ? 'Осталось одно направление · ${sportDirections[score.leaders.indexOf(null)]}'
                 : 'Чтобы узнать уровень, запишите по одному результату в каждом направлении.',
           ),
         ],
         if (total != null) ...[
           gap(Space.small),
           label(total.limiter),
-          if (total.v4 case final parts?)
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: label(
-                'Как получились ${grouped(parts.elo)} ELO',
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: label(
+              'Как получились ${grouped(total.v4.elo)} ELO',
+              color: AppColors.text,
+              bold: true,
+            ),
+            children: [
+              label(
+                '${grouped(total.v4.base)} + ${grouped(total.v4.unlocked)} + ${grouped(total.v4.premium)} = ${grouped(total.v4.elo)}',
                 color: AppColors.text,
-                bold: true,
               ),
-              children: [
-                label(
-                  '${grouped(parts.base)} + ${grouped(parts.unlocked)} + ${grouped(parts.premium)} = ${grouped(parts.elo)}',
-                  color: AppColors.text,
-                ),
-                stat('База', grouped(parts.base)),
-                stat('За программу', grouped(parts.unlocked)),
-                stat('Премия', grouped(parts.premium), color: orange),
-                gap(Space.small),
-                label('Сила · ${_precise(total.strength)}'),
-                label('Предел премии · ${_precise(parts.premiumCap)} ELO'),
-              ],
-            )
-          else
-            stat('Сила', numText(total.strength, 2)),
+              stat('База', grouped(total.v4.base)),
+              stat('За программу', grouped(total.v4.unlocked)),
+              stat('Премия', grouped(total.v4.premium), color: orange),
+              gap(Space.small),
+              label('Сила · ${_precise(total.strength)}'),
+              label('Предел премии · ${_precise(total.v4.premiumCap)} ELO'),
+            ],
+          ),
         ],
       ],
     ),
@@ -295,10 +291,10 @@ Widget sportSummary(BuildContext context, Session session) {
   final previous = before.elo;
   final current = after.elo;
   final rows = <Widget>[];
-  for (final (direction, title) in after.directions.indexed) {
+  for (final (direction, title) in sportDirections.indexed) {
     final ids = {
       for (final m in session.moves)
-        if (after.lifts[m.ex.id]?.direction == direction && m.sets.isNotEmpty)
+        if (sportLifts[m.ex.id]?.direction == direction && m.sets.isNotEmpty)
           m.ex.id,
     };
     if (ids.isEmpty) continue;
@@ -326,7 +322,7 @@ Widget sportSummary(BuildContext context, Session session) {
       for (final m in blocks) {
         final block = session.moves.indexOf(m);
         for (final (i, set) in m.sets.indexed) {
-          final (:grams, :reason) = sportLoad(m, set, version: after.version);
+          final (:grams, :reason) = sportLoad(m, set);
           if (grams != null && (load == null || grams >= load)) {
             load = grams;
             best = set;
@@ -382,19 +378,17 @@ Widget sportSummary(BuildContext context, Session session) {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            metric(_result(after), size: 24),
+            metric(sportResult(after), size: 24),
             if (current != null && previous != null)
               label('Изменение · ${signed(current - previous)} ELO'),
-            if (d != null) ...[
-              stat('Дисциплина', disciplineText(d.q)),
-              gap(Space.small),
-              label(planOutcome(session)),
-              if (isPlanSession(diary, session) &&
-                  diary.slot(session.day)!.totalSets >= 3)
-                label(
-                  'Зачёт недели · ${d.current.done} из ${d.current.planned}. Пересчёт дисциплины ${stamp(d.nextMonday)}.',
-                ),
-            ],
+            stat('Дисциплина', disciplineText(d.q)),
+            gap(Space.small),
+            label(planOutcome(session)),
+            if (isPlanSession(diary, session) &&
+                diary.slot(session.day)!.totalSets >= 3)
+              label(
+                'Зачёт недели · ${d.current.done} из ${d.current.planned}. Пересчёт дисциплины ${stamp(d.nextMonday)}.',
+              ),
           ],
         ),
         colors: AppColors.ratingGradient,
@@ -536,7 +530,7 @@ Widget sportPage(BuildContext context, SportScore score) {
       ),
     section('Сила по направлениям', top: Space.section),
     groupRows([
-      for (final (i, name) in score.directions.indexed)
+      for (final (i, name) in sportDirections.indexed)
         actionRow(
           name,
           () => push(context, _direction(score, i)),
@@ -548,43 +542,8 @@ Widget sportPage(BuildContext context, SportScore score) {
     ], colors: AppColors.calendarGradient),
     gap(Space.small),
     label('В каждом направлении учитывается один лучший результат.'),
-    if (score.discipline case final d?) ...[
-      section('Дисциплина'),
-      disciplineCard(d, score.total?.strength),
-    ] else ...[
-      section('Регулярность'),
-      box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              container: true,
-              label: 'Охвачено ${days.coverage} из 56 дней. Цель 42 дня',
-              excludeSemantics: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  label(
-                    days.coverage >= 42
-                        ? 'Полный зачёт · ${days.coverage} из 56 дней'
-                        : 'Для полного зачёта · ${days.coverage} из 42 дней',
-                  ),
-                  gap(Space.small),
-                  gauge(days.coverage / 42),
-                ],
-              ),
-            ),
-            label('Учитываются последние 56 дней'),
-            gap(Space.field),
-            label(
-              'В зачёте силы · ${numText(sportFactor(days.coverage) * 100, 2)} %',
-              color: AppColors.text,
-            ),
-          ],
-        ),
-        colors: AppColors.calendarGradient,
-      ),
-    ],
+    section('Дисциплина'),
+    disciplineCard(score.discipline, score.total?.strength),
     section('Тренировки'),
     groupRows([
       actionRow(
@@ -644,69 +603,61 @@ Widget sportPage(BuildContext context, SportScore score) {
         () => push(context, ratingRules()),
         leading: const Icon(Icons.menu_book_outlined, color: muted),
       ),
-      compareRatingsRow(context),
     ]),
   ], topPadding: Space.top);
 }
 
 Widget _direction(SportScore score, int index) => Builder(
-  builder: (context) => page(
-    score.version == 4 && index == 3 ? 'Направление' : score.directions[index],
-    [
-      if (score.version == 4 && index == 3)
-        section(score.directions[index], top: 0),
-      if (score.leaders[index] case final result?) ...[
-        box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              label(
-                'В зачёте · ${strengthPoints(result.points)}',
-                color: orange,
-                bold: true,
-              ),
-              gap(Space.small),
-              title(score.name(result.id)),
-              gap(Space.small),
-              label(_mark(score, result)),
-              gap(Space.small),
-              label(_target(score, result.id), color: orange),
-            ],
-          ),
-          colors: AppColors.ratingGradient,
-        ),
-      ] else
-        label(
-          'Запишите рабочий подход в одном из этих упражнений. Главная → ${diary.draft == null ? 'Начать тренировку' : 'Продолжить тренировку'}.',
-        ),
-      section('Упражнения'),
-      groupRows([
-        for (final lift in score.lifts.values.where(
-          (e) => e.direction == index,
-        ))
-          item(
-            score.name(lift.id),
-            () => push(
-              context,
-              sportScalePage(score, lift.id, fromDirection: true),
+  builder: (context) => page(index == 3 ? 'Направление' : sportDirections[index], [
+    if (index == 3) section(sportDirections[index], top: 0),
+    if (score.leaders[index] case final result?) ...[
+      box(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            label(
+              'В зачёте · ${strengthPoints(result.points)}',
+              color: orange,
+              bold: true,
             ),
-            sub: [
-              if (score.best[lift.id] case final b?)
-                '${strengthPoints(b.points)} · ${_mark(score, b)}',
-              if (score.leaders[index]?.id != lift.id) _target(score, lift.id),
-            ].join('\n'),
-            horizontalPadding: Space.page,
-          ),
-      ]),
-      if (index == 1) ...[
-        gap(),
-        label(
-          'Если вес блока ограничен или передача неизвестна, подойдёт тяга штанги или подтягивание.',
+            gap(Space.small),
+            title(score.name(result.id)),
+            gap(Space.small),
+            label(_mark(score, result)),
+            gap(Space.small),
+            label(_target(score, result.id), color: orange),
+          ],
         ),
-      ],
+        colors: AppColors.ratingGradient,
+      ),
+    ] else
+      label(
+        'Запишите рабочий подход в одном из этих упражнений. Главная → ${diary.draft == null ? 'Начать тренировку' : 'Продолжить тренировку'}.',
+      ),
+    section('Упражнения'),
+    groupRows([
+      for (final lift in sportLifts.values.where((e) => e.direction == index))
+        item(
+          score.name(lift.id),
+          () => push(
+            context,
+            sportScalePage(score, lift.id, fromDirection: true),
+          ),
+          sub: [
+            if (score.best[lift.id] case final b?)
+              '${strengthPoints(b.points)} · ${_mark(score, b)}',
+            if (score.leaders[index]?.id != lift.id) _target(score, lift.id),
+          ].join('\n'),
+          horizontalPadding: Space.page,
+        ),
+    ]),
+    if (index == 1) ...[
+      gap(),
+      label(
+        'Если вес блока ограничен или передача неизвестна, подойдёт тяга штанги или подтягивание.',
+      ),
     ],
-    topPadding: Space.top,
-  ),
+  ], topPadding: Space.top),
 );
 
 Widget sportScalePage(
@@ -715,7 +666,7 @@ Widget sportScalePage(
   Entry? set,
   bool fromDirection = false,
 }) {
-  if (score.version == 4 && legVariants.containsKey(id)) {
+  if (legVariants.containsKey(id)) {
     return _legScale(score, id, set: set, fromDirection: fromDirection);
   }
   final marks = score.marks(id);
@@ -743,7 +694,7 @@ Widget sportScalePage(
     label(
       'Оценка между ориентирами растёт пропорционально весу. Цели для замен предварительные.',
     ),
-    if (score.lifts[id]!.bar)
+    if (sportLifts[id]!.bar)
       label(
         'Считается вес с грифом от 20 кг. Для зачёта округляем вниз до 5 кг.',
       ),
@@ -773,7 +724,7 @@ Widget _legScale(
   final marks = score.marks(id);
   final result = score.best[id];
   final limit = score.stackLimit(id, set);
-  final direction = score.lifts[id]!.direction;
+  final direction = sportLifts[id]!.direction;
   var bar = (set?.loadVariant ?? result?.loadVariant) == 'floorBar20';
   return StatefulBuilder(
     builder: (context, update) {
@@ -893,13 +844,9 @@ class _PersonalPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             metric(grouped(amount), size: 32),
-            if (score.discipline == null)
-              label('Очки за тренировки и ручные операции')
-            else ...[
-              label('Выполненные планы и ручные операции'),
-              stat('За планы за всё время', grouped(score.days.personalEarned)),
-              stat('Списано за пропуски', grouped(score.days.personalLost)),
-            ],
+            label('Выполненные планы и ручные операции'),
+            stat('За планы за всё время', grouped(score.days.personalEarned)),
+            stat('Списано за пропуски', grouped(score.days.personalLost)),
           ],
         ),
         colors: AppColors.ratingGradient,
@@ -909,11 +856,17 @@ class _PersonalPage extends StatelessWidget {
       gap(Space.small),
       label(quarterRule),
       gap(),
-      action('Добавить очки', () => adjustElo(context), icon: Icons.add),
+      action(
+        'Добавить очки',
+        () => adjustPersonalBalance(context),
+        icon: Icons.add,
+      ),
       gap(),
       action(
         'Убрать очки',
-        amount == 0 ? null : () => adjustElo(context, subtract: true),
+        amount == 0
+            ? null
+            : () => adjustPersonalBalance(context, subtract: true),
         icon: Icons.remove,
         primary: false,
       ),
@@ -1062,10 +1015,7 @@ Future<void> _openExcluded(
     final first = w?.moves
         .where((m) => m.ex.id == source.exercise)
         .expand(
-          (m) => m.sets.where(
-            (set) =>
-                sportLoad(m, set, version: score.version).reason == key.reason,
-          ),
+          (m) => m.sets.where((set) => sportLoad(m, set).reason == key.reason),
         )
         .firstOrNull;
     await push(
@@ -1075,13 +1025,13 @@ Future<void> _openExcluded(
   }
 }
 
-Widget _exclusionsRow(BuildContext context, [SportScore? preview]) => actionRow(
+Widget _exclusionsRow(BuildContext context) => actionRow(
   'Без оценки силы',
   () => push(
     context,
     Builder(
       builder: (c) => live(() {
-        final current = preview ?? store.sport;
+        final current = store.sport;
         return page('Без оценки силы', [
           if (current == null || current.excluded.isEmpty)
             label('Нет подходов без оценки силы.')
@@ -1094,7 +1044,7 @@ Widget _exclusionsRow(BuildContext context, [SportScore? preview]) => actionRow(
                   ..sort((a, b) => b.key.day.compareTo(a.key.day)))
               item(
                 '${e.key.exercise} · ${stamp(e.key.day)}',
-                preview == null && current.exclusionSources.containsKey(e.key)
+                current.exclusionSources.containsKey(e.key)
                     ? () => _openExcluded(c, current, e.key)
                     : null,
                 sub: _exclusionText(e.key, e.value),
@@ -1129,7 +1079,9 @@ Widget _medals(SportScore score) {
   final goals = <Widget>[], unavailable = <Widget>[];
   for (final rule in accessory) {
     if (score.accessoryMedals.containsKey(rule.id)) continue;
-    final step = rule.steps(score.period.group, score.bodyGrams).firstOrNull;
+    final step = rule
+        .medalWeights(score.period.group, score.bodyGrams)
+        .firstOrNull;
     if (step == null) {
       unavailable.add(item(score.name(rule.id), null));
     } else {
@@ -1137,12 +1089,12 @@ Widget _medals(SportScore score) {
         item(
           score.name(rule.id),
           null,
-          sub: 'Первая медаль · ${_load(rule.id, step.grams, target: true)}',
+          sub: 'Первая медаль · ${_load(rule.id, step, target: true)}',
         ),
       );
     }
   }
-  for (final id in score.lifts.keys) {
+  for (final id in sportLifts.keys) {
     if (!score.medals.containsKey(id)) {
       goals.add(
         item(
@@ -1173,165 +1125,4 @@ Widget _medals(SportScore score) {
       'Эти ${_exerciseCount(accessory.length)} вспомогательных движений учитываются в тренировках и личных рекордах. Для них сохраняются отдельные ступени.',
     ),
   ]);
-}
-
-Widget compareRatingsRow(BuildContext context) => actionRow(
-  'Сравнить расчёты',
-  () => push(context, _Comparison()),
-  sub: 'Сейчас ELO ${diary.sportVersion}.0 · сменить версию',
-  leading: const Icon(Icons.compare_arrows, color: muted),
-);
-
-class _Comparison extends StatefulWidget {
-  @override
-  State<_Comparison> createState() => _ComparisonState();
-}
-
-class _ComparisonState extends State<_Comparison> {
-  Score source = store.score!;
-  Day asOf = store.scoreDay;
-  int current = diary.sportVersion;
-  late int target = current == 4 ? 3 : 4;
-  final previews = <int, SportScore>{};
-  bool busy = false;
-
-  SportScore score(int version) => previews.putIfAbsent(
-    version,
-    () => version == current
-        ? store.sport!
-        : sportReplay(diary, asOf, version: version)!,
-  );
-
-  void reload() {
-    setState(() {
-      if (!identical(source, store.score)) previews.clear();
-      source = store.score!;
-      asOf = store.scoreDay;
-      current = diary.sportVersion;
-      if (target == current) target = current == 4 ? 3 : 4;
-      busy = false;
-    });
-  }
-
-  Future<void> change() async {
-    if (busy) return;
-    store.tick();
-    if (store.score == null) {
-      close(context);
-      return;
-    }
-    if (!identical(store.score, source)) {
-      reload();
-      hint('Дневник изменился. Проверьте обновлённое сравнение.');
-      return;
-    }
-    setState(() => busy = true);
-    final ok = await store.change((j) => j.switchRating(target, store.earned));
-    if (!mounted) return;
-    if (ok || store.score == null) {
-      close(context);
-    } else {
-      reload();
-    }
-  }
-
-  Widget details(int version) {
-    final s = version == 2 ? null : score(version);
-    final rank = s == null ? source.rank : s.rank;
-    return box(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          label(
-            '${version == current ? 'Сейчас' : 'После перехода'} · ELO $version.0',
-            bold: true,
-          ),
-          gap(Space.small),
-          metric(s == null ? '${grouped(source.r)} ELO' : _result(s), size: 24),
-          if (rank != null) label('Уровень $rank'),
-          gap(Space.small),
-          if (s == null)
-            label(_exerciseCount(eloExercises.length))
-          else ...[
-            label('Сила · ${_exerciseCount(s.lifts.length)}', bold: true),
-            for (final (index, direction) in s.directions.indexed)
-              stat(
-                direction,
-                '${s.lifts.values.where((lift) => lift.direction == index).length}',
-              ),
-            gap(Space.small),
-          ],
-          stat(
-            'Дисциплина',
-            s?.discipline == null ? '—' : disciplineText(s!.discipline!.q),
-          ),
-          stat('Очки сезона', s == null ? '—' : grouped(s.days.season)),
-          stat('Личный баланс', s == null ? '—' : grouped(s.days.personal)),
-          if (version == 2)
-            label(
-              'Сумма очков упражнений, наград и ручных операций. Отдельных счетов нет.',
-            )
-          else if (version == 3)
-            label(
-              'Учтено ${numText(sportFactor(s!.days.coverage) * 100)}% силы по всем зачётным занятиям за 56 дней.',
-            )
-          else
-            label(
-              'К 70% силы добавляется до 30% за выполнение программы и премия до 100 ELO.',
-            ),
-        ],
-      ),
-      colors: version == current
-          ? AppColors.calendarGradient
-          : AppColors.ratingGradient,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => page(
-    'Сравнить расчёты',
-    [
-      label('Выберите версию для сравнения'),
-      gap(Space.small),
-      choices(
-        {
-          for (final v in Journal.ratingVersions)
-            if (v != current) v: 'ELO $v.0',
-        },
-        target,
-        (v) {
-          if (busy) return;
-          store.tick();
-          if (store.score == null) {
-            close(context);
-            return;
-          }
-          target = v;
-          reload();
-        },
-      ),
-      gap(),
-      details(current),
-      gap(),
-      details(target),
-      gap(),
-      if (target == 4 || current == 4) ...[
-        label(
-          'В 4.0 свободные и разовые занятия за всю историю дают очки только в сезон. Личный остаток может измениться.',
-        ),
-        gap(),
-      ],
-      label(
-        'Данные на ${stamp(asOf)}. Тренировки, замеры, программы и ручные операции сохранятся. Можно вернуться к прежнему расчёту.',
-      ),
-      if (target != 2 && score(target).excluded.isNotEmpty)
-        _exclusionsRow(context, score(target)),
-    ],
-    bottom: action(
-      target == 2 ? 'Вернуть ELO 2.0' : 'Включить ELO $target.0',
-      busy ? null : change,
-      busy: busy,
-    ),
-    topPadding: Space.top,
-  );
 }

@@ -650,7 +650,7 @@ class _StatisticsState extends State<StatisticsScreen> {
     if (diary.schedule.isNotEmpty) {
       final linked = {
         for (final w in diary.history)
-          if (diary.passedForRating(w)) w.day,
+          if (diary.passed(w)) w.day,
       };
       for (
         int day = max(begin, diary.schedule.keys.reduce(min));

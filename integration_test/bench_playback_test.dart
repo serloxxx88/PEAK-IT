@@ -14,10 +14,8 @@ void main() {
     ) async {
       final rating = GlobalKey();
       final badge = GlobalKey();
-      final score = Score(Period(today(), nowMs(), 80, 'M', [today()]), {
-        for (final id in lifts.keys)
-          id: [50000, 65000, 80000, 100000, 120000, 140000],
-      });
+      final score = SportScore()
+        ..total = sportTotal([1200, 1200, 1200, 1200], q: 0);
       await t.pumpWidget(
         MaterialApp(
           home: BenchSequence(
@@ -29,7 +27,7 @@ void main() {
                   width: sound ? 402 : 320,
                   child: HomeRating(
                     panelKey: rating,
-                    score: score,
+                    sport: score,
                     onOpen: () {},
                     onStats: () {},
                   ),

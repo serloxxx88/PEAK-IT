@@ -30,7 +30,6 @@ void main() {
     });
     final d = today();
     store.data = Journal()
-      ..sportVersion = 3
       ..body.add(Measure(d, 0, 70000))
       ..periods.add(Period(d, 1, 70, 'M', [d]))
       ..current!.credits.add(EloCredit('gift', d, 5000, 'Личные очки'));
@@ -61,13 +60,14 @@ void main() {
       expect(target.center.dy, closeTo(badge.center.dy, .01));
       expect(target.right, lessThan(badge.left));
       expect(t.getSize(find.byType(HomeRating)).height, 98);
-      diary.sportVersion = 2;
+      expect(find.text('Собрано 0 из 4'), findsOneWidget);
       diary.current!.credits.clear();
       store.refresh();
       await t.pumpAndSettle();
       expect(t.getRect(find.byKey(plate)), target);
       expect(t.getRect(find.byKey(disc)), badge);
-      expect(find.text('0 ELO'), findsOneWidget);
+      expect(find.text('0 ELO'), findsNothing);
+      expect(find.text('Собрано 0 из 4'), findsOneWidget);
     },
   );
 
@@ -89,8 +89,8 @@ void main() {
       }
 
       await open(const ProfileScreen());
-      expect(find.text('Собрано 0 из 4'), findsNothing);
-      await t.tap(find.text('Рейтинг'));
+      expect(find.text('Собрано 0 из 4'), findsOneWidget);
+      await t.tap(find.text('Собрано 0 из 4'));
       await t.pumpAndSettle();
       expect(find.byType(RatingPage), findsOneWidget);
       await open(const HomeScreen());
@@ -119,16 +119,16 @@ void main() {
       );
       store.refresh();
       await t.pumpAndSettle();
-      expect(find.text('1 750 ELO'), findsOneWidget);
+      expect(find.text('1 400 ELO'), findsOneWidget);
       await open(const HomeScreen());
       final card = find.byType(HomeRating);
-      for (final text in ['1 750 ELO', '1 650', '2 000']) {
+      for (final text in ['1 400 ELO', '1 400', '1 650']) {
         expect(
           find.descendant(of: card, matching: find.text(text)),
           findsOneWidget,
         );
       }
-      expect(t.widget<Barbell>(find.byType(Barbell)).rank, 9);
+      expect(t.widget<Barbell>(find.byType(Barbell)).rank, 8);
       expect(t.takeException(), isNull);
     });
   }
@@ -140,7 +140,7 @@ void main() {
       t.view.physicalSize = const Size(320, 680);
       addTearDown(t.view.reset);
       for (final (i, plan) in templates.indexed) {
-        final count = [1, 4, 3, 4][i];
+        final count = [3, 4, 4, 4][i];
         await t.pumpWidget(
           MaterialApp(
             key: UniqueKey(),
@@ -185,12 +185,12 @@ void main() {
           count == 4 ? findsNothing : findsOneWidget,
         );
         expect(
-          find.textContaining('Болгарский сплит-присед'),
+          find.text('• ${knownExercises['dbpress']!.name}'),
           i == 0 ? findsOneWidget : findsNothing,
         );
         expect(
-          find.textContaining('Румынская тяга'),
-          count == 4 ? findsNothing : findsOneWidget,
+          find.textContaining('Для зачёта силы подтвердите вариант'),
+          i < 3 ? findsOneWidget : findsNothing,
         );
         expect(diary.plans, isEmpty);
         expect(diary.schedule, isEmpty);

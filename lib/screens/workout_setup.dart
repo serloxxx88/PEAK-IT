@@ -201,7 +201,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
 
   Widget ratingNotice() {
     final booking = widget.initial?.day == day;
-    final canLink = mode != WorkoutMode.planned && (!booking || !diary.usesV4);
+    final canLink = mode != WorkoutMode.planned && !booking;
     final slot = canLink && seed.countsForPlan(diary) ? diary.slot(day) : null;
     final first = diary.periods.firstOrNull;
     final rated = first != null && first.day <= day;
@@ -215,15 +215,12 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
     const free = 'По шаблону · не засчитывается в план';
     final condition = switch (slot) {
       _ when diary.stopped(day) => 'Пауза · без очков и штрафов',
-      Slot() when !rated || !diary.usesV4 =>
+      Slot() when !rated =>
         'Для плана · ${slot.requiredSets} из ${slot.totalSets}',
       Slot() => planThresholds(slot.totalSets),
       null when mode == WorkoutMode.planned || !rated =>
         useProgram ? free : null,
-      null when !diary.usesSport && day < trainingStart =>
-        'В этот день за свободную тренировку нет награды.',
-      null when done >= 3 || previous.any(diary.passedForRating) =>
-        'День уже зачтён',
+      null when done >= 3 || previous.any(diary.passed) => 'День уже зачтён',
       null when done == 0 => 'Нужно 3 рабочих подхода за день',
       null =>
         'За день $done из 3 · ${done == 2 ? "остался 1 подход" : "осталось 2 подхода"}',
@@ -246,18 +243,11 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               title: const Text('Как считается зачёт'),
               children: [
                 label(
-                  !diary.usesSport
-                      ? 'Награда за день входит в ELO.'
-                      : !diary.usesV4
-                      ? 'Очки за день пополняют сезон и личный баланс.'
-                      : slot == null
+                  slot == null
                       ? 'Очки пойдут только в сезон. Дисциплина не изменится.'
                       : 'Зачтённый план пополняет сезон и личный баланс. Лишние подходы одного упражнения не заменяют другое.',
                 ),
-                if (diary.usesSport && useProgram && plan != null) ...[
-                  gap(),
-                  planCoverage(plan!),
-                ],
+                if (useProgram && plan != null) ...[gap(), planCoverage(plan!)],
               ],
             ),
         ],
@@ -347,13 +337,10 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               value: mode,
               onChanged: changeMode,
             ),
-            if (mode == WorkoutMode.logged ||
-                mode == WorkoutMode.planned && !diary.usesV4) ...[
+            if (mode == WorkoutMode.logged) ...[
               gap(8),
               label(
-                mode == WorkoutMode.logged
-                    ? 'Внесите результаты и укажите длительность при завершении.'
-                    : 'Тренировка появится в календаре. Регулярное расписание и зачёт останутся прежними.',
+                'Внесите результаты и укажите длительность при завершении.',
               ),
             ],
             gap(12),
