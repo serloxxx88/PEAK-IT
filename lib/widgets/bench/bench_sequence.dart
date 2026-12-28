@@ -8,6 +8,8 @@ import '../home_rating.dart';
 
 enum _Step { dawn, waiting, running, finale, leaving, done }
 
+const _panelReveal = 5520;
+const _finaleDuration = 8640;
 const _exitDuration = 1630;
 
 /// Wrap the single, live NavigationShell. Measure the panel inside its margins.
@@ -44,6 +46,8 @@ class _BenchSequenceState extends State<BenchSequence>
   final _clock = ValueNotifier<int>(0);
   late final AnimationController _anim;
   _Step _step = _Step.dawn;
+  ({_Step step, int ms})? _skipped;
+  bool get _inScene => _step == _Step.waiting || _step == _Step.running;
   int _index = 0;
   int? _texture;
   bool _ready = false, _introStarted = false, _reduced = false;
@@ -121,7 +125,7 @@ class _BenchSequenceState extends State<BenchSequence>
 
   Future<void> _open() async {
     final id = await _call('open');
-    if (!mounted || _owner != _session) return;
+    if (!mounted || _owner != _session || !_inScene) return;
     if (id is! int) {
       _fallback();
       return;
@@ -142,9 +146,9 @@ class _BenchSequenceState extends State<BenchSequence>
       if (method == 'close') return await operation;
       return await operation.timeout(const Duration(seconds: 4));
     } catch (_) {
-      if (mounted &&
-          _owner == _session &&
-          const ['prepare', 'play', 'open', 'resume'].contains(method)) {
+      if (!mounted || _owner != _session) return null;
+      const playback = ['prepare', 'play', 'open', 'resume'];
+      if (method == 'skip' || (_inScene && playback.contains(method))) {
         _fallback();
       }
       return null;
@@ -164,6 +168,7 @@ class _BenchSequenceState extends State<BenchSequence>
   Future<void> _event(MethodCall call) async {
     final data = call.arguments as Map;
     if (!mounted ||
+        !_inScene ||
         _owner != _session ||
         data['session'] != _session ||
         data['index'] != _index) {
@@ -183,10 +188,7 @@ class _BenchSequenceState extends State<BenchSequence>
       case 'complete':
         if (_step != _Step.running) return;
         if (_index == 6) {
-          _measure();
-          setState(() => _step = _Step.finale);
-          _time(8640);
-          if (widget.sound) unawaited(_call('sound', 'finale.m4a'));
+          _finale();
         } else {
           setState(() {
             _step = _Step.waiting;
@@ -196,6 +198,21 @@ class _BenchSequenceState extends State<BenchSequence>
           unawaited(_call('prepare'));
         }
     }
+  }
+
+  void _finale({bool skip = false}) {
+    if (!_inScene || (skip && _interrupted)) return;
+    _measure();
+    if (skip) {
+      // Only the completed drop has a bar that can glide into the rating.
+      // Hold the current scene and join the same timeline at the panel fade.
+      _skipped = (step: _step, ms: _clock.value);
+      unawaited(_call('skip'));
+    } else if (widget.sound) {
+      unawaited(_call('sound', 'finale.m4a'));
+    }
+    setState(() => _step = _Step.finale);
+    _time(_finaleDuration, skip ? _panelReveal : 0);
   }
 
   void _play() {
@@ -245,12 +262,16 @@ class _BenchSequenceState extends State<BenchSequence>
     setState(() {
       _step = _Step.finale;
       _texture = null;
-      _clock.value = 8640;
+      _clock.value = _finaleDuration;
     });
   }
 
   void _start() {
-    if (_step != _Step.finale || _clock.value < 8640 || _interrupted) return;
+    if (_step != _Step.finale ||
+        _clock.value < _finaleDuration ||
+        _interrupted) {
+      return;
+    }
     if (_reduced) {
       _finish();
       return;
@@ -387,9 +408,6 @@ class _BenchSequenceState extends State<BenchSequence>
                   ),
                   child: Text(
                     title,
-                    semanticsLabel: title.startsWith('Выжать')
-                        ? 'Выжать, повторение ${_index.clamp(1, 6)} из 6'
-                        : null,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 16,
@@ -401,6 +419,72 @@ class _BenchSequenceState extends State<BenchSequence>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _controls(Size size) {
+    final ms = _skipped?.ms ?? _clock.value;
+    final first = _index == 0;
+    final running = (_skipped?.step ?? _step) == _Step.running;
+    final active = _ready && !first && !running;
+    final tap = running && !first
+        ? 1 - .05 * _ease(0, 93, ms) * (1 - _ease(103, 270, ms))
+        : 1.0;
+    final buttonAlpha = first
+        ? .29 * _ease(2400, 3100, ms)
+        : running
+        ? (_index == 6 ? 1 - _ease(0, 360, ms) : 1 - .71 * _ease(0, 240, ms))
+        : active
+        ? 1.0
+        : .29;
+    final skipAlpha = first ? _ease(850, 1300, ms) : 1.0;
+    final safe = MediaQuery.viewPaddingOf(context);
+    return ExcludeSemantics(
+      excluding: _skipped != null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (first)
+            Opacity(opacity: 1 - _ease(850, 1600, ms), child: widget.success),
+          if (buttonAlpha > 0.001)
+            _button(
+              size,
+              'Выжать',
+              active && _inScene ? _play : null,
+              buttonAlpha,
+              tap,
+            ),
+          if (skipAlpha > 0.001)
+            Positioned(
+              top: safe.top + 6,
+              right: safe.right + 16,
+              child: Opacity(
+                opacity: skipAlpha,
+                child: TextButton(
+                  key: const ValueKey('bench-skip'),
+                  onPressed: _inScene ? () => _finale(skip: true) : null,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white,
+                    backgroundColor: const Color(0x24ffffff),
+                    disabledBackgroundColor: const Color(0x24ffffff),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: const Text('Пропустить'),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -438,11 +522,12 @@ class _BenchSequenceState extends State<BenchSequence>
     final post = _step == _Step.finale || _step == _Step.leaving;
     final leaving = _step == _Step.leaving;
     final ms = _clock.value;
-    final t = leaving ? 8640 : ms;
+    final t = leaving ? _finaleDuration : ms;
     final home = leaving ? _flow(290, _exitDuration.toDouble(), ms) : 0.0;
     final end = leaving ? 1 - _flow(0, 730, ms) : 1.0;
     final panel = _rating;
-    final drift = post ? _flow(800, 3450, t) : 0.0;
+    final glide = post && _skipped == null;
+    final drift = glide ? _flow(800, 3450, t) : 0.0;
     final target = _plate;
     // The exported video is 804 x 1748, at 2x design resolution.
     final scale = (target?.height ?? 67) / 134;
@@ -455,19 +540,7 @@ class _BenchSequenceState extends State<BenchSequence>
       landing,
       drift,
     )!.translate(0, -68 * unit * drift * (1 - drift));
-    final reveal = post ? _flow(5520, 6650, t) : 0.0;
-    final active = _step == _Step.waiting && _ready && _index > 0;
-    final first = _index == 0;
-    final tap = _step == _Step.running && !first
-        ? 1 - .05 * _ease(0, 93, t) * (1 - _ease(103, 270, t))
-        : 1.0;
-    final buttonAlpha = first
-        ? .29 * _ease(2400, 3100, t)
-        : _step == _Step.running
-        ? (_index == 6 ? 1 - _ease(0, 360, t) : 1 - .71 * _ease(0, 240, t))
-        : active
-        ? 1.0
-        : .29;
+    final reveal = post ? _flow(_panelReveal.toDouble(), 6650, t) : 0.0;
     final lower = math.max(
       MediaQuery.viewPaddingOf(context).bottom + 12,
       size.height * 118 / 874,
@@ -490,7 +563,8 @@ class _BenchSequenceState extends State<BenchSequence>
                     rect: frame,
                     child: Texture(textureId: _texture!),
                   ),
-                if (post && _disc != null && t >= 3750)
+                if (!post || _skipped != null) _controls(size),
+                if (glide && _disc != null && t >= 3750)
                   Positioned.fromRect(
                     rect: _disc!,
                     child: Opacity(
@@ -501,18 +575,7 @@ class _BenchSequenceState extends State<BenchSequence>
               ],
             ),
           ),
-        if (!post) ...[
-          if (first)
-            Opacity(opacity: 1 - _ease(850, 1600, t), child: widget.success),
-          if (buttonAlpha > 0.001)
-            _button(
-              size,
-              'Выжать · ${_index.clamp(1, 6)} из 6',
-              active ? _play : null,
-              buttonAlpha,
-              tap,
-            ),
-        ] else ...[
+        if (post) ...[
           if (t >= 6650)
             Positioned(
               top: (panel?.bottom ?? size.height * .25) + 16,
@@ -541,7 +604,7 @@ class _BenchSequenceState extends State<BenchSequence>
             _button(
               size,
               'Начать',
-              !leaving && t >= 8640 ? _start : null,
+              !leaving && t >= _finaleDuration ? _start : null,
               end * _flow(8000, 8640, t),
               leaving
                   ? 1 - .05 * _ease(0, 110, ms) * (1 - _ease(140, 410, ms))

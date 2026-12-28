@@ -67,8 +67,40 @@ void main() {
             t.widget<TextField>(fields.at(index)).controller!.text;
         final comment = fields.last;
         final add = find.widgetWithText(FilledButton, 'Добавить подход');
+        expect(
+          t.getBottomLeft(find.byType(ListView)).dy,
+          lessThanOrEqualTo(t.getTopLeft(add).dy - 12),
+        );
         final selector = find.byKey(const ValueKey('effort-selector'));
         final warm = find.byKey(const ValueKey('effort-warm'));
+        final icon = find.byIcon(Icons.article_outlined);
+        final decoration = t
+            .widget<InputDecorator>(
+              find.descendant(
+                of: comment,
+                matching: find.byType(InputDecorator),
+              ),
+            )
+            .decoration;
+        expect(decoration.enabledBorder, InputBorder.none);
+        expect(decoration.focusedBorder, InputBorder.none);
+        expect(IconTheme.of(t.element(icon)).color, muted);
+        final volume = find.text('Тоннаж');
+        final estimate = find.text('Максимум на 1 повтор');
+        for (final panel in [fields.first, warm, comment, volume]) {
+          final card = find.ancestor(
+            of: panel,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.position == DecorationPosition.foreground,
+            ),
+          );
+          final surface =
+              t.widget<DecoratedBox>(card).decoration as BoxDecoration;
+          expect(surface.borderRadius, BorderRadius.circular(16));
+          expect(surface.border, isNull);
+        }
         for (final name in ['warm', ...Effort.values.map((e) => e.name)]) {
           final button = find.byKey(ValueKey('effort-$name'));
           expect(t.getSize(button).shortestSide, greaterThanOrEqualTo(48));
@@ -77,8 +109,8 @@ void main() {
           }
         }
         if (scale == 1) {
-          // Two 80 dp rows with a single 1 dp separator.
-          final top = width == 402 ? 163.0 : 138.0;
+          // Both rows are 76 dp high, with a 1 dp separator.
+          const top = 158.0;
           for (final (i, name) in ['Вес', 'Повторения'].indexed) {
             final label = find.text(i == 0 ? 'Вес, кг' : name);
             final minus = find.byTooltip('Уменьшить · $name');
@@ -89,12 +121,13 @@ void main() {
               matching: find.byType(EditableText),
             );
             for (final target in [label, minus, field, digits, plus]) {
-              expect(t.getCenter(target).dy, closeTo(top + 40 + i * 81, 1));
+              expect(t.getCenter(target).dy, closeTo(top + 38 + i * 77, 1));
             }
             final left = t.getCenter(minus);
             final right = t.getCenter(plus);
             expect(t.getTopRight(label).dx, lessThanOrEqualTo(left.dx - 24));
             expect(t.getCenter(field).dx, closeTo((left.dx + right.dx) / 2, 1));
+            if (width >= 360) expect(t.getSize(field).width, 84);
             expect(t.getSize(field).shortestSide, greaterThanOrEqualTo(48));
             if (i == 1) {
               expect(
@@ -119,16 +152,33 @@ void main() {
             lessThanOrEqualTo(t.getTopLeft(add).dy - 8),
           );
           expect(comment.hitTestable(), findsOneWidget);
-          expect(t.getSize(selector).height, closeTo(96, 1));
-          // Header with its gaps, then four dp inside the rail.
-          expect(t.getTopLeft(warm).dy - 4, closeTo(top + 161 + 40, 1));
-          if (width == 402) {
-            expect(t.getTopLeft(find.text('Тоннаж')).dx, 32);
-            expect(
-              t.getBottomLeft(find.text('Тоннаж')).dy,
-              lessThan(t.getTopLeft(comment).dy),
-            );
+          expect(t.getSize(selector).height, closeTo(104, 1));
+          expect(t.getTopLeft(warm).dy - 4, closeTo(top + 153 + 48, 1));
+          expect(t.getSize(comment).height, 48);
+          expect(t.getTopLeft(comment).dy - t.getBottomLeft(selector).dy, 12);
+          expect(t.getTopLeft(volume).dx, 32);
+          expect(t.getTopLeft(volume).dy - t.getBottomLeft(comment).dy, 28);
+          expect(t.getTopLeft(estimate).dy, t.getTopLeft(volume).dy);
+          expect(
+            t.getTopLeft(estimate).dx,
+            greaterThan(t.getTopRight(volume).dx),
+          );
+          for (final tile in find.byType(CheckboxListTile).evaluate()) {
+            expect(tile.size!.height, 48);
           }
+          if (width >= 360) {
+            final control = find.text('Контрольный подход');
+            expect(
+              t.getTopLeft(add).dy - t.getBottomLeft(control).dy,
+              greaterThanOrEqualTo(20),
+            );
+            expect(control.hitTestable(), findsOneWidget);
+          }
+        } else {
+          expect(
+            t.getTopLeft(estimate).dy,
+            greaterThan(t.getBottomLeft(volume).dy),
+          );
         }
 
         final longValues = width == 320 && scale == 1;
@@ -138,8 +188,8 @@ void main() {
           expect(t.testTextInput.isVisible, isTrue);
           await t.enterText(fields.at(1), '10000');
           await t.pumpAndSettle();
-          expect(t.getCenter(fields.first).dy, closeTo(178, 1));
-          expect(t.getCenter(fields.at(1)).dy, closeTo(259, 1));
+          expect(t.getCenter(fields.first).dy, closeTo(196, 1));
+          expect(t.getCenter(fields.at(1)).dy, closeTo(273, 1));
         }
         final unit = find.byTooltip('Единица веса');
         for (final option in ['Фунты', 'Килограммы']) {
@@ -199,6 +249,7 @@ void main() {
         await t.pumpAndSettle();
         await t.enterText(comment, 'Контроль');
         await t.pumpAndSettle();
+        expect(IconTheme.of(t.element(icon)).color, orange);
         expect(
           t.getBottomLeft(comment).dy,
           lessThanOrEqualTo(height - 280 - 8),

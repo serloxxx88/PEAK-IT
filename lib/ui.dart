@@ -715,24 +715,6 @@ Widget field(
       : null,
   decoration: InputDecoration(labelText: text),
 );
-Widget choices<T>(Map<T, String> values, T selected, ValueChanged<T> choose) =>
-    Wrap(
-      spacing: Space.small,
-      runSpacing: Space.small,
-      children: [
-        for (final e in values.entries)
-          ChoiceChip(
-            showCheckmark: false,
-            selectedColor: orange.withValues(alpha: .2),
-            label: Text(
-              e.value,
-              style: TextStyle(color: e.key == selected ? orange : muted),
-            ),
-            selected: e.key == selected,
-            onSelected: (_) => choose(e.key),
-          ),
-      ],
-    );
 
 /// Each route shares its background with the header and system bars.
 class PeakScaffold extends StatelessWidget {
@@ -770,6 +752,7 @@ Widget page(
   double topPadding = 12,
   List<Widget>? actions,
   Widget? bottom,
+  bool scrollUnderActions = true,
   Widget? floating,
   Key? key,
 }) => PeakScaffold(
@@ -780,7 +763,7 @@ Widget page(
   floatingActionButton: floating,
   bottomNavigationBar: bottom == null ? null : dockAction(bottom),
   body: SafeArea(
-    bottom: bottom == null,
+    bottom: bottom == null || !scrollUnderActions,
     child: Builder(
       builder: (context) => ListView(
         key: key,

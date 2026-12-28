@@ -13,6 +13,21 @@ void main() {
 
   Finder getStart() => find.byKey(const ValueKey('bench-start'));
   Finder getLift() => find.byKey(const ValueKey('bench-press'));
+  Finder getSkip() => find.text('Пропустить');
+
+  Future<void> event(WidgetTester t, int owner, String name, int i) async {
+    final packet = const StandardMethodCodec().encodeMethodCall(
+      MethodCall(name, {'session': owner, 'index': i, 'position': 0}),
+    );
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+      channel.name,
+      packet,
+      (_) {},
+    );
+    await t.pump();
+    await t.pump();
+  }
+
   Future<void> mount(
     WidgetTester t, {
     bool reduced = false,
@@ -20,6 +35,7 @@ void main() {
     bool sound = true,
     bool vibrate = true,
     double scale = 1,
+    EdgeInsets safe = EdgeInsets.zero,
     Size size = const Size(402, 874),
   }) async {
     t.view.devicePixelRatio = 1;
@@ -32,6 +48,7 @@ void main() {
         home: MediaQuery(
           data: MediaQueryData(
             size: size,
+            viewPadding: safe,
             disableAnimations: reduced,
             accessibleNavigation: accessible,
             textScaler: TextScaler.linear(scale),
@@ -108,6 +125,7 @@ void main() {
       findsNothing,
     );
     expect(getLift(), findsNothing);
+    expect(getSkip(), findsNothing);
     await t.tap(getStart());
     await t.pump();
     expect(getStart(), findsNothing);
@@ -127,6 +145,7 @@ void main() {
       await mount(t, accessible: true);
       expect(find.semantics.byLabel('Главная'), findsNothing);
       expect(find.semantics.byLabel('Начать'), findsOne);
+      expect(getSkip(), findsNothing);
       t.semantics.tap(find.semantics.byLabel('Начать'));
       await t.pumpAndSettle();
       expect(getStart(), findsNothing);
@@ -153,6 +172,86 @@ void main() {
     expect(getStart(), findsNothing);
     expect(t.takeException(), isNull);
   });
+  for (final (phase, index) in [
+    ('intro', 0),
+    ('ready', 1),
+    ('lifting', 1),
+    ('drop', 6),
+  ]) {
+    testWidgets('Bench • skip during $phase fades into the same Start screen', (
+      t,
+    ) async {
+      final calls = <MethodCall>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        c,
+      ) async {
+        calls.add(c);
+        return c.method == 'open' ? 42 : null;
+      });
+      await mount(
+        t,
+        size: const Size(320, 568),
+        scale: 1.55,
+        safe: const EdgeInsets.only(top: 36, right: 8),
+      );
+      final owner = calls.first.arguments['session'] as int;
+      await event(t, owner, 'ready', 0);
+      await event(t, owner, 'firstFrame', 0);
+      await t.pump(const Duration(milliseconds: 1800));
+      for (int i = 1; i <= index; i++) {
+        await event(t, owner, 'complete', i - 1);
+        await event(t, owner, 'ready', i);
+        if (phase != 'ready') {
+          await t.tap(getLift());
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 400));
+        }
+      }
+
+      final button = find.byKey(const ValueKey('bench-skip'));
+      expect(t.getTopLeft(button).dy, greaterThanOrEqualTo(36));
+      expect(t.getTopRight(button).dx, lessThanOrEqualTo(312));
+      expect(t.getSize(button).height, greaterThanOrEqualTo(48));
+      expect(find.semantics.byLabel('Пропустить'), findsOne);
+      final video = find.byType(Texture);
+      final frame = t.getRect(video);
+      final skipAt = t.getCenter(getSkip());
+      await t.tapAt(skipAt);
+      await t.tapAt(skipAt);
+      await t.pump();
+      expect(calls.where((m) => m.method == 'skip'), hasLength(1));
+      final count = calls.length;
+      await event(t, owner, 'complete', index);
+      await event(t, owner, 'failed', index);
+      await t.pump(const Duration(milliseconds: 565));
+      expect(t.getRect(video), frame);
+      expect(
+        t
+            .widget<Opacity>(
+              find.ancestor(of: video, matching: find.byType(Opacity)).first,
+            )
+            .opacity,
+        closeTo(.5, .01),
+      );
+      expect(getStart(), findsNothing);
+      expect(calls, hasLength(count));
+      await t.pumpAndSettle();
+      expect(video, findsNothing);
+      expect(getLift(), findsNothing);
+      expect(getSkip(), findsNothing);
+      expect(find.text('решением начать'), findsOneWidget);
+      expect(find.semantics.byLabel('Главная'), findsNothing);
+      await t.tap(getStart());
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 365));
+      expect(t.widget<TextButton>(getStart()).enabled, isFalse);
+      await t.pumpAndSettle();
+      expect(find.semantics.byLabel('Главная'), findsOne);
+      expect(calls.where((m) => m.method == 'close'), hasLength(1));
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('Bench • one press per tap with live playback events', (t) async {
     final calls = <MethodCall>[];
     final bus = t.binding.defaultBinaryMessenger;
@@ -164,15 +263,6 @@ void main() {
     await t.pump();
     await t.pump();
     final owner = calls.first.arguments['session'] as int;
-    Future<void> event(String name, int i) async {
-      final packet = const StandardMethodCodec().encodeMethodCall(
-        MethodCall(name, {'session': owner, 'index': i, 'position': 0}),
-      );
-      await bus.handlePlatformMessage(channel.name, packet, (_) {});
-      await t.pump();
-      await t.pump();
-    }
-
     int plays() => calls.where((m) => m.method == 'play').length;
     final video = find.byType(Texture);
     late Element scene;
@@ -197,10 +287,12 @@ void main() {
         calls.where((m) => m.method == 'prepare').last.arguments['index'],
         i,
       );
-      await event('ready', i);
+      await event(t, owner, 'ready', i);
       if (i != 0) {
         expect(plays(), i);
-        expect(find.text('Выжать · $i из 6'), findsOneWidget);
+        expect(find.text('Выжать'), findsOneWidget);
+        expect(find.semantics.byLabel('Выжать'), findsOne);
+        expect(getSkip(), findsOneWidget);
         await t.pump(const Duration(seconds: 3));
         expectSameScene();
         if (i == 2) {
@@ -222,7 +314,7 @@ void main() {
         expectSameScene();
       }
       expect(plays(), i + 1);
-      await event('firstFrame', i);
+      await event(t, owner, 'firstFrame', i);
       if (i == 0) scene = t.element(video);
       expectSameScene();
       if (i == 6) {
@@ -235,10 +327,11 @@ void main() {
         expect(calls.where((m) => m.method == 'resume'), isNotEmpty);
       }
       await t.pump(const Duration(seconds: 4));
-      await event('complete', i);
+      await event(t, owner, 'complete', i);
       expectSameScene();
-      await event('complete', i);
+      await event(t, owner, 'complete', i);
     }
+    expect(getSkip(), findsNothing);
     expect(getStart(), findsNothing);
     await t.pump(const Duration(milliseconds: 800));
     expectSameScene();

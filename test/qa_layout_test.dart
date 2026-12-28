@@ -666,8 +666,8 @@ void main() {
         readable('Свободная тренировка');
 
         await show(const Settings());
-        final kg = find.widgetWithText(OutlinedButton, 'Килограммы');
-        final lb = find.widgetWithText(OutlinedButton, 'Фунты');
+        final kg = find.widgetWithText(TextButton, 'Килограммы');
+        final lb = find.widgetWithText(TextButton, 'Фунты');
         for (final button in [lb, kg]) {
           await t.ensureVisible(button);
           await t.pumpAndSettle();

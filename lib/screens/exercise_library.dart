@@ -1,5 +1,6 @@
 import '../ui.dart';
 import '../widgets/exercise_photo.dart';
+import '../widgets/glass_segments.dart';
 import '../widgets/muscle_badge.dart';
 import 'statistics_screen.dart';
 import 'workout_options.dart';
@@ -567,12 +568,14 @@ class _LibraryState extends State<Library> {
                       'Фильтры',
                       (c, update) => [
                         label('Мышцы'),
+                        gap(Space.small),
                         choices({'': 'Все', ...names}, muscle, (s) {
                           setState(() => muscle = s);
                           update();
                         }),
                         gap(),
                         label('Оборудование'),
+                        gap(Space.small),
                         choices(
                           {'': 'Все', for (final e in list) e.gear: e.gear},
                           gear,

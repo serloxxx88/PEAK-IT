@@ -30,70 +30,6 @@ class _LevelFields extends StatelessWidget {
   final VoidCallback? submit;
   final Widget? error;
 
-  Widget _choice(BuildContext context, String code, String text) {
-    final active = group == code;
-    return Semantics(
-      selected: active,
-      inMutuallyExclusiveGroup: true,
-      child: OutlinedButton(
-        onPressed: () {
-          FocusScope.of(context).unfocus();
-          onChange(code, adult);
-        },
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 52),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-          foregroundColor: active ? orange : AppColors.text,
-          backgroundColor: active ? const Color(0xff3d2418) : AppColors.field,
-          side: BorderSide(color: active ? orange : line),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (active) ...[
-              const Icon(Icons.check_rounded, size: 24),
-              gap(Space.small),
-            ],
-            Flexible(child: Text(text, style: const TextStyle(fontSize: 16))),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _choices() => LayoutBuilder(
-    builder: (context, bounds) {
-      const style = TextStyle(fontSize: 16, fontWeight: FontWeight.w500);
-      final width = math.max(
-        textWidth(context, 'Мужской', style),
-        textWidth(context, 'Женский', style),
-      );
-      // Measure both labels with a checkmark before the first selection.
-      final stack =
-          (bounds.maxWidth - Space.small) / 2 < width + 24 + Space.small + 12;
-      final choices = [
-        _choice(context, 'M', 'Мужской'),
-        _choice(context, 'F', 'Женский'),
-      ];
-      if (stack) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [choices.first, gap(Space.small), choices.last],
-        );
-      }
-      return Row(
-        children: [
-          Expanded(child: choices.first),
-          gap(Space.small),
-          Expanded(child: choices.last),
-        ],
-      );
-    },
-  );
-
   Widget _measurement(
     BuildContext context, {
     required bool isWeight,
@@ -129,7 +65,6 @@ class _LevelFields extends StatelessWidget {
             onChanged: (_) => onChange(group, adult),
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
             decoration: InputDecoration(
-              hintText: isWeight ? '78,5' : 'Необязательно',
               constraints: const BoxConstraints(minHeight: 56),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
@@ -245,7 +180,14 @@ class _LevelFields extends StatelessWidget {
           ),
         ),
         gap(10),
-        _choices(),
+        GlassSegments<String>(
+          options: const {'M': 'Мужской', 'F': 'Женский'},
+          value: group.isEmpty ? null : group,
+          onChanged: (code) {
+            FocusScope.of(context).unfocus();
+            onChange(code, adult);
+          },
+        ),
         gap(narrow ? 12 : 18),
         MergeSemantics(
           child: InkWell(

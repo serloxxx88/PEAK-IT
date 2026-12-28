@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../accounts.dart';
 import '../domain/registration.dart';
 import '../ui.dart';
+import '../widgets/glass_segments.dart';
 import '../widgets/start_transition.dart';
 import '../widgets/sunrise.dart';
 import 'navigation_shell.dart';

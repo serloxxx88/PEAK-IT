@@ -334,7 +334,6 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
             ),
             gap(12),
             GlassSegments<WorkoutMode>(
-              accent: true,
               options: const {
                 WorkoutMode.logged: 'Внести',
                 WorkoutMode.live: 'Сейчас',

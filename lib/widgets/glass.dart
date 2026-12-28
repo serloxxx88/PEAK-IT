@@ -77,16 +77,17 @@ class GlassPanel extends StatelessWidget {
     this.interactive = false,
     this.frosted = false,
     this.selection = false,
+    this.soft = false,
     super.key,
   });
-  static const rail = Color(0x991F2229);
+  static const rail = Color(0xBF24262D);
   static const label = Color(0xFFE0E1E6);
   static final _sheet = AppColors.panel.withAlpha(0xD9);
   static const _control = Color(0xC528292F);
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry padding;
-  final bool raised, interactive, frosted, selection;
+  final bool raised, interactive, frosted, selection, soft;
   final Color? tint;
 
   @override
@@ -105,18 +106,34 @@ class GlassPanel extends StatelessWidget {
     } else {
       color = style.surface(base, selected: selection);
     }
+    final content = Padding(padding: padding, child: child);
     final panel = Material(
       color: color,
       animationDuration: Duration.zero,
       borderRadius: corners,
       clipBehavior: Clip.antiAlias,
-      child: Padding(padding: padding, child: child),
+      child: soft && !selection && !contrast && style.clarity < 1
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: const Alignment(.16, .16),
+                  colors: [
+                    Colors.white.withValues(alpha: .055 * (1 - style.clarity)),
+                    const Color(0x00FFFFFF),
+                  ],
+                ),
+              ),
+              child: content,
+            )
+          : content,
     );
     final surface = CustomPaint(
       foregroundPainter: _GlassOptics(
         radius: radius,
         contrast: contrast,
         selection: selection,
+        soft: soft,
         brightness: style.brightness,
         raised: raised,
       ),
@@ -147,12 +164,13 @@ class _GlassOptics extends CustomPainter {
     required this.radius,
     required this.raised,
     required this.selection,
+    required this.soft,
     required this.contrast,
     required this.brightness,
   });
   final int brightness;
   final double radius;
-  final bool raised, selection, contrast;
+  final bool raised, selection, contrast, soft;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -174,6 +192,24 @@ class _GlassOptics extends CustomPainter {
 
     // Keep the reflection on the perimeter so it never washes out the type.
     final gain = .38 + .62 * brightness / 50;
+    if (soft) {
+      // Only catch the top and bottom light, leaving both sides open.
+      paint
+        ..strokeWidth = 1
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: (selection ? .125 : .195) * gain),
+            const Color(0x00FFFFFF),
+            const Color(0x00FFFFFF),
+            Colors.white.withValues(alpha: selection ? 0 : .05 * gain),
+          ],
+          stops: const [0, .35, .65, 1],
+        ).createShader(rect);
+      canvas.drawRRect(shape.deflate(.5), paint);
+      return;
+    }
     final band = (raised ? 4.0 : 2.0).clamp(0.0, size.shortestSide / 3);
     final k = band / size.height;
     paint
@@ -215,6 +251,7 @@ class _GlassOptics extends CustomPainter {
       old.radius != radius ||
       old.raised != raised ||
       old.selection != selection ||
+      old.soft != soft ||
       old.contrast != contrast ||
       old.brightness != brightness;
 }

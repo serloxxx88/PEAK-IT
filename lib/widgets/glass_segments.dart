@@ -1,6 +1,17 @@
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import '../ui.dart';
 
+Widget choices<T extends Object>(
+  Map<T, String> values,
+  T selected,
+  ValueChanged<T> choose,
+) => GlassSegments(
+  options: values,
+  value: values.containsKey(selected) ? selected : null,
+  onChanged: choose,
+  grid: values.length > 3,
+);
+
 class GlassSegments<T extends Object> extends StatefulWidget {
   const GlassSegments({
     super.key,
@@ -8,7 +19,7 @@ class GlassSegments<T extends Object> extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.disabled = const <Never>{},
-    this.accent = false,
+    this.grid = false,
     this.semantics,
   });
 
@@ -16,7 +27,7 @@ class GlassSegments<T extends Object> extends StatefulWidget {
   final T? value;
   final ValueChanged<T> onChanged;
   final Set<T> disabled;
-  final bool accent;
+  final bool grid;
   final Map<T, String>? semantics;
 
   @override
@@ -32,105 +43,75 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scaled = MediaQuery.textScalerOf(context).scale(14);
-    final largeLabels =
-        widget.semantics != null &&
-        (scaled > 17 ||
-            widget.options.values.any(
-              (label) =>
-                  textWidth(
-                        context,
-                        label,
-                        const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ) +
-                      43 >
-                  (MediaQuery.sizeOf(context).width - 2 * Space.page) /
-                      widget.options.length,
-            ));
-    if (largeLabels ||
-        scaled > 17 &&
-            widget.options.values.any((label) => label.length > 6) &&
-            scaled * 22 > MediaQuery.sizeOf(context).width) {
-      return box(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final option in widget.options.entries)
-              Semantics(
-                selected: option.key == widget.value,
-                inMutuallyExclusiveGroup: true,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    backgroundColor: option.key == widget.value
-                        ? const Color(0xff3d2418)
-                        : null,
-                    foregroundColor: option.key == widget.value
-                        ? orange
-                        : AppColors.text,
-                  ),
-                  onPressed: widget.disabled.contains(option.key)
-                      ? null
-                      : () => widget.onChanged(option.key),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 26,
-                        child: option.key == widget.value
-                            ? const Icon(Icons.check_rounded, size: 18)
-                            : null,
-                      ),
-                      Expanded(
-                        child: Text(
-                          option.value,
-                          semanticsLabel: widget.semantics?[option.key],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-        padding: 4,
+  TextStyle _style(double size, {required bool selected}) =>
+      Theme.of(context).textTheme.labelLarge!.copyWith(
+        fontSize: size,
+        letterSpacing: 0,
+        height: 1.28,
+        fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
       );
-    }
-    if (widget.options.length != 7) return _segments(splitWeek: false);
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final cell = bounds.maxWidth / 7;
-        final split =
-            cell < Space.touch ||
-            widget.options.values.any(
-              (day) =>
-                  textWidth(
-                        context,
-                        day,
-                        const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ) +
-                      8 >
-                  cell,
-            );
-        return _segments(splitWeek: split);
-      },
-    );
-  }
 
-  Widget _segments({required bool splitWeek}) {
-    final keys = widget.options.keys.toList();
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final keys = widget.options.keys.toList();
+      final count = keys.length;
+      final week = !widget.grid && count == 7;
+      final scale = MediaQuery.textScalerOf(context);
+      // A full week still has seven 48 dp targets at exactly 336 dp.
+      final splitWeek =
+          week && (bounds.maxWidth < 7 * Space.touch || scale.scale(15) > 17);
+      final inset = week && !splitWeek && bounds.maxWidth < 7 * Space.touch + 4
+          ? 0.0
+          : 2.0;
+      final width = bounds.maxWidth - inset * 2;
+      final size = widget.grid || count == 3 ? 14.0 : 15.0;
+      final compact = width < 22 * scale.scale(size);
+      var columns = count;
+      if (widget.grid) {
+        columns = compact && scale.scale(size) > 17 ? 1 : 2;
+      } else if (!week) {
+        // Reserve the check and its gap for every possible selection.
+        final available = width / count - (count == 3 ? 27 : 34);
+        final style = _style(size, selected: true);
+        if (widget.options.values.any(
+          (label) => textWidth(context, label, style) > available,
+        )) {
+          columns = 1;
+        }
+      }
+
+      final rows = <Widget>[];
+      for (int first = 0; first < count;) {
+        // Exercise format and cable type have two wide and three short labels.
+        final triple = widget.grid && count == 5 && !compact && first == 2;
+        final row = keys.skip(first).take(triple ? 3 : columns).toList();
+        rows.add(
+          _segments(
+            row,
+            first: first,
+            width: width,
+            splitWeek: splitWeek,
+            fontSize: triple ? 13 : size,
+          ),
+        );
+        first += row.length;
+      }
+      return contentPanel(
+        padding: EdgeInsets.symmetric(horizontal: inset, vertical: 2),
+        child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+      );
+    },
+  );
+
+  Widget _segments(
+    List<T> keys, {
+    required int first,
+    required double width,
+    required bool splitWeek,
+    required double fontSize,
+  }) {
     final selected = keys.indexWhere((key) => key == widget.value);
-    assert((widget.value == null || selected >= 0) && keys.length > 1);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final columns = splitWeek ? 4 : keys.length;
@@ -138,16 +119,16 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
     // A compact week has four days above three centred days. Use the same
     // half-cell offset for hit testing, drag tracking and the selection lens.
     double position(Offset point) {
-      final size = context.size!;
-      final fraction = point.dx / size.width;
+      final fraction = point.dx / width;
       final x = (rtl ? 1 - fraction : fraction) * columns - .5;
-      if (splitWeek && point.dy >= size.height / 2) {
+      if (splitWeek && point.dy >= (context.size!.height - 4) / 2) {
         return columns + (x - .5).clamp(0.0, 2.0);
       }
       return x.clamp(0.0, columns - 1).toDouble();
     }
 
     AlignmentDirectional alignment(double index) {
+      if (columns == 1) return AlignmentDirectional.center;
       final second = index >= columns;
       final x = second ? index - columns + .5 : index;
       return AlignmentDirectional(
@@ -159,12 +140,14 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
     void start(DragStartDetails details) {
       final index = position(details.localPosition);
       if (!widget.disabled.contains(keys[index.round()])) {
-        _drag.value = index;
+        _drag.value = first + index;
       }
     }
 
     void update(DragUpdateDetails details) {
-      if (_drag.value != null) _drag.value = position(details.localPosition);
+      if (_drag.value != null) {
+        _drag.value = first + position(details.localPosition);
+      }
     }
 
     void cancel() => _drag.value = null;
@@ -172,65 +155,68 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
     void end(DragEndDetails _) {
       final index = _drag.value?.round();
       cancel();
-      if (index != null &&
-          index != selected &&
-          !widget.disabled.contains(keys[index])) {
-        widget.onChanged(keys[index]);
+      if (index == null || index < first || index >= first + keys.length) {
+        return;
+      }
+      final key = keys[index - first];
+      if (key != widget.value && !widget.disabled.contains(key)) {
+        widget.onChanged(key);
       }
     }
 
-    return contentPanel(
-      // Flutter can report drag end even for a cancelled pointer.
-      child: Listener(
-        onPointerCancel: (_) => cancel(),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          dragStartBehavior: DragStartBehavior.down,
-          onHorizontalDragStart: splitWeek ? null : start,
-          onHorizontalDragUpdate: splitWeek ? null : update,
-          onHorizontalDragCancel: splitWeek ? null : cancel,
-          onHorizontalDragEnd: splitWeek ? null : end,
-          onPanStart: splitWeek ? start : null,
-          onPanUpdate: splitWeek ? update : null,
-          onPanCancel: splitWeek ? cancel : null,
-          onPanEnd: splitWeek ? end : null,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: ValueListenableBuilder<double?>(
-                  valueListenable: _drag,
-                  builder: (_, drag, _) => selected < 0 && drag == null
-                      ? const SizedBox.shrink()
-                      : AnimatedAlign(
-                          alignment: alignment(drag ?? selected.toDouble()),
-                          duration: reduced || drag != null
-                              ? Duration.zero
-                              : const Duration(milliseconds: 190),
-                          curve: Curves.easeOutCubic,
-                          child: FractionallySizedBox(
-                            widthFactor: 1 / columns,
-                            heightFactor: splitWeek ? .5 : 1,
-                            child: _lens(context, drag != null, reduced),
-                          ),
-                        ),
-                ),
-              ),
-              if (splitWeek)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buttons(widget.options.entries.take(columns)),
-                    _buttons(
-                      widget.options.entries.skip(columns),
-                      centered: true,
+    final horizontal = !splitWeek && columns > 1;
+    return Listener(
+      onPointerCancel: (_) => cancel(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: horizontal ? start : null,
+        onHorizontalDragUpdate: horizontal ? update : null,
+        onHorizontalDragCancel: horizontal ? cancel : null,
+        onHorizontalDragEnd: horizontal ? end : null,
+        onPanStart: splitWeek ? start : null,
+        onPanUpdate: splitWeek ? update : null,
+        onPanCancel: splitWeek ? cancel : null,
+        onPanEnd: splitWeek ? end : null,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ValueListenableBuilder<double?>(
+                valueListenable: _drag,
+                builder: (_, drag, _) {
+                  final index = drag == null
+                      ? selected.toDouble()
+                      : drag - first;
+                  if (index < 0 || index >= keys.length) {
+                    return const SizedBox.shrink();
+                  }
+                  return AnimatedAlign(
+                    alignment: alignment(index),
+                    duration: reduced || drag != null
+                        ? Duration.zero
+                        : const Duration(milliseconds: 190),
+                    curve: Curves.easeOutCubic,
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / columns,
+                      heightFactor: splitWeek ? .5 : 1,
+                      child: _lens(context, drag != null, reduced),
                     ),
-                  ],
-                )
-              else
-                _buttons(widget.options.entries),
-            ],
-          ),
+                  );
+                },
+              ),
+            ),
+            if (splitWeek)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buttons(keys.take(columns), fontSize),
+                  _buttons(keys.skip(columns), fontSize, centered: true),
+                ],
+              )
+            else
+              _buttons(keys, fontSize),
+          ],
         ),
       ),
     );
@@ -244,95 +230,85 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
             : Duration(milliseconds: active ? 125 : 190),
         curve: Curves.easeOutCubic,
         builder: (_, lift, _) => Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 3 - 2 * lift,
-            vertical: 4 - 2 * lift,
-          ),
-          child: widget.accent
-              ? DecoratedBox(
-                  key: const ValueKey('segment-lens'),
-                  decoration: BoxDecoration(
-                    color: const Color(0xff3d2418),
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: orange, width: .8),
-                  ),
-                  child: const SizedBox.expand(),
-                )
-              : DecoratedBox(
-                  key: const ValueKey('segment-lens'),
-                  decoration: BoxDecoration(
-                    color: Color.lerp(
-                      const Color(0xff404148),
-                      const Color(0xff54565f),
-                      lift,
-                    ),
-                    borderRadius: BorderRadius.circular(11),
-                    border: MediaQuery.highContrastOf(context)
-                        ? Border.all(color: Colors.white)
-                        : null,
-                  ),
-                ),
-        ),
-      );
-
-  Widget _buttons(
-    Iterable<MapEntry<T, String>> entries, {
-    bool centered = false,
-  }) => Row(
-    children: [
-      if (centered) const Spacer(),
-      for (final option in entries)
-        Expanded(
-          flex: 2,
-          child: Semantics(
-            selected: option.key == widget.value,
-            inMutuallyExclusiveGroup: true,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.semantics == null ? 4 : 11,
-                ),
-                splashFactory: NoSplash.splashFactory,
-                minimumSize: Size(
-                  0,
-                  widget.accent && MediaQuery.sizeOf(context).height >= 840
-                      ? 56
-                      : 48,
-                ),
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(8)),
-                ),
-                foregroundColor: option.key == widget.value
-                    ? widget.accent
-                          ? orange
-                          : Colors.white
-                    : muted,
-                disabledForegroundColor: Colors.white30,
+          padding: EdgeInsets.all(2 - 2 * lift),
+          child: DecoratedBox(
+            key: const ValueKey('segment-lens'),
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                const Color(0xff2d2e32),
+                const Color(0xff404148),
+                lift,
               ),
-              onPressed: widget.disabled.contains(option.key)
-                  ? null
-                  : () => widget.onChanged(option.key),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (widget.accent && option.key == widget.value) ...[
-                      const Icon(Icons.check_rounded, size: 16),
-                      gap(5),
-                    ],
-                    Text(
-                      option.value,
-                      semanticsLabel: widget.semantics?[option.key],
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
+              borderRadius: BorderRadius.circular(10),
+              border: MediaQuery.highContrastOf(context)
+                  ? Border.all(color: Colors.white)
+                  : null,
             ),
           ),
         ),
-      if (centered) const Spacer(),
-    ],
-  );
+      );
+
+  Widget _buttons(Iterable<T> keys, double fontSize, {bool centered = false}) {
+    final pair = widget.options.length == 2;
+    final week = !widget.grid && widget.options.length == 7;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (centered) const Spacer(),
+          for (final key in keys)
+            Expanded(
+              flex: 2,
+              child: Semantics(
+                selected: key == widget.value,
+                inMutuallyExclusiveGroup: true,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: week ? 2 : 4,
+                      vertical: 6,
+                    ),
+                    splashFactory: NoSplash.splashFactory,
+                    minimumSize: const Size(0, Space.touch),
+                    visualDensity: VisualDensity.standard,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
+                    foregroundColor: key == widget.value
+                        ? AppColors.text
+                        : const Color(0xffc6c7cf),
+                    disabledForegroundColor: Colors.white30,
+                    textStyle: _style(fontSize, selected: key == widget.value),
+                  ),
+                  onPressed: widget.disabled.contains(key)
+                      ? null
+                      : () => widget.onChanged(key),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (key == widget.value) ...[
+                        Icon(
+                          Icons.check_rounded,
+                          size: pair ? 18 : 15,
+                          color: orange,
+                        ),
+                        gap(pair ? 8 : 4),
+                      ],
+                      Flexible(
+                        child: Text(
+                          widget.options[key]!,
+                          textAlign: TextAlign.center,
+                          semanticsLabel: widget.semantics?[key],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (centered) const Spacer(),
+        ],
+      ),
+    );
+  }
 }

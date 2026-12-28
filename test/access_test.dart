@@ -294,6 +294,15 @@ void main() {
       expect(auth.attempts, 0);
       expect(find.text('Шаг 2 из 2'), findsOneWidget);
       expect(find.text('Данные для рейтинга'), findsOneWidget);
+      for (final (field, unit) in [(_weight, 'кг'), (_height, 'см')]) {
+        final input = t.widget<TextField>(field);
+        expect(input.controller!.text, isEmpty);
+        expect(input.decoration!.hintText, isNull);
+        expect(
+          find.descendant(of: field, matching: find.text(unit)),
+          findsOneWidget,
+        );
+      }
       FilledButton button() => t.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Создать аккаунт'),
       );

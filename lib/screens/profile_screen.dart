@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'restore_diary.dart';
 import '../domain/backup.dart';
 import '../ui.dart';
+import '../widgets/glass_segments.dart';
 import 'plans.dart';
 import 'workout.dart';
 import 'athlete.dart';
@@ -624,24 +625,42 @@ class Settings extends StatelessWidget {
       ValueChanged<bool>? change, {
       IconData? icon,
       String? detail,
-    }) => SwitchListTile(
-      secondary: icon == null ? null : Icon(icon, color: muted),
-      minTileHeight: icon == null ? null : appearanceHeight,
-      minLeadingWidth: 24,
-      title: Text(
-        name,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+    }) => MergeSemantics(
+      child: ListTile(
+        leading: icon == null ? null : Icon(icon, color: muted),
+        minTileHeight: icon == null ? null : appearanceHeight,
+        minLeadingWidth: 24,
+        title: Text(
+          name,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+        ),
+        subtitle: detail == null ? null : label(detail, size: 13),
+        contentPadding: const EdgeInsets.only(left: 16, right: 12),
+        visualDensity: compact && icon == null ? VisualDensity.compact : null,
+        enabled: change != null,
+        onTap: change == null ? null : () => change(!enabled),
+        trailing: ExcludeFocus(
+          // Shrink the Material track to 44 dp, keeping the full hit target.
+          child: Transform.scale(
+            scale: 44 / 52,
+            transformHitTests: false,
+            child: Switch(
+              value: enabled,
+              onChanged: change,
+              padding: EdgeInsets.zero,
+              activeTrackColor: orange,
+              activeThumbColor: AppColors.ink,
+              inactiveTrackColor: const Color(0xff4d5059),
+              inactiveThumbColor: AppColors.text,
+              trackOutlineColor: WidgetStatePropertyAll(
+                highContrast ? Colors.white : Colors.transparent,
+              ),
+              // Reserve the same thumb diameter in both states, without a glyph.
+              thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+            ),
+          ),
+        ),
       ),
-      subtitle: detail == null ? null : label(detail, size: 13),
-      contentPadding: const EdgeInsets.only(left: 16, right: 10),
-      visualDensity: compact && icon == null ? VisualDensity.compact : null,
-      thumbIcon: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
-            : null,
-      ),
-      value: enabled,
-      onChanged: change,
     );
     return page('Настройки', [
       if (!showRest && !showPause) ...[
@@ -684,64 +703,10 @@ class Settings extends StatelessWidget {
           colors: AppColors.calendarGradient,
         ),
         section('Единицы массы', top: compact ? 18 : 26),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final half = (constraints.maxWidth - 8) / 2;
-            const style = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
-            // Both options must fit with the checkmark, gap and button padding.
-            final stacked =
-                textWidth(context, 'Килограммы', style) + 19 + 8 + 12 > half;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final lb in [false, true])
-                  SizedBox(
-                    width: stacked ? constraints.maxWidth : half,
-                    child: Semantics(
-                      selected: lb == diary.lb,
-                      child: OutlinedButton(
-                        onPressed: () => store.change((j) => j.lb = lb),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 50),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          side: BorderSide(
-                            color: diary.lb == lb ? orange : line,
-                          ),
-                          foregroundColor: diary.lb == lb
-                              ? orange
-                              : AppColors.text,
-                          backgroundColor: diary.lb == lb
-                              ? const Color(0xff3d2418)
-                              : AppColors.field,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (lb == diary.lb) ...[
-                              const Icon(Icons.check, size: 19),
-                              gap(8),
-                            ],
-                            Flexible(
-                              child: Text(
-                                lb ? 'Фунты' : 'Килограммы',
-                                style: style,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
+        GlassSegments<bool>(
+          options: const {false: 'Килограммы', true: 'Фунты'},
+          value: diary.lb,
+          onChanged: (lb) => store.change((j) => j.lb = lb),
         ),
       ],
       if (!showPause) ...[

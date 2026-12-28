@@ -193,17 +193,25 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
             ).transform(fold.value);
             final move = const Cubic(.32, .08, .28, 1).transform(fold.value);
             final q = Curves.easeInOutCubic.transform(search.value);
-            final diameter = ui.lerpDouble(64, 50, t)!;
-            final tabWidth = ui.lerpDouble(w - diameter - gap, diameter, t)!;
-            final tabs = Rect.fromLTWH(0, h - diameter, tabWidth, diameter);
+            // Align the expanded row with the cards while keeping the workout
+            // action and the compact circles at the action inset.
+            final inset = (Space.page - Space.action) * (1 - t);
+            final diameter = ui.lerpDouble(60, 50, t)!;
+            final top = h - diameter - inset;
+            final tabWidth = ui.lerpDouble(
+              w - 2 * inset - diameter - gap,
+              diameter,
+              t,
+            )!;
+            final tabs = Rect.fromLTWH(inset, top, tabWidth, diameter);
             final workout = Rect.lerp(
               Rect.fromLTWH(0, 0, w, h - 74),
               Rect.fromLTWH(50 + gap, h - 50, w - 100 - gap * 2, 50),
               move,
             )!;
             final circle = Rect.fromLTWH(
-              w - diameter,
-              h - diameter,
+              w - diameter - inset,
+              top,
               diameter,
               diameter,
             );
@@ -283,6 +291,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                         rect: field,
                         child: GlassPanel(
                           key: const ValueKey('dock-search'),
+                          soft: true,
                           raised: true,
                           radius: field.height / 2,
                           tint: GlassPanel.rail,
@@ -305,7 +314,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                                           Icons.search_rounded,
                                           shadows: style.textShadows,
                                           color: Colors.white,
-                                          size: 28,
+                                          size: 24,
                                         ),
                                       ),
                                     ),

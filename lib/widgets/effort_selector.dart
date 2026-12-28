@@ -37,9 +37,11 @@ class EffortSelector extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: Space.inset,
-            vertical: Space.small,
+          padding: const EdgeInsets.fromLTRB(
+            Space.inset,
+            Space.page,
+            Space.inset,
+            Space.small,
           ),
           child: LayoutBuilder(
             builder: (context, bounds) {

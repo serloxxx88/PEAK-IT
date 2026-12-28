@@ -101,6 +101,37 @@ void main() {
     check(strip, setup: true);
   });
 
+  testWidgets('Soft dock aligns with the cards without shrinking tab icons', (
+    t,
+  ) async {
+    store.data = Journal();
+    await launch(t, width: 360);
+    addTearDown(t.binding.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
+      t.view.physicalSize = Size(2 * width, 1560);
+      t.binding.platformDispatcher.textScaleFactorTestValue = scale;
+      await t.pumpAndSettle();
+      final rail = t.getRect(tabs);
+      final circle = t.getRect(search);
+      expect(rail.left, Space.page);
+      expect(rail.height, 60);
+      expect(rail.top - t.getBottomLeft(strip).dy, 12);
+      expect(circle.size, const Size.square(60));
+      expect(circle.right, width - Space.page);
+      expect(circle.left - rail.right, 8);
+      expect(circle.top, rail.top);
+      expect(t.getSize(lens).height, 52);
+      for (final icon in icons.evaluate()) {
+        expect(t.getRect(find.byWidget(icon.widget)).height, closeTo(20, .01));
+      }
+      for (final key in ['statistics', 'home', 'profile']) {
+        final tab = find.byKey(ValueKey('$key-navigation-button'));
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(t.getSize(tab).shortestSide, greaterThanOrEqualTo(48));
+      }
+    }
+  });
+
   testWidgets('154 · The lens bends a stripe only at the rim', (t) async {
     await t.runAsync(() async {
       final program = await ui.FragmentProgram.fromAsset(

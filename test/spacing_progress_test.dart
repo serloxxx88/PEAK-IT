@@ -7,6 +7,7 @@ import 'package:peakit/screens/athlete.dart';
 import 'package:peakit/screens/profile_screen.dart';
 import 'package:peakit/screens/statistics_screen.dart';
 import 'package:peakit/ui.dart';
+import 'package:peakit/widgets/glass_segments.dart';
 
 void main() {
   setUpAll(() async {
@@ -134,6 +135,40 @@ void main() {
     });
   }
 
+  testWidgets('Settings toggles keep their full row, state and drag gesture', (
+    t,
+  ) async {
+    await show(t, const Settings(), width: 360);
+    for (final name in [
+      'Обводка карточек',
+      'После рабочего подхода',
+      'Звук',
+      'Вибрация',
+    ]) {
+      final tile = find.widgetWithText(ListTile, name);
+      final control = find.descendant(of: tile, matching: find.byType(Switch));
+      final toggle = t.widget<Switch>(control);
+      expect(t.getSize(tile).height, greaterThanOrEqualTo(48));
+      expect(
+        t.getSemantics(tile),
+        isSemantics(hasToggledState: true, isToggled: toggle.value),
+      );
+      for (final states in [
+        <WidgetState>{},
+        {WidgetState.selected},
+      ]) {
+        expect(toggle.thumbIcon?.resolve(states)?.icon, isNull);
+      }
+    }
+    final title = find.text('Обводка карточек');
+    await t.tap(title);
+    await t.pumpAndSettle();
+    expect(diary.cardOutlines, isTrue);
+    await t.drag(find.byType(Switch).first, const Offset(-36, 0));
+    await t.pumpAndSettle();
+    expect(diary.cardOutlines, isFalse);
+  });
+
   testWidgets('D2 measurement and D4 settings follow Pixso at 402', (t) async {
     final day = today();
     diary.body.addAll([Measure(day - 7, 0, 79500), Measure(day, 0, 78500)]);
@@ -143,24 +178,17 @@ void main() {
     expect(t.getTopLeft(row(stamp(day))).dy, closeTo(489, 2));
     await show(t, const Settings());
     expect(t.getTopLeft(row('Фон')).dy, closeTo(134, 2));
-    final outlines = find.widgetWithText(SwitchListTile, 'Обводка карточек');
+    final outlines = find.widgetWithText(ListTile, 'Обводка карточек');
     expect(t.getTopLeft(outlines).dy, closeTo(250, 2));
     expect(t.getSize(outlines).height, 57);
     expect(
       t.getTopLeft(find.text('Обводка карточек')).dx,
       t.getTopLeft(find.text('Liquid Glass')).dx,
     );
+    expect(t.getTopLeft(find.byType(GlassSegments<bool>)).dy, closeTo(369, 2));
     expect(
-      t.getTopLeft(find.widgetWithText(OutlinedButton, 'Килограммы')).dy,
-      closeTo(369, 2),
-    );
-    expect(
-      t
-          .getTopLeft(
-            find.widgetWithText(SwitchListTile, 'После рабочего подхода'),
-          )
-          .dy,
-      closeTo(486, 2),
+      t.getTopLeft(find.widgetWithText(ListTile, 'После рабочего подхода')).dy,
+      closeTo(488, 2),
     );
   });
 }

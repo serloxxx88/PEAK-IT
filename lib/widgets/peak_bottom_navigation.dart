@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../core/app_colors.dart';
 import '../domain/journal.dart' show defaultGlass;
 import 'glass.dart';
 
@@ -120,18 +121,17 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     if (commit) widget.onSelected(drag.round());
   }
 
-  Widget _icon(int index, {bool selected = true}) {
+  Widget _icon(int index, {bool selected = true, double height = 24}) {
     final clarity = GlassStyle.of(context).clarity;
     Widget glyph(Color color) => SvgPicture.asset(
       'design/assets/buttons/${_buttons[index].$2}.svg',
-      width: 25,
-      height: 24,
+      height: height,
       colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
     );
     final icon = glyph(
       selected
           ? Colors.white
-          : Color.lerp(const Color(0xFFC1C1C5), GlassPanel.label, clarity)!,
+          : Color.lerp(AppColors.navigationIcon, GlassPanel.label, clarity)!,
     );
     if (clarity == 0) return icon;
     return Stack(
@@ -145,44 +145,47 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     );
   }
 
-  Widget _expandedTab(int index, bool selected, double lift, double caption) =>
-      Center(
-        child: Transform.scale(
-          scale: selected ? 1 + lift * .08 : 1,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _icon(index, selected: selected),
-                  if (caption > 0)
-                    Align(
-                      heightFactor: caption,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                          _buttons[index].$3,
-                          style: TextStyle(
-                            height: 1.1,
-                            fontSize: 13,
-                            shadows: GlassStyle.of(context).textShadows,
-                            color: (selected ? Colors.white : GlassPanel.label)
-                                .withValues(alpha: caption),
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
+  Widget _expandedTab(int index, bool selected, double lift, double caption) {
+    final style = GlassStyle.of(context);
+    final label = selected
+        ? AppColors.text
+        : Color.lerp(const Color(0xFFC6C7CF), GlassPanel.label, style.clarity)!;
+    return Center(
+      child: Transform.scale(
+        scale: selected ? 1 + lift * .08 : 1,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _icon(index, selected: selected, height: 24 - 4 * caption),
+            if (caption > 0)
+              Flexible(
+                child: Align(
+                  heightFactor: caption,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(3, 2, 3, 0),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _buttons[index].$3,
+                        style: TextStyle(
+                          height: 16 / 13,
+                          fontSize: 13,
+                          shadows: style.textShadows,
+                          color: label.withValues(alpha: caption),
+                          fontWeight: selected
+                              ? FontWeight.w500
+                              : FontWeight.w400,
                         ),
                       ),
                     ),
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 
   Widget _turningIcons(double page, double blur) {
     if (_glyphs.length != _buttons.length || page == page.roundToDouble()) {
@@ -223,6 +226,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     final caption = (1 - 2.8 * t).clamp(0.0, 1.0);
     return GlassPanel(
       key: const ValueKey('navigation-glass'),
+      soft: true,
       radius: radius,
       raised: true,
       tint: GlassPanel.rail,
@@ -294,12 +298,13 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                             opacity: (1 - t * 1.25).clamp(0, 1),
                             child: GlassPanel(
                               key: const ValueKey('selection-lens'),
+                              soft: true,
                               radius: radius - _inset,
                               raised: lift > .2,
                               selection: true,
                               tint: Color.lerp(
+                                const Color(0x1AFFFFFF),
                                 const Color(0x30FFFFFF),
-                                const Color(0x40FFFFFF),
                                 lift,
                               ),
                               child: const SizedBox.expand(),

@@ -80,6 +80,8 @@ internal class BenchPlayback(private val activity: Activity, private val engine:
                         playing = true
                         if (!paused) startOrResume()
                     }
+                    // Stop the decoder and haptics, keeping the last frame for Flutter's fade.
+                    "skip" -> clearVideo()
                     "pause" -> pause()
                     "resume" -> resume()
                     "settings" -> {

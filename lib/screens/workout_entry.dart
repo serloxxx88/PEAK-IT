@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import '../domain/elo_scale.dart';
 import '../ui.dart';
 import '../widgets/effort_selector.dart';
+import '../widgets/glass_segments.dart';
 
 /// A suggested entry is only a starting point. The workout owns all writes.
 class WorkoutEntry extends StatefulWidget {
@@ -30,6 +33,8 @@ class WorkoutEntry extends StatefulWidget {
 }
 
 class _WorkoutEntryState extends State<WorkoutEntry> {
+  static const _panelRadius = 16.0;
+
   Format get format => widget.move.ex.kind;
   String get id => widget.move.ex.id;
   bool get legInput => diary.usesV4 && legVariants.containsKey(id);
@@ -355,13 +360,12 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             };
       final countName = format.timed ? 'Секунды' : 'Повторения';
       final hasLoad = format != Format.time;
-      // The 402 dp design uses a more rounded panel and full-size circles.
-      final wide = bounds.maxWidth >= 402 - 2 * Space.page;
-      const caption = TextStyle(fontSize: 14);
+      final captionSize = bounds.maxWidth < 320 ? 14.0 : 15.0;
+      final caption = TextStyle(fontSize: captionSize);
       // Both rows share the same columns, even when only one value is long.
       final room = bounds.maxWidth - 2 * (Space.field + Space.touch);
       final nameWidth = [
-        room * 1.15 / 2.15,
+        room - 84,
         textWidth(context, countName, caption) + Space.small,
         if (hasLoad)
           textWidth(context, '$loadName, $unit', caption) + 16 + Space.small,
@@ -383,7 +387,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         edit,
         name,
         nameWidth: style == null ? null : nameWidth,
-        diameter: wide ? 48 : 42,
+        captionSize: captionSize,
         style: style ?? _numberStyle,
       );
 
@@ -402,7 +406,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
           ],
         ),
         padding: 0,
-        radius: wide ? 26 : 15,
+        radius: _panelRadius,
         colors: AppColors.calendarGradient,
       );
     },
@@ -412,7 +416,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     TextEditingController edit,
     String caption, {
     required double? nameWidth,
-    required double diameter,
+    required double captionSize,
     required TextStyle style,
   }) {
     final plate = edit == weight && plateNumber;
@@ -441,7 +445,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     }
 
     final name = decimal ? '$caption, $unit' : caption;
-    final text = label(name);
+    final text = label(name, size: captionSize);
     final heading = Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.inset),
       child: decimal
@@ -480,7 +484,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         side: const BorderSide(color: Colors.white24),
         backgroundColor: AppColors.panel,
         minimumSize: Size.zero,
-        fixedSize: Size.square(diameter),
+        fixedSize: const Size.square(40),
+        iconSize: 20,
         tapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
         padding: EdgeInsets.zero,
@@ -489,7 +494,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     );
 
     return Container(
-      constraints: const BoxConstraints(minHeight: 80),
+      constraints: const BoxConstraints(minHeight: 76),
       padding: const EdgeInsets.symmetric(
         horizontal: Space.field,
         vertical: Space.small,
@@ -621,7 +626,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     final valid = invalid(entry) == null;
     final bodyZero =
         id == 'bridge' && weight.text.trim().isNotEmpty && load == 0;
-    yield gap(Space.small);
+    yield gap();
     yield box(
       item(
         variant == null
@@ -647,6 +652,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         horizontalPadding: Space.page,
       ),
       padding: 0,
+      radius: _panelRadius,
     );
     if (plateNumber) {
       yield TextButton(
@@ -690,11 +696,13 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       }
       if (stackInput) {
         yield gap(Space.small);
-        yield field(
-          stack,
-          'Предел стека, $unit',
-          number: true,
-          onChange: (_) => setState(() => error = null),
+        yield detailField(
+          field(
+            stack,
+            'Предел стека, $unit',
+            number: true,
+            onChange: (_) => setState(() => error = null),
+          ),
         );
         if (_invalid == stack && error != null) {
           yield Semantics(
@@ -764,10 +772,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       yield label('Введите вес одной гантели.');
     }
     if (rule.perSide) {
-      yield CheckboxListTile(
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Выполнено с обеих сторон'),
+      yield flag(
+        'Выполнено с обеих сторон',
         subtitle: const Text(
           'Для ELO нужен хотя бы один повтор каждой стороной. Укажите результат более слабой стороны.',
         ),
@@ -789,10 +795,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         ? '≈ ${numText(best / (lb ? pound : 1000), 1)} $unit'
         : '—';
     return contentPanel(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.page,
-        vertical: Space.small,
-      ),
+      padding: const EdgeInsets.all(Space.page),
+      radius: _panelRadius,
       child: format.timed
           ? metricCell(
               'Время',
@@ -806,21 +810,23 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
               builder: (context, bounds) {
                 final left = metricCell(name, volume);
                 final right = metricCell(estimateTitle, result);
-                final column = (bounds.maxWidth - 28) / 2;
                 const style = TextStyle(
                   fontSize: 21,
                   fontWeight: FontWeight.w700,
                   fontFeatures: digits,
                 );
-                if ([estimateTitle, name].any(
-                      (s) =>
-                          textWidth(context, s, const TextStyle(fontSize: 14)) >
-                          column,
-                    ) ||
-                    [
-                      result,
-                      volume,
-                    ].any((s) => textWidth(context, s, style) > column)) {
+                double needed(String title, String value) => math.max(
+                  textWidth(context, title, const TextStyle(fontSize: 14)),
+                  textWidth(context, value, style),
+                );
+                // Aim for 40/60, shifting the divider to fit wider labels or values.
+                final minLeft = needed(name, volume) + Space.small;
+                final maxLeft =
+                    bounds.maxWidth -
+                    needed(estimateTitle, result) -
+                    Space.page -
+                    1;
+                if (minLeft > maxLeft) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -830,11 +836,78 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     ],
                   );
                 }
-                return split(left, right);
+                return IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: (bounds.maxWidth * .4).clamp(minLeft, maxLeft),
+                        child: left,
+                      ),
+                      const VerticalDivider(width: 1),
+                      gap(Space.page),
+                      Expanded(child: right),
+                    ],
+                  ),
+                );
               },
             ),
     );
   }
+
+  // The card clips the fill and owns the optional outline, just like the
+  // surrounding panels. Floating labels stay inside the field on focus.
+  Widget detailField(Widget child) => box(
+    InputDecorationTheme(
+      data: InputDecorationTheme.of(context).copyWith(
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: Space.field,
+          vertical: Space.inset,
+        ),
+        fillColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? const Color(0xFF23242A)
+              : AppColors.field,
+        ),
+        suffixIconColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.focused) ? orange : muted,
+        ),
+      ),
+      child: child,
+    ),
+    radius: _panelRadius,
+    padding: 0,
+  );
+
+  Widget flag(
+    String title, {
+    required bool value,
+    required ValueChanged<bool?>? onChanged,
+    Widget? subtitle,
+  }) => CheckboxTheme(
+    data: const CheckboxThemeData(
+      visualDensity: VisualDensity(horizontal: -3),
+      side: BorderSide(color: muted, width: 1.35),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(4.5)),
+      ),
+    ),
+    child: CheckboxListTile(
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      minTileHeight: Space.touch,
+      minLeadingWidth: 0,
+      horizontalTitleGap: Space.small,
+      checkboxScaleFactor: 20 / 18,
+      title: Text(title),
+      subtitle: subtitle,
+      value: value,
+      onChanged: onChanged,
+    ),
+  );
 
   String comparison(Entry input) {
     final session = widget.session;
@@ -903,8 +976,9 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     final required = legInput && control;
     final open = required || techniqueOpen;
     if (!required) {
+      yield gap(Space.small);
       yield ListTile(
-        contentPadding: EdgeInsets.zero,
+        contentPadding: const EdgeInsets.symmetric(horizontal: Space.inset),
         title: const Text('Техника и инвентарь'),
         subtitle: label('Для сравнения личных рекордов'),
         trailing: Icon(open ? Icons.expand_less : Icons.expand_more),
@@ -928,27 +1002,29 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  controller: equipment,
-                  textInputAction: TextInputAction.done,
-                  scrollPadding: EdgeInsets.only(
-                    bottom: bottom + Space.section,
+                detailField(
+                  TextField(
+                    controller: equipment,
+                    textInputAction: TextInputAction.done,
+                    scrollPadding: EdgeInsets.only(
+                      bottom: bottom + Space.section,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: legInput
+                          ? machine
+                          : rule?.cable == true
+                          ? 'Тренажёр, выход, рукоять'
+                          : 'Вариант выполнения',
+                      hintText: rule?.cable == true
+                          ? 'Узкая рукоять'
+                          : id == 'bench'
+                          ? 'С паузой на груди'
+                          : null,
+                    ),
+                    onChanged: (_) => setState(() {
+                      if (_invalid == equipment) error = null;
+                    }),
                   ),
-                  decoration: InputDecoration(
-                    labelText: legInput
-                        ? machine
-                        : rule?.cable == true
-                        ? 'Тренажёр, выход, рукоять'
-                        : 'Вариант выполнения',
-                    hintText: rule?.cable == true
-                        ? 'Узкая рукоять'
-                        : id == 'bench'
-                        ? 'С паузой на груди'
-                        : null,
-                  ),
-                  onChanged: (_) => setState(() {
-                    if (_invalid == equipment) error = null;
-                  }),
                 ),
                 if (missing)
                   Semantics(
@@ -1002,28 +1078,24 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     final goal = widget.move.goalAt(index);
     final target = widget.move.target;
     final caption = widget.editing ? 'Сохранить' : 'Добавить подход';
-    final size = MediaQuery.sizeOf(context);
-    final compact = size.height < 820;
     final titleStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
       fontSize: 22,
       fontWeight: FontWeight.w700,
-      height: compact ? 1.16 : 1.4,
+      height: 28 / 22,
     );
     // Keep the comment with the numeric fields when the load selector needs
     // a separate section of its own.
     final beforeDetails =
         entry.eloV2 && (rule?.cable == true || rule?.perSide == true);
-    final commentFirst =
-        size.height - MediaQuery.viewPaddingOf(context).vertical < 790 ||
-        textWidth(context, exercise.name, titleStyle) >
-            size.width - 2 * (Space.page + Space.inset);
-    final comment = TextField(
-      controller: note,
-      textInputAction: TextInputAction.done,
-      decoration: InputDecoration(
-        isDense: compact,
-        labelText: 'Комментарий',
-        suffixIcon: const Icon(Icons.article_outlined, color: muted, size: 20),
+    final comment = detailField(
+      TextField(
+        controller: note,
+        textInputAction: TextInputAction.done,
+        cursorColor: orange,
+        decoration: const InputDecoration(
+          labelText: 'Комментарий',
+          suffixIcon: Icon(Icons.article_outlined, size: 18),
+        ),
       ),
     );
     return PopScope(
@@ -1042,7 +1114,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   padding: const EdgeInsets.symmetric(horizontal: Space.inset),
                   child: Text(exercise.name, style: titleStyle),
                 ),
-                if (!compact) gap(3),
+                gap(6),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Space.inset),
                   child: Wrap(
@@ -1071,10 +1143,10 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     ],
                   ),
                 ),
-                gap(compact ? 8 : 15),
+                gap(Space.top),
                 numberPanel(),
                 if (format.timed && valid) ...[
-                  gap(Space.small),
+                  gap(),
                   metrics(entry, valid: true),
                 ],
                 if (format == Format.body &&
@@ -1085,7 +1157,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   label('0 — без груза'),
                 ],
                 if (legInput) ...legDetails(entry),
-                if (beforeDetails) ...[gap(Space.small), comment],
+                if (beforeDetails) ...[gap(), comment],
                 if (rule != null)
                   if (entry.eloV2 || diary.usesSport && diary.current != null)
                     ...loadDetails(rule)
@@ -1105,29 +1177,19 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     error = null;
                   }),
                 ),
-                if (!beforeDetails && (commentFirst || format.timed)) ...[
-                  gap(Space.small),
-                  comment,
-                ],
+                if (!beforeDetails) ...[gap(), comment],
                 if ((format == Format.weight && !plateNumber) ||
                     (format == Format.body &&
                         entry.g > 0 &&
                         valid &&
                         !warm)) ...[
-                  gap(Space.small),
+                  gap(),
                   metrics(entry, valid: valid),
                 ],
-                if (!beforeDetails && !commentFirst && !format.timed) ...[
-                  gap(Space.small),
-                  comment,
-                ],
-                if (!compact && !format.timed) gap(5),
+                gap(),
                 if (!format.timed && format != Format.assist)
-                  CheckboxListTile(
-                    visualDensity: compact ? VisualDensity.compact : null,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('С помощью или неполный'),
+                  flag(
+                    'С помощью или неполный',
                     value: assisted,
                     onChanged: (v) => setState(() {
                       assisted = v!;
@@ -1136,11 +1198,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     }),
                   ),
                 if (showControl)
-                  CheckboxListTile(
-                    visualDensity: compact ? VisualDensity.compact : null,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Контрольный подход'),
+                  flag(
+                    'Контрольный подход',
                     subtitle: !allowControl
                         ? label(
                             assisted
@@ -1178,7 +1237,8 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
               ],
             ),
           ],
-          topPadding: compact ? 2 : 12,
+          topPadding: Space.small,
+          scrollUnderActions: false,
           actions: [
             submitTarget(
               IconButton(
@@ -1191,6 +1251,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
           bottom: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              gap(),
               if (_invalid == null && error != null) ...[
                 Semantics(liveRegion: true, child: label(error!, color: red)),
                 gap(Space.small),

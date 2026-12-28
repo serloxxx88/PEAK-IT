@@ -71,8 +71,11 @@ void main() {
           ),
         ),
       );
-      final toggle = t.widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'Обводка карточек'),
+      final toggle = t.widget<Switch>(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Обводка карточек'),
+          matching: find.byType(Switch),
+        ),
       );
       expect(toggle.value, isTrue);
       expect(toggle.onChanged, isNull);

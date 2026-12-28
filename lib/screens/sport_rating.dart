@@ -2,6 +2,7 @@ import 'dart:math';
 import '../domain/elo_scale.dart';
 import '../domain/workout_markers.dart';
 import '../ui.dart';
+import '../widgets/glass_segments.dart';
 import 'sport_discipline.dart';
 import 'workout.dart' show Summary, Workout;
 import 'profile_screen.dart' show Settings;

@@ -1,4 +1,5 @@
 import '../ui.dart';
+import '../widgets/glass_segments.dart';
 import 'record_history.dart';
 import 'elo_details.dart';
 import 'sport_rating.dart';
@@ -375,6 +376,7 @@ Future<void> configureRating(BuildContext context) async {
             ? 'Спортивный ELO для взрослых. Цели зависят от группы и вашей массы (${diary.weight(reading.value)}).'
             : 'Шкала ELO 2.0 для взрослых. Ступени зависят от выбранной группы и подтверждённой массы тела (${diary.weight(reading.value)}). Дневник доступен без рейтинга.',
       ),
+      gap(Space.small),
       choices({'M': 'Мужская', 'F': 'Женская'}, group, (s) {
         group = s;
         update();
