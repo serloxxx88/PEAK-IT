@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:peakit/widgets/home_rating.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,7 +134,7 @@ void main() {
       expect(calls, isEmpty);
     },
   );
-  testWidgets('Bench • decoder unavailable still opens home', (t) async {
+  testWidgets('Bench • video failure still fades into home', (t) async {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       c,
     ) async {
@@ -145,6 +146,10 @@ void main() {
     expect(getStart(), findsOneWidget);
     await t.tap(getStart());
     await t.pump();
+    await t.pump(const Duration(milliseconds: 365));
+    expect(t.widget<TextButton>(getStart()).enabled, isFalse);
+    expect(find.byType(Texture), findsNothing);
+    await t.pumpAndSettle();
     expect(getStart(), findsNothing);
     expect(t.takeException(), isNull);
   });
@@ -195,6 +200,7 @@ void main() {
       await event('ready', i);
       if (i != 0) {
         expect(plays(), i);
+        expect(find.text('Выжать · $i из 6'), findsOneWidget);
         await t.pump(const Duration(seconds: 3));
         expectSameScene();
         if (i == 2) {
@@ -244,21 +250,36 @@ void main() {
     // The white plate on the last video frame lands on HomeRating.
     expect(dock.left + 320.5, closeTo(50, .5));
     expect(dock.top + 392, closeTo(50 + 54, .5));
-    final quote = find.text('Майк Ментцер');
+    final message = find.text('Каждое великое достижение');
     double reveal() => t
         .widgetList<Opacity>(
-          find.ancestor(of: quote, matching: find.byType(Opacity)),
+          find.ancestor(of: message, matching: find.byType(Opacity)),
         )
         .map((w) => w.opacity)
         .reduce((a, b) => a * b);
-    expect(quote, findsNothing);
-    await t.pump(const Duration(milliseconds: 3100)); // 6650 ms
+    expect(message, findsNothing);
+    await t.pump(const Duration(milliseconds: 2535)); // 6085 ms
+    expect(
+      t
+          .widget<Opacity>(
+            find.ancestor(of: video, matching: find.byType(Opacity)).first,
+          )
+          .opacity,
+      closeTo(.5, .01),
+    );
+    await t.pump(const Duration(milliseconds: 565)); // 6650 ms
     expect(video, findsNothing);
     expect(reveal(), 0);
+    final firstY = t.getTopLeft(message).dy;
     await t.pump(const Duration(milliseconds: 405));
     expect(reveal(), closeTo(.5, .01));
+    final middleY = t.getTopLeft(message).dy;
+    expect(middleY, lessThan(firstY));
     await t.pump(const Duration(milliseconds: 1605));
     expect(reveal(), 1);
+    expect(t.getTopLeft(message).dy, lessThan(middleY));
+    expect(find.text('Майк Ментцер'), findsNothing);
+    expect(find.textContaining('Больше не значит лучше'), findsNothing);
     expect(getStart(), findsOneWidget);
     expect(
       find.descendant(of: getStart(), matching: find.byType(Icon)),
@@ -269,10 +290,29 @@ void main() {
     expect(t.getCenter(find.text('Начать')), t.getCenter(getStart()));
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await t.pump();
-    await t.pump(const Duration(milliseconds: 900));
+    await t.pump(const Duration(milliseconds: 365));
+    expect(reveal(), closeTo(.5, .01));
+    await t.pump(const Duration(milliseconds: 535));
     expect(reveal(), 0);
+    // At 900 ms the white Home surface is appearing from the top.
+    // The panel at y=50..158 must remain fully visible throughout.
+    final sceneLayer = t.renderObject<RenderRepaintBoundary>(
+      find.byKey(sceneKey),
+    );
+    await t.runAsync(() async {
+      final image = await sceneLayer.toImage();
+      try {
+        final pixels = (await image.toByteData())!;
+        int light(int y) => pixels.getUint8(4 * (y * image.width + 200));
+        expect(light(820), greaterThan(0));
+        expect(light(12), inExclusiveRange(light(820), light(100)));
+        expect(light(100), greaterThan(225));
+      } finally {
+        image.dispose();
+      }
+    });
     await t.pump(const Duration(seconds: 2));
-    expect(quote, findsNothing);
+    expect(message, findsNothing);
     expect(getStart(), findsNothing);
     expect(calls.last.method, 'close');
     expect(calls.where((m) => m.method == 'sound'), isEmpty);

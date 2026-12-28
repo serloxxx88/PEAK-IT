@@ -17,6 +17,10 @@ String workoutName(Session w) => w.setup != null
     ? seedName(w.setup!)
     : _program(w.plan)?.name ?? 'Свободная тренировка';
 
+// A failed write reloads the same booking into another instance.
+bool bookingMatches(Day day, WorkoutSeed? expected) =>
+    mapEquals(diary.bookings[day]?.toJson(), expected?.toJson());
+
 /// Setup is deliberately transient. No clock or draft exists before confirmation.
 Future<void> start(
   BuildContext c,
@@ -45,6 +49,10 @@ Future<void> start(
             : null,
         onConfirm: (mode, seed) async {
           if (store.saving) return false;
+          if (initial != null && !bookingMatches(initial.day, initial)) {
+            hint('Запись изменилась. Откройте день заново.');
+            return false;
+          }
           if (mode == WorkoutMode.planned) {
             final old = diary.bookings[seed.day];
             if (diary.draft?.booking == seed.day ||
@@ -55,13 +63,18 @@ Future<void> start(
             if (old != null && old.day != initial?.day) {
               if (!await confirm(
                 context,
-                'Заменить разовую тренировку «${seedName(old)}» на ${stamp(seed.day)}?',
+                'На ${stamp(seed.day)} уже назначена тренировка «${seedName(old)}». Заменить её?',
                 yes: 'Заменить',
               )) {
                 return false;
               }
             }
             if (!context.mounted) return false;
+            if (!bookingMatches(seed.day, old) ||
+                (initial != null && !bookingMatches(initial.day, initial))) {
+              hint('Запись изменилась. Откройте день заново.');
+              return false;
+            }
             final ok = await store.change((j) {
               if (initial != null) j.bookings.remove(initial.day);
               j.bookings[seed.day] = seed;

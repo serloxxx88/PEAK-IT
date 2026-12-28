@@ -22,7 +22,8 @@ String _restHint(Move move) {
 String _moveStats(Move m) {
   final stats = m.exerciseStats;
   return [
-    if (m.ex.kind == Format.weight) diary.weight(stats.grams),
+    if (m.ex.kind == Format.weight && stats.grams > 0)
+      diary.weight(stats.grams),
     '${stats.sets} подх.',
     m.ex.kind.timed ? clock(stats.amount) : '${stats.amount} повт.',
     if (stats.effort case final effort?) '$effort %',
@@ -105,6 +106,31 @@ class _ExerciseViewState extends State<_ExerciseView> {
   bool compare = true, sameDay = false;
   String? selected;
   bool filtersOpen = true;
+  Offset? submitPoint;
+  OverlayEntry? shield;
+  Timer? doubleTap;
+
+  void clearShield() {
+    doubleTap?.cancel();
+    submitPoint = null;
+    shield?.remove();
+    shield?.dispose();
+    shield = null;
+  }
+
+  @override
+  void dispose() {
+    clearShield();
+    super.dispose();
+  }
+
+  // The outgoing page slides relative to the exercise. Keep the small
+  // protected region fixed at the actual screen coordinates of the tap.
+  void protectSubmit(Offset point) {
+    clearShield();
+    submitPoint = point;
+    doubleTap = Timer(const Duration(milliseconds: 300), clearShield);
+  }
 
   Iterable<_Previous> get earlier {
     final s = session;
@@ -185,14 +211,17 @@ class _ExerciseViewState extends State<_ExerciseView> {
     String? suggestionId,
   }) async {
     final m = move;
+    var saved = false;
     await push<void>(
       context,
       WorkoutEntry(
         move: m,
+        session: session,
+        onSubmitDown: protectSubmit,
         editing: index != null,
         suggestionId: suggestionId,
         initial: index == null ? suggestion : m.sets[index],
-        onSave: (a) => save(a, index),
+        onSave: (a) async => saved = await save(a, index),
         onDelete: index == null
             ? null
             : () => change(() {
@@ -201,6 +230,16 @@ class _ExerciseViewState extends State<_ExerciseView> {
               }),
       ),
     );
+    final point = submitPoint;
+    if (mounted && saved && point != null) {
+      shield = OverlayEntry(
+        builder: (_) => Positioned.fromRect(
+          rect: Rect.fromCircle(center: point, radius: Space.touch),
+          child: const AbsorbPointer(),
+        ),
+      );
+      Overlay.of(context).insert(shield!);
+    }
   }
 
   Future<void> finish() async {
@@ -226,6 +265,14 @@ class _ExerciseViewState extends State<_ExerciseView> {
     if (ok && mounted) close(context);
   }
 
+  String _startTime(Session s) {
+    final local = DateTime.fromMillisecondsSinceEpoch(
+      s.start,
+      isUtc: true,
+    ).add(Duration(minutes: s.offset));
+    return '${two(local.hour)}:${two(local.minute)}';
+  }
+
   Future<void> choosePrevious() async {
     final options = earlier.toList();
     if (options.isEmpty) {
@@ -244,7 +291,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                title(stamp(p.session.day)),
+                title('${stamp(p.session.day)} · ${_startTime(p.session)}'),
                 label(workoutName(p.session)),
                 gap(6),
                 for (final (i, a) in p.move.sets.indexed)
@@ -269,9 +316,44 @@ class _ExerciseViewState extends State<_ExerciseView> {
     }
   }
 
-  Widget tableRow(int number, Entry a, {String? suggestionId}) {
+  String repeatLabel(Entry a) {
+    final kind = move.ex.kind;
+    final seconds =
+        '${a.seconds} ${plural(a.seconds, 'секунду', 'секунды', 'секунд')}';
+    final repeats = '${a.reps} ${plural(a.reps, 'раз', 'раза', 'раз')}';
+    final massValue = mass(a.g, diary.lb);
+    final number = int.tryParse(massValue);
+    final unit = diary.lb
+        ? number == null
+              ? 'фунта'
+              : plural(number, 'фунт', 'фунта', 'фунтов')
+        : number == null
+        ? 'килограмма'
+        : plural(number, 'килограмм', 'килограмма', 'килограммов');
+    final load =
+        a.plateLabel ??
+        (kind == Format.body && a.g == 0 ? 'свой вес' : '$massValue $unit');
+    return 'Повторить ${switch (kind) {
+      Format.time => seconds,
+      Format.carry => '$load, $seconds',
+      Format.assist => 'помощь $load, $repeats',
+      Format.body when a.g > 0 => 'свой вес и $load, $repeats',
+      _ => '$load, $repeats',
+    }}${a.warm
+        ? ', разминка'
+        : a.effort == null
+        ? ''
+        : ', усилие ${a.effort!.title}'}';
+  }
+
+  Widget tableRow(
+    int number,
+    Entry a, {
+    String? suggestionId,
+    required bool stacked,
+  }) {
     final suggested = suggestionId != null;
-    final stacked = MediaQuery.textScalerOf(context).scale(15) > 18;
+
     final color = suggested ? muted : Colors.white;
     final band = a.warm
         ? warmUpColor
@@ -279,113 +361,133 @@ class _ExerciseViewState extends State<_ExerciseView> {
         ? line
         : effortColor(a.effort!);
     final ex = move.ex;
-    final load = ex.kind == Format.body && a.g == 0
+    final load = a.plateLabel != null
+        ? '—'
+        : ex.kind == Format.body && a.g == 0
         ? 'Свой вес'
         : mass(a.g, diary.lb);
     final effort = a.warm ? 'Разминка' : a.effort?.title;
     final details = [
       if (a.control) 'Контроль',
       if (a.assisted) 'С помощью',
-      ...a.conditions,
+      if (!stacked && !suggested) ?a.plateLabel,
+      if (a.cable != Cable.unknown) cableSetText(ex, a),
+      if (a.loadVariant == 'floorBar20') 'Включая гриф ${diary.weight(20000)}',
+      ...a.conditions.where(
+        (value) =>
+            value != a.cable.title && value != legVariantLabels['floorBar20'],
+      ),
       if (!suggested && a.note.isNotEmpty) a.note,
     ];
-    return InkWell(
-      key: ValueKey(suggested ? 'suggest-$number' : 'entry-$number'),
-      onTap: () => suggested
-          ? input(suggestion: a, suggestionId: suggestionId)
-          : input(index: number - 1),
-      child: Container(
-        constraints: BoxConstraints(minHeight: suggested ? 48 : 50),
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(
-              width: 3,
-              color: suggested ? band.withValues(alpha: .45) : band,
+    void activate() => suggested
+        ? input(suggestion: a, suggestionId: suggestionId)
+        : input(index: number - 1);
+    final shortEffort =
+        effort == Effort.maximum.title &&
+        !stacked &&
+        textWidth(
+              context,
+              Effort.maximum.title,
+              const TextStyle(fontSize: 15),
+            ) >
+            (MediaQuery.sizeOf(context).width - 113) * 6 / 16;
+    final effortLabel = Text(
+      shortEffort ? 'Макс.' : effort ?? '—',
+      semanticsLabel: effort,
+      textAlign: stacked ? TextAlign.left : TextAlign.center,
+      style: TextStyle(color: color, fontSize: 15),
+    );
+    return Semantics(
+      button: true,
+      container: true,
+      excludeSemantics: suggested,
+      label: suggested ? repeatLabel(a) : null,
+      onTap: suggested ? activate : null,
+      child: InkWell(
+        key: ValueKey(suggested ? 'suggest-$number' : 'entry-$number'),
+        onTap: activate,
+        child: Container(
+          constraints: BoxConstraints(minHeight: suggested ? 48 : 50),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                width: 3,
+                color: suggested ? band.withValues(alpha: .45) : band,
+              ),
             ),
           ),
-        ),
-        padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            DefaultTextStyle.merge(
-              style: TextStyle(
-                color: color,
-                fontSize: 17,
-                fontWeight: suggested ? FontWeight.w400 : FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 28,
-                    child: Text(
-                      '$number',
-                      semanticsLabel: effort == null
-                          ? 'Подход $number'
-                          : 'Подход $number, $effort',
-                    ),
-                  ),
-                  if (stacked)
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(setText(ex, a)),
-                          label(effort ?? '—', color: color),
-                        ],
-                      ),
-                    )
-                  else if (suggested)
-                    Expanded(flex: 8, child: Text(setText(ex, a)))
-                  else ...[
-                    if (ex.kind != Format.time)
-                      Expanded(
-                        flex: 3,
-                        child: Text(load, textAlign: TextAlign.center),
-                      ),
-                    Expanded(
-                      flex: 5,
+          padding: const EdgeInsets.fromLTRB(13, 10, 12, 10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DefaultTextStyle.merge(
+                style: TextStyle(
+                  color: color,
+                  fontSize: 17,
+                  fontWeight: suggested ? FontWeight.w400 : FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 28,
                       child: Text(
-                        ex.kind.timed ? '${a.seconds}' : '${a.reps}',
-                        textAlign: TextAlign.center,
+                        '$number',
+                        semanticsLabel: effort == null
+                            ? 'Подход $number'
+                            : 'Подход $number, $effort',
                       ),
+                    ),
+                    if (stacked)
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_boundSet(ex, a)),
+                            if (effort != null) effortLabel,
+                          ],
+                        ),
+                      )
+                    else if (suggested)
+                      Expanded(flex: 10, child: Text(_boundSet(ex, a)))
+                    else ...[
+                      if (ex.kind != Format.time)
+                        Expanded(
+                          flex: 6,
+                          child: Text(load, textAlign: TextAlign.center),
+                        ),
+                      Expanded(
+                        flex: 4,
+                        child: Text(
+                          ex.kind.timed ? '${a.seconds}' : '${a.reps}',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                    if (!stacked) Expanded(flex: 6, child: effortLabel),
+                    Icon(
+                      suggested ? Icons.add_rounded : Icons.edit_outlined,
+                      semanticLabel: suggested
+                          ? 'Добавить прошлый подход'
+                          : 'Изменить подход',
+                      size: suggested ? 25 : 19,
+                      color: suggested ? orange : muted,
                     ),
                   ],
-                  if (!stacked)
-                    Expanded(
-                      flex: 5,
-                      child: label(
-                        effort ?? '—',
-                        size: 15,
-                        color: color,
-                        align: MediaQuery.sizeOf(context).width < 350
-                            ? TextAlign.center
-                            : TextAlign.left,
-                      ),
-                    ),
-                  Icon(
-                    suggested ? Icons.add_rounded : Icons.edit_outlined,
-                    semanticLabel: suggested
-                        ? 'Добавить прошлый подход'
-                        : 'Изменить подход',
-                    size: suggested ? 25 : 19,
-                    color: suggested ? orange : muted,
-                  ),
-                ],
-              ),
-            ),
-            if (details.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 38, right: 19, top: 4),
-                child: label(
-                  details.join(' · '),
-                  size: 12,
-                  align: TextAlign.center,
                 ),
               ),
-          ],
+              if (details.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 38, right: 19, top: 4),
+                  child: label(
+                    details.join(' · '),
+                    size: 12,
+                    align: TextAlign.center,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -394,6 +496,67 @@ class _ExerciseViewState extends State<_ExerciseView> {
   Widget sets(_Previous? previous) {
     final m = move, kind = m.ex.kind;
     final hints = suggestions(previous).toList();
+    // All current rows share the same column boundaries. When one field
+    // will not fit, the effort moves under the full result for every row.
+    final room =
+        MediaQuery.sizeOf(context).width -
+        2 * Space.page -
+        3 -
+        13 -
+        12 -
+        28 -
+        25;
+    final effortColumn = room * 6 / 16;
+    final amountColumn = room * 4 / 16;
+    bool fits(String s, double width, double size, {bool bold = false}) =>
+        textWidth(
+          context,
+          s,
+          TextStyle(
+            fontSize: size,
+            fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ) <=
+        width;
+    bool splitEffort(Entry a) => !fits(
+      a.warm
+          ? 'Разминка'
+          : a.effort == Effort.maximum
+          ? 'Макс.'
+          : a.effort?.title ?? '—',
+      effortColumn,
+      15,
+    );
+    final loadName =
+        '${kind == Format.assist
+            ? 'Помощь'
+            : kind == Format.body
+            ? 'Доп. вес'
+            : 'Вес'}, ${diary.unit}';
+    final stacked =
+        !fits('№', 28, 13) ||
+        !fits('Повт.', amountColumn, 13) ||
+        !fits('Усилие', effortColumn, 13) ||
+        (kind != Format.time && !fits(loadName, effortColumn, 13)) ||
+        m.sets.any(
+          (a) =>
+              splitEffort(a) ||
+              !fits(
+                kind.timed ? '${a.seconds}' : '${a.reps}',
+                amountColumn,
+                17,
+                bold: true,
+              ) ||
+              !fits(
+                kind == Format.body && a.g == 0
+                    ? 'Свой вес'
+                    : mass(a.g, diary.lb),
+                effortColumn,
+                17,
+                bold: true,
+              ),
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -405,7 +568,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
           top: 6,
         ),
         groupRows([
-          if (MediaQuery.textScalerOf(context).scale(15) <= 18)
+          if (!stacked)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 9, 12, 9),
               child: Row(
@@ -413,40 +576,27 @@ class _ExerciseViewState extends State<_ExerciseView> {
                   SizedBox(width: 28, child: label('№', size: 13)),
                   if (kind != Format.time)
                     Expanded(
-                      flex: 3,
-                      child: label(
-                        '${kind == Format.assist
-                            ? 'Помощь'
-                            : kind == Format.body
-                            ? 'Доп. вес'
-                            : 'Вес'}, ${diary.unit}',
-                        size: 13,
-                        align: TextAlign.center,
-                      ),
+                      flex: 6,
+                      child: label(loadName, size: 13, align: TextAlign.center),
                     ),
                   Expanded(
-                    flex: 5,
+                    flex: 4,
                     child: label(
-                      kind.timed ? 'Время, с' : 'Повторения',
+                      kind.timed ? 'Время, с' : 'Повт.',
                       size: 13,
                       align: TextAlign.center,
                     ),
                   ),
                   Expanded(
-                    flex: 5,
-                    child: label(
-                      'Усилие',
-                      size: 13,
-                      align: MediaQuery.sizeOf(context).width < 350
-                          ? TextAlign.center
-                          : TextAlign.left,
-                    ),
+                    flex: 6,
+                    child: label('Усилие', size: 13, align: TextAlign.center),
                   ),
                   const SizedBox(width: 19),
                 ],
               ),
             ),
-          for (final (i, a) in m.sets.indexed) tableRow(i + 1, a),
+          for (final (i, a) in m.sets.indexed)
+            tableRow(i + 1, a, stacked: stacked),
           if (m.sets.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -456,28 +606,54 @@ class _ExerciseViewState extends State<_ExerciseView> {
               child: label('Здесь появятся записанные подходы.'),
             ),
         ]),
-        if (hints.isNotEmpty) ...[
-          InkWell(
-            onTap: choosePrevious,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Space.touch),
-              child: heading(
-                'Из истории',
-                date(previous!.session.day).year == date(today()).year
-                    ? MaterialLocalizations.of(
-                        context,
-                      ).formatShortMonthDay(date(previous.session.day))
-                    : stamp(previous.session.day),
-                top: 10,
+        if (previous != null) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              title(hints.isEmpty ? 'История' : 'Повторить из истории'),
+              TextButton(
+                onPressed: choosePrevious,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: EdgeInsets.zero,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        stamp(previous.session.day),
+                        semanticsLabel:
+                            'Выбрать тренировку для сравнения, ${stamp(previous.session.day)}',
+                      ),
+                    ),
+                    const Icon(Icons.expand_more),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-          groupRows([
-            for (final hint in hints)
-              tableRow(hint.number, hint.entry, suggestionId: hint.id),
-          ]),
-          gap(10),
-          label('Нажмите «+», чтобы проверить вес и повторения.'),
+          if (earlier.any(
+            (p) =>
+                p.session != previous.session &&
+                p.session.day == previous.session.day,
+          ))
+            label(
+              '${_startTime(previous.session)} · ${workoutName(previous.session)}',
+            ),
+          if (hints.isNotEmpty)
+            groupRows([
+              for (final hint in hints)
+                tableRow(
+                  hint.number,
+                  hint.entry,
+                  suggestionId: hint.id,
+                  stacked:
+                      splitEffort(hint.entry) ||
+                      !fits(setText(m.ex, hint.entry), room * 10 / 16, 17),
+                ),
+            ]),
         ],
       ],
     );
@@ -487,9 +663,20 @@ class _ExerciseViewState extends State<_ExerciseView> {
   Widget build(BuildContext context) {
     final m = move;
     final prior = reference;
-    final extra = suggestions(prior).firstOrNull;
-    final finishLabel = m.finished ? 'К тренировке' : 'Завершить упражнение';
-    final compact = MediaQuery.sizeOf(context).height < 840;
+
+    final finishLabel = m.finished
+        ? 'К тренировке'
+        : m.sets.isEmpty
+        ? 'Пропустить упражнение'
+        : 'Завершить упражнение';
+    final height = MediaQuery.sizeOf(context).height;
+    final compact = height < 840;
+    // At 200% the two clock rows plus wrapped commands can leave less
+    // than one tappable row in the exercise list on a short screen.
+    final clockInList =
+        widget.liveSession &&
+        height < 660 &&
+        MediaQuery.textScalerOf(context).scale(16) > 21;
     void done() {
       if (m.finished) {
         close(context);
@@ -528,7 +715,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (widget.liveSession) ...[
+              if (widget.liveSession && !clockInList) ...[
                 _WorkoutClock(widget.now, slim: true),
                 gap(MediaQuery.sizeOf(context).height >= 850 ? 23 : 4),
               ],
@@ -540,7 +727,7 @@ class _ExerciseViewState extends State<_ExerciseView> {
               gap(MediaQuery.sizeOf(context).height >= 850 ? 17 : 4),
               action(
                 'Добавить подход',
-                () => input(suggestion: extra?.entry, suggestionId: extra?.id),
+                input,
                 icon: Icons.add,
                 accent: true,
                 fontSize: 17,
@@ -560,6 +747,10 @@ class _ExerciseViewState extends State<_ExerciseView> {
               actionClearance(context),
             ),
             children: [
+              if (clockInList) ...[
+                _WorkoutClock(widget.now, slim: true),
+                gap(Space.small),
+              ],
               contentPanel(
                 raised: true,
                 onTap: options,
@@ -587,9 +778,19 @@ class _ExerciseViewState extends State<_ExerciseView> {
                             ],
                           ),
                           if (m.finished)
-                            label(
-                              m.sets.isEmpty ? 'Пропущено' : 'Завершено',
-                              color: green,
+                            Row(
+                              children: [
+                                _finishIcon(m),
+                                gap(Space.inset),
+                                Expanded(
+                                  child: label(
+                                    _completed(m)
+                                        ? 'Завершено'
+                                        : _moveStatus(m),
+                                    color: _completed(m) ? green : muted,
+                                  ),
+                                ),
+                              ],
                             ),
                         ],
                       ),
@@ -654,13 +855,11 @@ class _ExerciseViewState extends State<_ExerciseView> {
                     }),
                   ),
               ],
-              if (compare)
+              if (compare && prior == null)
                 item(
                   'Предыдущие результаты',
-                  choosePrevious,
-                  sub: prior == null
-                      ? 'Нет более ранних записей'
-                      : '${stamp(prior.session.day)} · ${workoutName(prior.session)}',
+                  null,
+                  sub: 'Нет более ранних записей',
                   icon: Icons.history,
                 ),
               item(

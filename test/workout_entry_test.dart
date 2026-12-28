@@ -94,14 +94,11 @@ void main() {
       await t.ensureVisible(fields.last);
       await t.pumpAndSettle();
       await tap(t, find.text(add));
-      expect(
-        find.textContaining('Проверьте вес').hitTestable(),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Укажите вес').hitTestable(), findsOneWidget);
       await t.enterText(fields.first, '65');
       await tap(t, find.text(add));
       expect(
-        find.textContaining('Введите от 1 до 10 000').hitTestable(),
+        find.textContaining('Укажите число повторений').hitTestable(),
         findsOneWidget,
       );
       expect(t.widget<TextField>(fields.first).controller!.text, '65');
@@ -147,7 +144,7 @@ void main() {
       );
       await open(t, entry, compact: true);
       await t.enterText(fields.first, '60');
-      expect(find.textContaining('без оценки силы'), findsOneWidget);
+      expect(find.textContaining('Запишем в дневник'), findsOneWidget);
       expect(find.text('Контрольный подход'), findsNothing);
       await tap(t, find.text(add));
       expect(move.sets.single.cable, Cable.unknown);
@@ -320,12 +317,16 @@ void main() {
       expect(jsonEncode(restored), jsonEncode(j));
       final sets = ZipDecoder().decodeBytes(exportCsv(j)).findFile('sets.csv')!;
       final csv = utf8.decode(sets.content).split('\r\n');
-      expect(csv.first.split(';').length, 18);
+      expect(csv.first.split(';').length, 22);
       expect(csv.last.split(';').skip(14), [
         '"Плиты 2:1"',
         '"true"',
         '"\'=test"',
         '"true"',
+        '""',
+        '""',
+        '""',
+        '""',
       ]);
       for (final invalid in [
         Entry(g: 30000, reps: 1, control: true, bothSides: true),
@@ -366,7 +367,7 @@ void main() {
       expect(t.widget<TextField>(fields.at(1)).controller!.text, '6');
       expect(t.widget<TextField>(fields.at(2)).controller!.text, isEmpty);
       expect(find.text('243 кг'), findsOneWidget);
-      expect(find.text('48,6 кг'), findsNothing);
+      expect(find.text('≈ 48,6 кг'), findsNothing);
       expect(
         t
             .widget<CheckboxListTile>(
@@ -376,8 +377,8 @@ void main() {
         isTrue,
       );
       await tap(t, find.text('С помощью или неполный'));
-      expect(find.text('48,6 кг'), findsOneWidget);
-      expect(find.text('6 / 5'), findsOneWidget);
+      expect(find.text('≈ 48,6 кг'), findsOneWidget);
+      expect(find.text('6 из 5'), findsOneWidget);
       await tap(t, find.byTooltip('Увеличить · Повторения'));
       await tap(t, find.byTooltip('Уменьшить · Вес'));
       await t.enterText(fields.at(2), 'Сегодня');
@@ -387,7 +388,7 @@ void main() {
       await tap(t, find.byTooltip(add));
       expect(find.byType(WorkoutEntry), findsNothing);
       final result = attempts.last;
-      expect((result.g, result.reps, result.effort), (39500, 7, Effort.high));
+      expect((result.g, result.reps, result.effort), (39500, 7, null));
       expect(result.at, isNot(4));
       expect(result.assisted || result.control || result.warm, isFalse);
       expect(result.note, 'Сегодня');
@@ -430,7 +431,7 @@ void main() {
           },
         ),
       );
-      expect(find.text('7 / 6'), findsOneWidget);
+      expect(find.text('7 из 6'), findsOneWidget);
       expect(find.textContaining('прежние правила рейтинга'), findsOneWidget);
       await tap(t, find.text('Вес, кг'));
       await tap(t, find.text('Фунты'));
@@ -488,6 +489,66 @@ void main() {
     },
   );
 
+  testWidgets('Effort scale announces, colors and clears a single level', (
+    t,
+  ) async {
+    Entry? saved;
+    await open(
+      t,
+      WorkoutEntry(
+        move: Move(bar),
+        initial: Entry(g: 40000, reps: 6, assisted: true),
+        editing: false,
+        onSave: (entry) async {
+          saved = entry;
+          return true;
+        },
+      ),
+    );
+    final warm = find.byKey(const ValueKey('effort-warm'));
+    expect(find.text('Не выбрано'), findsOneWidget);
+    await tap(t, warm);
+    expect(
+      t.getSemantics(warm),
+      isSemantics(label: 'Разминка', isSelected: true),
+    );
+    for (final level in Effort.values) {
+      final button = find.byKey(ValueKey('effort-${level.name}'));
+      await tap(t, button);
+      expect(t.getSemantics(warm), isSemantics(isSelected: false));
+      expect(
+        t.getSemantics(button),
+        isSemantics(
+          label: level.title,
+          isSelected: true,
+          isInMutuallyExclusiveGroup: true,
+          hasTapAction: true,
+        ),
+      );
+      final color = effortColor(level);
+      expect(
+        t.widget<Text>(find.text(level.title)).style!.color,
+        level == Effort.maximum ? const Color(0xFFFF6767) : color,
+      );
+      final lit = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).color == color,
+      );
+      expect(
+        find.descendant(of: button, matching: lit),
+        findsNWidgets(level.index + 1),
+      );
+    }
+    await tap(t, find.byKey(const ValueKey('effort-maximum')));
+    expect(find.text('Не выбрано'), findsOneWidget);
+    await tap(t, find.text(add));
+    expect(saved!.effort, isNull);
+    expect(saved!.warm, isFalse);
+    expect(saved!.assisted, isTrue);
+  });
+
   testWidgets(
     'Warm-up clears effort and control. Pending writes cannot be repeated',
     (t) async {
@@ -510,9 +571,17 @@ void main() {
           },
         ),
       );
-      await tap(t, find.text(Effort.medium.title));
-      await tap(t, find.text('Разминка'));
-      expect(find.text('Контрольный подход'), findsNothing);
+      await tap(t, find.byKey(const ValueKey('effort-medium')));
+      await tap(t, find.byKey(const ValueKey('effort-warm')));
+      expect(find.text('Разминка не участвует в контроле'), findsOneWidget);
+      expect(
+        t
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, 'Контрольный подход'),
+            )
+            .onChanged,
+        isNull,
+      );
       await t.tap(find.text('Сохранить'));
       await t.tap(find.text('Сохранить'));
       await t.pump();
@@ -548,4 +617,159 @@ void main() {
     expect(count, 2);
     expect(find.byType(WorkoutEntry), findsNothing);
   });
+
+  testWidgets(
+    '010, 013, 113 · допустимые границы, точный вес, сопоставимый максимум',
+    (t) async {
+      Entry? saved;
+      await open(
+        t,
+        WorkoutEntry(
+          move: Move(bar, goal: 8),
+          editing: false,
+          onSave: (a) async {
+            saved = a;
+            return true;
+          },
+        ),
+      );
+      expect(find.text('8 из 8'), findsNothing);
+      await t.enterText(fields.first, '0');
+      await tap(t, find.byTooltip(add));
+      expect(find.text('Вес должен быть больше 0'), findsOneWidget);
+      await t.enterText(fields.first, '42,5');
+      await t.pumpAndSettle();
+      expect(find.text('≈ 53,8 кг'), findsOneWidget);
+      expect(find.text('8 из 8'), findsOneWidget);
+      await tap(t, find.text('Вес, кг'));
+      await tap(t, find.text('Фунты'));
+      expect(find.text('≈ 118,7 фунт.'), findsOneWidget);
+      await tap(t, find.text('Вес, фунт.'));
+      await tap(t, find.text('Килограммы'));
+      expect(find.text('42,5'), findsOneWidget);
+      await t.enterText(fields.first, '2001');
+      await tap(t, find.text(add));
+      expect(find.textContaining('Максимальный вес'), findsOneWidget);
+      expect(find.text('8 из 8'), findsNothing);
+      await t.enterText(fields.first, '2000');
+      await t.enterText(fields.at(1), '2,5');
+      await tap(t, find.text(add));
+      expect(find.text('Укажите целое число повторений'), findsOneWidget);
+      await t.enterText(fields.at(1), '10001');
+      await tap(t, find.text(add));
+      expect(find.text('Максимум 10 000 повторений'), findsOneWidget);
+      await t.enterText(fields.at(1), '10000');
+      await t.pumpAndSettle();
+      expect(find.text('Максимум 10 000 повторений'), findsNothing);
+      await tap(t, find.text(add));
+      expect((saved!.g, saved!.reps), (2000000, 10000));
+    },
+  );
+  testWidgets(
+    '124, 126 · время следует за секундами, некорректное значение не повторяется',
+    (t) async {
+      for (final format in [Format.time, Format.carry]) {
+        final move = Move(
+          knownExercises.values.firstWhere((e) => e.kind == format),
+        );
+        await open(
+          t,
+          WorkoutEntry(
+            move: move,
+            editing: false,
+            onSave: (a) async {
+              expect(a.seconds, 86400);
+              return true;
+            },
+          ),
+          compact: true,
+        );
+        if (format == Format.carry) await t.enterText(fields.first, '60');
+        final seconds = fields.at(format == Format.time ? 0 : 1);
+        await tap(t, find.text(add));
+        expect(find.text('Укажите время в секундах'), findsOneWidget);
+        await t.enterText(seconds, '75');
+        await t.pumpAndSettle();
+        expect(find.text('01:15'), findsOneWidget);
+        expect(
+          t.getTopLeft(find.text('Усилие')).dy,
+          greaterThan(t.getBottomLeft(find.text('01:15')).dy),
+        );
+        await t.enterText(seconds, '3605');
+        await t.pumpAndSettle();
+        expect(find.text('1:00:05'), findsOneWidget);
+        await t.enterText(seconds, '86401');
+        await tap(t, find.text(add));
+        expect(find.text('Максимум 86 400 секунд'), findsOneWidget);
+        expect(find.text('Время'), findsNothing);
+        await t.enterText(seconds, '86400');
+        await tap(t, find.text(add));
+        expect(find.byType(WorkoutEntry), findsNothing);
+      }
+    },
+  );
+  testWidgets(
+    '021, 022, 112 · контроль сравнивает только подходящий инвентарь, помощь снимает отметку',
+    (t) async {
+      final d = today();
+      final prior = Entry(g: 60000, reps: 5, control: true, equipment: 'А');
+      final other = Entry(g: 65000, reps: 6, control: true, equipment: 'Б');
+      final old = Session(
+        d - 2,
+        [
+          Move(bar, sets: [prior]),
+        ],
+        start: 10,
+        end: 100,
+      );
+      diary.history.addAll([
+        old,
+        Session(
+          d - 1,
+          [
+            Move(bar, sets: [other]),
+          ],
+          start: 110,
+          end: 210,
+        ),
+      ]);
+      final input = Move(bar, sets: [Entry(g: 70000, reps: 5)]);
+      await open(
+        t,
+        WorkoutEntry(move: input, editing: false, onSave: (_) async => true),
+        compact: true,
+      );
+      await tap(t, find.text('Контрольный подход'));
+      expect(find.text('С этим подходом сравним следующий'), findsOneWidget);
+      await tap(t, find.text('Техника и инвентарь'));
+      expect(t.testTextInput.isVisible, isFalse);
+      expect(
+        t.getBottomLeft(fields.last).dy,
+        lessThan(t.getTopLeft(find.text(add)).dy),
+      );
+      await t.enterText(fields.last, 'А');
+      await t.pumpAndSettle();
+      expect(find.textContaining('60 кг × 5'), findsOneWidget);
+      await tap(t, find.text('С помощью или неполный'));
+      expect(find.text('С помощью контроль недоступен'), findsOneWidget);
+      await tap(t, find.text('С помощью или неполный'));
+      final tile = t.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, 'Контрольный подход'),
+      );
+      expect(tile.value, isFalse);
+      expect(tile.onChanged, isNotNull);
+      expect(t.widget<TextField>(fields.last).controller!.text, 'А');
+      await open(
+        t,
+        WorkoutEntry(
+          move: old.moves.single,
+          session: old,
+          editing: true,
+          initial: prior,
+          onSave: (_) async => true,
+        ),
+      );
+      expect(find.text('С этим подходом сравним следующий'), findsOneWidget);
+    },
+  );
 }

@@ -88,6 +88,11 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await open(const ProfileScreen());
+      expect(find.text('Собрано 0 из 4'), findsNothing);
+      await t.tap(find.text('Рейтинг'));
+      await t.pumpAndSettle();
+      expect(find.byType(RatingPage), findsOneWidget);
       await open(const HomeScreen());
       expect(find.text('Собрано 0 из 4'), findsOneWidget);
       expect(find.text('5 000 ELO'), findsNothing);
@@ -151,6 +156,19 @@ void main() {
             ),
           ),
         );
+        await t.pumpAndSettle();
+        expect(
+          find.text('Направления ELO в программе · $count из 4'),
+          findsNothing,
+        );
+        final rule = find.text('Как считается зачёт');
+        await t.scrollUntilVisible(
+          rule,
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        await t.tap(rule);
         await t.pumpAndSettle();
         await t.scrollUntilVisible(
           find.text('Направления ELO в программе · $count из 4'),

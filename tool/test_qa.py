@@ -35,6 +35,24 @@ class QaTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 qa.check_update(old, candidate)
 
+    def test_only_named_avd_with_known_geometry(self):
+        replies = ["PeakIT\nOK", str(qa.AVD)+"\nOK", "1", "37",
+                   "Physical size: 1080x2340", "Physical density: 480"]
+        serial = "emulator-5554"
+        with patch.object(Path, "read_text", return_value="avd.ini.displayname=PEAK-IT Galaxy S23 API 37"):
+            with patch.object(qa, "run", side_effect=replies):
+                self.assertEqual(qa.select_avd("adb", serial), serial)
+            for i in range(len(replies)):
+                changed = replies.copy()
+                changed[i] += "\noverride"
+                with patch.object(qa, "run", side_effect=changed), self.assertRaises(RuntimeError):
+                    qa.select_avd("adb", serial)
+        with patch.object(qa, "run") as run:
+            for other in [None, "SM-S911B", "abc"]:
+                with self.assertRaises(RuntimeError):
+                    qa.select_avd("adb", other)
+            run.assert_not_called()
+
     def test_wrong_device(self):
         with patch.object(qa, "run", side_effect=["abc\tdevice", "samsung", "SM-S918B"]):
             with self.assertRaises(RuntimeError):

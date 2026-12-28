@@ -37,7 +37,7 @@ void main() {
       }
 
       await text('День А');
-      await tap(find.byTooltip('Добавить упражнение'));
+      await text('Добавить упражнение');
       await t.enterText(find.byType(TextField), exercise.name);
       await t.pumpAndSettle();
       await text(exercise.name);
@@ -55,7 +55,9 @@ void main() {
       await text('По убыванию');
       expect(find.text('Рабочие подходы'), findsOneWidget);
       expect(
-        find.text(exercise.kind.timed ? 'Секунды' : 'Повторения'),
+        find.text(
+          exercise.kind.timed ? 'Первый подход, с' : 'Первый подход, повт.',
+        ),
         findsOneWidget,
       );
       await t.enterText(find.byType(TextField).first, '4');

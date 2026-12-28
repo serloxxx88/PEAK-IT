@@ -57,13 +57,40 @@ def select_phone(adb, serial):
     return phones[0]
 
 
+AVD = Path(r"E:\AndroidDev\PeakIT\PeakIT.avd")
+
+
+def select_avd(adb, serial):
+    if not serial or not re.fullmatch(r"emulator-\d+", serial):
+        raise RuntimeError("Specify the PeakIT emulator using --serial emulator-NNNN.")
+
+    def call(*args):
+        return run(adb, "-s", serial, *args)
+
+    def avd_info(key):
+        lines = [line.strip() for line in call("emu", "avd", key).splitlines() if line.strip()]
+        if len(lines) != 2 or lines[1] != "OK":
+            raise RuntimeError("Cannot verify AVD identity.")
+        return lines[0]
+
+    if (avd_info("name") != "PeakIT" or Path(avd_info("path")) != AVD
+            or "avd.ini.displayname=PEAK-IT Galaxy S23 API 37" not in
+            (AVD / "config.ini").read_text(encoding="utf-8-sig").splitlines()
+            or call("shell", "getprop", "ro.kernel.qemu") != "1"
+            or call("shell", "getprop", "ro.build.version.sdk") != "37"
+            or call("shell", "wm", "size") != "Physical size: 1080x2340"
+            or call("shell", "wm", "density") != "Physical density: 480"):
+        raise RuntimeError("Expected the configured PeakIT Galaxy S23 API 37 AVD.")
+    return serial
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def install(adb, serial, apk, tools, java):
-    device = select_phone(adb, serial)
+def install(adb, serial, apk, tools, java, *, avd=False):
+    device = select_avd(adb, serial) if avd else select_phone(adb, serial)
 
     def call(*args):
         return run(adb, "-s", device, *args)
@@ -91,7 +118,7 @@ def install(adb, serial, apk, tools, java):
         status = call("shell", "am", "start", "--user", "0", "-W", "-n", PACKAGE + "/com.example.peakit.MainActivity")
         if "Status: ok" not in status.splitlines():
             raise RuntimeError("QA installed, launch not confirmed.")
-        print("Installed and launched PEAK-IT QA on SM-S911B")
+        print("Installed and launched PEAK-IT QA on " + ("PeakIT AVD" if avd else "SM-S911B"))
 
 
 def main():
@@ -99,7 +126,10 @@ def main():
     parser.add_argument("mode", choices=["debug", "profile", "release"])
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--serial")
+    parser.add_argument("--peakit-avd", action="store_true", help="Update the existing PeakIT AVD only")
     args = parser.parse_args()
+    if args.peakit_avd and (args.build_only or args.mode != "release"):
+        parser.error("--peakit-avd is only for local QA Release installation")
     os.chdir(ROOT)
     settings = Path(os.getenv("APPDATA", ".")) / ".flutter_settings"
     config = json.loads(settings.read_text(encoding="utf-8")) if settings.exists() else {}
@@ -111,7 +141,8 @@ def main():
     jdk = config.get("jdk-dir") or os.getenv("JAVA_HOME")
     java = Path(jdk) / "bin/java.exe" if jdk else "java"
     adb = sdk / "platform-tools/adb.exe"
-    serial = None if args.build_only else select_phone(adb, args.serial)
+    select = select_avd if args.peakit_avd else select_phone
+    serial = None if args.build_only else select(adb, args.serial)
     apk = ROOT / f"build/app/outputs/flutter-apk/app-qa-{args.mode}.apk"
     flutter = shutil.which("flutter.bat")
     if not flutter:
@@ -130,7 +161,7 @@ def main():
     code, version, signer = inspect(apk, tools, java)
     print(f"{apk}\n{PACKAGE} {version} ({code})\nSHA-256 {digest(apk)}\nSigner {signer}")
     if serial:
-        install(adb, serial, apk, tools, java)
+        install(adb, serial, apk, tools, java, avd=args.peakit_avd)
 
 
 if __name__ == "__main__":

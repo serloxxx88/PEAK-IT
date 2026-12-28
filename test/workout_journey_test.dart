@@ -165,7 +165,8 @@ void main() {
       expect(w.work, isEmpty);
       await tap(find.text('Добавить подход'));
       expect(w.work.single.g, 50000);
-      expect(w.work.single.effort, Effort.high);
+      expect(w.work.single.effort, isNull);
+      expect(old.work.last.effort, Effort.high);
       expect(w.restEnd, isNotNull);
       expect(find.byKey(const ValueKey('suggest-3')), findsNothing);
       expect(find.byKey(const ValueKey('suggest-1')), findsOneWidget);
@@ -200,7 +201,7 @@ void main() {
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
       await tap('Начать тренировку');
-      await tap('Запланировать');
+      await tap('Позже');
       await t.enterText(find.byType(TextField).first, 'Круговая');
       await tap('Запланировать');
       expect(diary.bookings[today()]!.name, 'Круговая');
@@ -239,7 +240,7 @@ void main() {
       await tap('Внести');
       await tap('Внести тренировку');
       expect(diary.draft!.logged, isTrue);
-      expect(find.byTooltip('Запустить отдых'), findsNothing);
+      expect(find.byTooltip('Начать отдых'), findsNothing);
       await tap('Добавить упражнение');
       await tap(catalog.first.muscle);
       await tap(catalog.first.name);
@@ -249,10 +250,11 @@ void main() {
       await tap('Добавить подход');
       expect(diary.draft!.restEnd, isNull);
       await tap('Завершить упражнение');
-      await tap('Завершить тренировку');
+      await tap('Сохранить запись');
       await tap('Сохранить');
       expect(diary.history, isEmpty);
-      await t.enterText(find.byType(TextField), '00:32:18');
+      await t.enterText(find.byType(TextField).first, '32');
+      await t.enterText(find.byType(TextField).last, '18');
       await tap('Сохранить');
       expect(diary.history.single.seconds(0), 1938);
       expect(diary.draft, isNull);

@@ -24,17 +24,25 @@ void main() {
       ..draft = Session(d, [work(1)], plan: plan.id, logged: true);
     expect(await store.change((_) {}, replace: j), isTrue);
     await t.pumpWidget(const MaterialApp(home: Workout()));
-    await t.tap(find.text('Завершить тренировку'));
+    await t.tap(find.text('Сохранить запись'));
     await t.pumpAndSettle();
     expect(
       find.textContaining('Доплата за план · +5 ELO. За день +20.'),
       findsOneWidget,
     );
     expect(store.score!.r, 15);
-    await t.enterText(find.byType(TextField), '00:01:30');
+    await t.enterText(find.byType(TextField).first, '00:01:30');
     await t.tap(find.text('Сохранить'));
     await t.pumpAndSettle();
     expect((store.score!.r, store.score!.streak), (20, 1));
+    await t.scrollUntilVisible(
+      find.text('Рейтинг').first,
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Рейтинг').first);
+    await t.pumpAndSettle();
     expect(store.score!.log.last.reason, 'Выполнен 1-й план в серии');
     await t.scrollUntilVisible(
       find.text('Доплата за план. За день +20 ELO.'),
@@ -66,11 +74,11 @@ void main() {
       expect(await store.change((_) {}, replace: j), isTrue);
       final opening = store.score!.r;
       await t.pumpWidget(const MaterialApp(home: Workout()));
-      await t.tap(find.text('Завершить тренировку'));
+      await t.tap(find.text('Сохранить запись'));
       await t.pumpAndSettle();
       expect(find.textContaining('Бонусная серия обнулится'), findsOneWidget);
       expect(store.score!.r, opening);
-      await t.enterText(find.byType(TextField), '00:12:30');
+      await t.enterText(find.byType(TextField).first, '00:12:30');
       await t.ensureVisible(find.text('Сохранить'));
       await t.pumpAndSettle();
       await t.tap(find.text('Сохранить'));
@@ -85,6 +93,14 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await t.scrollUntilVisible(
+        find.text('Рейтинг').first,
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Рейтинг').first);
+      await t.pumpAndSettle();
       await reveal(find.textContaining('Бонусная серия сброшена'));
       expect(find.text('+8 ELO'), findsOneWidget);
       await t.pumpWidget(
@@ -134,16 +150,18 @@ void main() {
       });
       addTearDown(() => store.persistent = false);
       await t.pumpWidget(const MaterialApp(home: Workout()));
-      await t.tap(find.text('Завершить тренировку'));
+      await t.tap(find.text('Сохранить запись'));
       await t.pumpAndSettle();
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text('Сохранить'), findsNothing);
       expect(diary.draft, same(draft));
-      await t.tap(find.text('Завершить тренировку'));
+      await t.tap(find.text('Сохранить запись'));
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), '00:20:30');
+      await t.enterText(find.byType(TextField).first, '00:20:30');
       final save = find.text('Сохранить');
+      await t.ensureVisible(save);
+      await t.pumpAndSettle();
       await t.tap(save);
       await t.tap(save);
       await t.binding.handlePopRoute();
@@ -160,7 +178,16 @@ void main() {
         expect(store.score!.s, 0);
         expect(store.score!.r, 0);
         expect(diary.history, isEmpty);
-        expect(find.text('00:20:30'), findsOneWidget);
+        expect(
+          t.widget<TextField>(find.byType(TextField).first).controller!.text,
+          '20',
+        );
+        expect(
+          t.widget<TextField>(find.byType(TextField).last).controller!.text,
+          '30',
+        );
+        await t.ensureVisible(save);
+        await t.pumpAndSettle();
         await t.tap(save);
         await t.pumpAndSettle();
       }

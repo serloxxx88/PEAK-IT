@@ -222,7 +222,7 @@ void main() {
         width == 320 ? 'Цикл · 4 дня' : 'Интервал · 3 дня',
       );
       await tap(find.text(p.name));
-      await tap(find.text('Активировать'));
+      await tap(find.text('Изменить расписание'));
       expect(find.text(width == 320 ? 'Без отдыха' : '3 дня'), findsOneWidget);
       expect(find.text('Пн'), findsNothing);
       expect(t.takeException(), isNull);

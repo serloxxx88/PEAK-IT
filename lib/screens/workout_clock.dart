@@ -47,275 +47,227 @@ class _WorkoutClockState extends State<_WorkoutClock> {
     final rest = session.restLeft ?? (left > 0 ? (left / 1000).ceil() : 0);
     final paused = session.paused != null;
     final running = rest > 0 && session.restEnd != null;
-    final workoutHint = paused ? 'Возобновить занятие' : 'Пауза занятия';
-    final restHint = rest <= 0 ? 'Запустить отдых' : 'Пауза или продолжение';
+    final workoutHint = paused ? 'Продолжить занятие' : 'Пауза занятия';
+    final restHint = rest <= 0
+        ? 'Начать отдых'
+        : running
+        ? 'Пауза отдыха'
+        : 'Продолжить отдых';
     void toggleWorkout() => change((s) => s.togglePause(widget.now()));
     void toggleRest() => change((s) {
-      if (running) {
-        s.restLeft = rest;
+      final time = widget.now();
+      final remaining = (s.restEnd ?? time) - time;
+      if (remaining > 0) {
+        s.restLeft = (remaining / 1000).ceil();
         s.restEnd = null;
       } else {
-        s.restEnd = widget.now() + (rest <= 0 ? diary.rest : rest) * 1000;
+        s.restEnd = time + (s.restLeft ?? diary.rest) * 1000;
         s.restLeft = null;
       }
     });
     void extendRest() => change((s) {
       if (s.restLeft != null) {
-        s.restLeft = rest + 15;
+        s.restLeft = s.restLeft! + 15;
       } else {
-        s.restEnd = widget.now() + (rest.clamp(0, 7200) + 15) * 1000;
+        final time = widget.now();
+        s.restEnd = max(s.restEnd ?? time, time) + 15000;
       }
     });
     void resetRest() => change((s) => s.restEnd = s.restLeft = null);
 
-    const time = TextStyle(
-      fontWeight: FontWeight.w600,
-      fontSize: 16,
-      fontFeatures: [FontFeature.tabularFigures()],
-    );
+    String stampClock(int seconds) =>
+        seconds < 3600 ? clock(seconds).substring(3) : clock(seconds);
+    final elapsed = stampClock(session.seconds(now));
+    final remaining = stampClock(rest == 0 ? diary.rest : rest);
+    final slim = widget.slim;
+    final size = slim ? 16.0 : 24.0;
+    final play = rest <= 0;
+
     Widget button(
-      String tooltip,
-      IconData icon,
-      VoidCallback action,
-      Color color,
-    ) => IconButton(
-      tooltip: tooltip,
-      icon: Icon(icon, size: 22, color: color),
-      onPressed: action,
+      String hint,
+      VoidCallback onTap,
+      Widget content, {
+      String? value,
+    }) => Semantics(
+      button: true,
+      label: hint,
+      value: value,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: hint,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: Space.touch,
+              minWidth: Space.touch,
+            ),
+            child: content,
+          ),
+        ),
+      ),
     );
-    if (widget.slim) {
-      const divider = VerticalDivider(
-        width: 1,
-        thickness: 1,
-        indent: 11,
-        endIndent: 11,
-        color: Colors.white12,
-      );
-      // The entire clock is tappable, leaving room for two independent timers
-      // and the rest controls even on a 320 dp phone.
-      Widget counter({
-        required String hint,
-        required int seconds,
-        required IconData icon,
-        required Color accent,
-        required Color valueColor,
-        required VoidCallback onTap,
-      }) => Expanded(
-        child: Tooltip(
-          message: hint,
-          child: InkWell(
-            onTap: onTap,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+
+    Widget counter(
+      String caption,
+      String value,
+      String hint,
+      VoidCallback onTap,
+      bool running,
+      Color color,
+    ) => button(
+      hint,
+      onTap,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: label(caption, size: slim ? 13 : 14),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (slim)
+                Icon(
+                  running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: orange,
+                  size: 20,
+                ),
+              Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 20, color: accent),
-                      gap(6),
-                      Text(
-                        seconds < 3600
-                            ? clock(seconds).substring(3)
-                            : clock(seconds),
-                        style: time.copyWith(color: valueColor),
-                      ),
-                      if (icon == Icons.timer_outlined)
-                        const Icon(
-                          Icons.play_arrow_rounded,
-                          size: 22,
-                          color: orange,
-                        ),
-                    ],
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: size,
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: digits,
+                    ),
                   ),
                 ),
               ),
-            ),
+              if (!slim)
+                Icon(
+                  running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: orange,
+                  size: 24,
+                ),
+            ],
           ),
-        ),
-      );
-      return GlassPanel(
-        raised: true,
-        radius: 16,
-        child: SizedBox(
-          key: const ValueKey('exercise-clock'),
-          height: 56,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              counter(
-                hint: workoutHint,
-                seconds: session.seconds(now),
-                icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                accent: orange,
-                valueColor: paused ? orange : Colors.white,
-                onTap: toggleWorkout,
-              ),
-              divider,
-              counter(
-                hint: restHint,
-                seconds: rest == 0 ? diary.rest : rest,
-                icon: rest == 0
-                    ? Icons.timer_outlined
-                    : running
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-                accent: rest > 0 ? green : muted,
-                valueColor: rest > 0 ? green : AppColors.text,
-                onTap: toggleRest,
-              ),
-              divider,
-              SizedBox(
-                width: 54,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                  onPressed: extendRest,
-                  child: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '+15 с',
-                      style: TextStyle(
+        ],
+      ),
+      value: value,
+    );
+
+    final activity = counter(
+      slim
+          ? 'Занятие'
+          : paused
+          ? 'На паузе'
+          : 'Тренировка',
+      elapsed,
+      workoutHint,
+      toggleWorkout,
+      !paused,
+      paused ? orange : AppColors.text,
+    );
+    final countdown = counter(
+      'Отдых',
+      remaining,
+      restHint,
+      toggleRest,
+      running,
+      play ? AppColors.text : green,
+    );
+    final restGroup = Row(
+      children: [
+        Expanded(child: countdown),
+        button(
+          play ? 'Начать отдых на 15 секунд' : 'Добавить 15 секунд отдыха',
+          extendRest,
+          SizedBox(
+            width: MediaQuery.textScalerOf(context).scale(16) > 20 ? 74 : 58,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (play)
+                      const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 18,
+                        color: orange,
+                      ),
+                    Text(
+                      play ? '15 с' : '+15 с',
+                      style: const TextStyle(
+                        color: orange,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-              if (rest > 0)
-                button('Сброс', Icons.stop_rounded, resetRest, muted),
-            ],
+            ),
           ),
+        ),
+        if (!play)
+          button(
+            'Сбросить отдых',
+            resetRest,
+            const Icon(Icons.stop_rounded, color: muted, size: 22),
+          ),
+      ],
+    );
+    final panel = LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = MediaQuery.textScalerOf(context).scale(16) > 20;
+        final long = elapsed.length > 5 || remaining.length > 5;
+        final stacked =
+            wide ||
+            bounds.maxWidth < (slim ? (long ? 314 : 280) : (long ? 380 : 326));
+        final row = stacked
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [activity, const Divider(height: 1), restGroup],
+              )
+            : Row(
+                children: [
+                  Expanded(flex: 4, child: activity),
+                  const SizedBox(height: 42, child: VerticalDivider(width: 1)),
+                  Expanded(flex: 7, child: restGroup),
+                ],
+              );
+        return ConstrainedBox(
+          constraints: BoxConstraints(minHeight: slim ? 56 : 76),
+          child: row,
+        );
+      },
+    );
+    if (slim) {
+      return GlassPanel(
+        raised: true,
+        radius: 16,
+        child: KeyedSubtree(
+          key: const ValueKey('exercise-clock'),
+          child: panel,
         ),
       );
     }
-    String stampClock(int seconds) =>
-        seconds < 3600 ? clock(seconds).substring(3) : clock(seconds);
-    final elapsed = session.seconds(now);
-    final activity = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        label(
-          paused ? 'На паузе' : 'Тренировка',
-          color: paused ? orange : muted,
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: metric(stampClock(elapsed), size: 28),
-              ),
-            ),
-            gap(8),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white24),
-                color: AppColors.panel,
-              ),
-              child: button(
-                workoutHint,
-                paused ? Icons.play_circle : Icons.pause_rounded,
-                toggleWorkout,
-                orange,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-    final countdown = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        label('Отдых'),
-        Row(
-          children: [
-            Expanded(
-              child: Tooltip(
-                message: restHint,
-                child: InkWell(
-                  onTap: toggleRest,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: metric(
-                              stampClock(rest == 0 ? diary.rest : rest),
-                              size: 24,
-                              color: rest == 0 ? AppColors.text : green,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          running
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: orange,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: EdgeInsets.zero,
-              ),
-              onPressed: extendRest,
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '+15 с',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-            if (rest > 0) button('Сброс', Icons.stop_rounded, resetRest, muted),
-          ],
-        ),
-      ],
-    );
+    final compact = MediaQuery.sizeOf(context).height < 840;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+      padding: EdgeInsets.fromLTRB(16, compact ? 8 : 14, 16, 2),
       child: box(
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 76),
-          child:
-              MediaQuery.sizeOf(context).width < 360 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 18
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [activity, const Divider(), countdown],
-                )
-              : Row(
-                  children: [
-                    Expanded(flex: rest > 0 ? 4 : 5, child: activity),
-                    SizedBox(
-                      height: 72,
-                      child: VerticalDivider(
-                        width: MediaQuery.sizeOf(context).width < 380 ? 20 : 32,
-                      ),
-                    ),
-                    Expanded(flex: 6, child: countdown),
-                  ],
-                ),
-        ),
+        panel,
         colors: AppColors.calendarGradient,
-        padding: MediaQuery.sizeOf(context).height < 840 ? 10 : 16,
+        padding: compact ? 10 : 16,
       ),
     );
   }

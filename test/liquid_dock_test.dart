@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -100,8 +101,73 @@ void main() {
     check(strip, setup: true);
   });
 
+  testWidgets('154 · The lens bends a stripe only at the rim', (t) async {
+    await t.runAsync(() async {
+      final program = await ui.FragmentProgram.fromAsset(
+        'shaders/liquid_glass.frag',
+      );
+      final shader = program.fragmentShader();
+      const bounds = Rect.fromLTWH(0, 0, 160, 240);
+      Future<ui.Image> draw(void Function(Canvas) paint) async {
+        final recorder = ui.PictureRecorder();
+        paint(Canvas(recorder));
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(160, 240);
+        picture.dispose();
+        return image;
+      }
+
+      final scene = await draw((canvas) {
+        canvas.drawRect(bounds, Paint()..color = Colors.black);
+        for (final y in [73.0, 113.0]) {
+          canvas.drawRect(
+            Rect.fromLTWH(0, y, 160, 4),
+            Paint()..color = Colors.red,
+          );
+        }
+      });
+      try {
+        // At 2x, the rail starts at y=70. The other lenses are off screen.
+        final params = <double>[
+          160,
+          240,
+          2,
+          80,
+          110,
+          60,
+          40,
+          -100,
+          -100,
+          40,
+          40,
+          -100,
+          -100,
+          40,
+          40,
+          1,
+        ];
+        for (final (i, v) in params.indexed) {
+          shader.setFloat(i, v);
+        }
+        shader.setImageSampler(0, scene);
+        final result = await draw(
+          (canvas) => canvas.drawRect(bounds, Paint()..shader = shader),
+        );
+        final pixels = (await result.toByteData())!;
+        result.dispose();
+        int red(int y) => pixels.getUint8(4 * (y * 160 + 80));
+        expect(red(70), greaterThan(200));
+        expect(red(110), 0);
+        expect(red(113), Colors.red.toARGB32() >> 16 & 255);
+      } finally {
+        shader.dispose();
+        scene.dispose();
+      }
+    });
+  });
+
   testWidgets(
-    'Amber keeps its colour with a faint tint from the live backdrop',
+    '154 · Clear glass reveals the backdrop, amber keeps its colour',
     (t) async {
       store.data = Journal();
       final page = PageController();
@@ -110,7 +176,10 @@ void main() {
       addTearDown(query.dispose);
       final scene = GlobalKey();
 
-      Future<List<int>?> sample(Color background) async {
+      Future<List<int>?> sample(
+        Color background, [
+        GlassPreferences glass = defaultGlass,
+      ]) async {
         await t.pumpWidget(
           MaterialApp(
             home: Center(
@@ -121,14 +190,17 @@ void main() {
                   height: LiquidDock.height,
                   child: ColoredBox(
                     color: background,
-                    child: LiquidDock(
-                      currentIndex: 0,
-                      controller: page,
-                      onSelected: (_) {},
-                      compact: false,
-                      onSearch: () {},
-                      searching: false,
-                      query: query,
+                    child: GlassStyle(
+                      values: glass,
+                      child: LiquidDock(
+                        currentIndex: 0,
+                        controller: page,
+                        onSelected: (_) {},
+                        compact: false,
+                        onSearch: () {},
+                        searching: false,
+                        query: query,
+                      ),
                     ),
                   ),
                 ),
@@ -159,6 +231,15 @@ void main() {
       expect(blue!.first, greaterThan(100));
       expect(red!.first - blue.first, inInclusiveRange(1, 25));
       expect(blue.skip(1), everyElement(lessThan(-35)));
+
+      // A red-blue difference of ±255 rules out even a faint tint.
+      const clear = (brightness: 100, transparency: 100, blur: 0);
+      const solid = (brightness: 50, transparency: 0, blur: 0);
+      const scarlet = Color(0xFFFF0000);
+      const azure = Color(0xFF0000FF);
+      expect((await sample(scarlet, clear))!.skip(1), [255, 255]);
+      expect((await sample(azure, clear))!.skip(1), [-255, -255]);
+      expect(await sample(scarlet, solid), await sample(azure, solid));
     },
   );
 
@@ -387,10 +468,10 @@ void main() {
     expect(find.text('Динамика упражнения'), findsOneWidget);
     await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
-    expect(find.byType(QuickSearch), findsNothing);
+    expect(find.byType(QuickSearch), findsOneWidget);
+    expect(t.widget<TextField>(input).controller!.text, 'жим штанги лежа');
+    expect(t.testTextInput.isVisible, isFalse);
     expect(find.byType(LiquidDock), findsOneWidget);
-    await t.tap(search);
-    await t.pumpAndSettle();
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(find.byType(QuickSearch), findsNothing);

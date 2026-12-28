@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:peakit/widgets/start_transition.dart';
@@ -12,6 +13,10 @@ import 'package:peakit/ui.dart';
 import 'package:peakit/widgets/sunrise.dart';
 
 class _Accounts implements AccountRepository {
+  String? suggestion;
+  @override
+  Future<String?> suggestedLogin(String login) async => suggestion;
+
   Profile? active;
   AccessFailure? failure;
   Completer<void>? wait;
@@ -133,7 +138,9 @@ Future<_Accounts> _start(
     store.profile = Profile.guest;
     store.data = Journal();
   });
-  await t.pumpWidget(const PeakItApp());
+  await t.pumpWidget(
+    const RepaintBoundary(key: ValueKey('access-scene'), child: PeakItApp()),
+  );
   await t.pump(const Duration(milliseconds: 1500));
   await t.pumpAndSettle();
   expect(_progress(t), 0);
@@ -163,7 +170,7 @@ Finder get _startButton => find.byKey(const ValueKey('bench-start'));
 Finder get _weight => find.byKey(const ValueKey('registration-weight'));
 Finder get _height => find.byKey(const ValueKey('registration-height'));
 Future<void> _level(WidgetTester t) async {
-  await _tap(t, 'Перейти к выбору категории');
+  await _tap(t, 'Далее');
   await t.enterText(_weight, '78,5');
   await t.pump();
   await _tap(t, 'Мужской');
@@ -179,6 +186,40 @@ void main() {
     store.groups = jsonDecode(
       await rootBundle.loadString('assets/rating_rules_v1.json'),
     )['groups'];
+  });
+
+  testWidgets(
+    '229, 177 · занятый логин и проверка необычных значений до создания',
+    (t) async {
+      final auth = await _start(t);
+      auth.suggestion = 'Climber_2';
+      await _fill(t);
+      await _tap(t, 'Далее');
+      expect(find.text('Этот логин уже занят'), findsOneWidget);
+      expect(auth.attempts, 0);
+      await _tap(t, 'Взять Climber_2');
+      auth.suggestion = null;
+      await _level(t);
+      await t.enterText(_weight, '785');
+      await t.enterText(_height, '35');
+      await _tap(t, 'Создать аккаунт');
+      expect(find.textContaining('785 кг и 35 см'), findsOneWidget);
+      await _tap(t, 'Исправить');
+      expect(auth.attempts, 0);
+      await _tap(t, 'Создать аккаунт');
+      await _tap(t, 'Оставить как есть');
+      expect(auth.commits, 1);
+      expect(diary.body.single.value, 785000);
+      expect(diary.heightCm, 35);
+      store.pulse?.cancel();
+    },
+  );
+
+  test('172, 173 · уточняем одну ошибку с длиной по символам', () {
+    expect(loginError('тест'), 'Переключитесь на латиницу');
+    expect(loginError('a' * 26), 'Сократите на 2 символа');
+    expect(passwordError('😺' * 6), 'Добавьте ещё 2 символа');
+    expect(passwordError(''), 'Введите пароль');
   });
 
   test('First measurement uses the existing limits, category and evidence', () {
@@ -249,23 +290,23 @@ void main() {
     (t) async {
       final auth = await _start(t);
       await _fill(t);
-      await _tap(t, 'Перейти к выбору категории');
+      await _tap(t, 'Далее');
       expect(auth.attempts, 0);
       expect(find.text('Шаг 2 из 2'), findsOneWidget);
-      expect(find.text('Ваш уровень'), findsOneWidget);
+      expect(find.text('Данные для рейтинга'), findsOneWidget);
       FilledButton button() => t.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Создать аккаунт'),
       );
       expect(button().onPressed, isNull);
       await t.enterText(_weight, '0');
       await t.pump();
-      expect(find.text('Проверьте массу тела'), findsOneWidget);
+      expect(find.textContaining('Проверьте массу тела'), findsOneWidget);
       await _tap(t, 'Женский');
       await _tap(t, 'Мне есть 18 лет');
       expect(button().onPressed, isNull);
       await t.enterText(_weight, '80,1');
       await t.pump();
-      expect(find.text('до 90 кг'), findsOneWidget);
+      expect(find.text('Категория · до 90 кг'), findsOneWidget);
       expect(button().onPressed, isNotNull);
       await t.enterText(_height, '315');
       await t.pump();
@@ -277,14 +318,14 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(t.widget<TextField>(_field(1)).controller!.text, _pass);
-      await _tap(t, 'Перейти к выбору категории');
+      await _tap(t, 'Далее');
       expect(t.widget<TextField>(_weight).controller!.text, '80,1');
       expect(t.widget<TextField>(_height).controller!.text, '176');
       auth.failSave = true;
       await _tap(t, 'Создать аккаунт');
       expect(store.profile, isNull);
       expect(auth.commits, 0);
-      expect(find.text('до 90 кг'), findsOneWidget);
+      expect(find.text('Категория · до 90 кг'), findsOneWidget);
       auth.failSave = false;
       await _tap(t, 'Создать аккаунт');
       expect(auth.commits, 1);
@@ -391,7 +432,7 @@ void main() {
       (t) async {
         await _start(t, width: width, height: height);
         await _fill(t);
-        await _tap(t, 'Перейти к выбору категории');
+        await _tap(t, 'Далее');
         t.view.padding = t.view.viewPadding = FakeViewPadding(
           top: top,
           bottom: bottom,
@@ -405,10 +446,10 @@ void main() {
         );
         if (scale == 1) {
           expect(
-            t.getTopLeft(find.text('Ваш уровень')).dy,
+            t.getTopLeft(find.text('Данные для рейтинга')).dy,
             closeTo(width == 360 ? 201 : 238, 1),
           );
-          final caption = find.textContaining('Масса тела определяет');
+          final caption = find.textContaining('Вес определяет');
           expect(
             t.getTopLeft(_weight).dy,
             greaterThan(t.getBottomLeft(caption).dy),
@@ -418,7 +459,7 @@ void main() {
         await t.enterText(_weight, '80');
         t.view.viewInsets = const FakeViewPadding(bottom: 345);
         await t.pumpAndSettle();
-        expect(find.text('до 80 кг'), findsOneWidget);
+        expect(find.text('Категория · до 80 кг'), findsOneWidget);
         expect(t.getBottomLeft(_weight).dy, lessThan(height - 345));
         expect(t.getTopLeft(_weight).dy, greaterThan(top + 48));
         await t.testTextInput.receiveAction(TextInputAction.next);
@@ -439,14 +480,46 @@ void main() {
         final button = t.getRect(_startButton);
         expect(button.height, greaterThanOrEqualTo(48));
         expect(button.bottom, lessThanOrEqualTo(height - bottom));
-        final quote = find.text('Майк Ментцер');
-        expect(quote, findsOneWidget);
         final rating = find.byKey(const ValueKey('rating-glass'));
         final position = t.getRect(rating);
-        expect(t.getBottomLeft(quote).dy, lessThan(button.top));
+        final scene = t.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('access-scene')),
+        );
+        await t.runAsync(() async {
+          final image = await scene.toImage();
+          try {
+            final pixels = (await image.toByteData())!;
+            int rgb(Offset point) =>
+                pixels.getUint32(
+                  4 * (point.dy.floor() * image.width + point.dx.floor()),
+                ) >>>
+                8;
+            for (final point in [
+              position.centerLeft - const Offset(4, 0),
+              position.centerRight + const Offset(4, 0),
+              position.topLeft + const Offset(2, 2),
+              position.topRight + const Offset(-2, 2),
+              position.bottomLeft + const Offset(2, -2),
+              position.bottomRight - const Offset(2, 2),
+            ]) {
+              expect(rgb(point), 0, reason: 'Фон у края карточки в $point');
+            }
+            expect(rgb(position.topCenter + const Offset(0, 5)), isNot(0));
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(find.text('Майк Ментцер'), findsNothing);
+        expect(find.textContaining('Больше не значит лучше'), findsNothing);
+        final message = find.text('Каждое великое достижение');
+        expect(t.getTopLeft(message).dy, greaterThan(position.bottom));
+        expect(
+          t.getBottomLeft(find.text('решением начать')).dy,
+          lessThan(button.top),
+        );
         await t.tap(_startButton);
         await t.pumpAndSettle();
-        expect(quote, findsNothing);
+        expect(message, findsNothing);
         expect(t.getRect(rating), position);
         expect(find.byType(NavigationShell), findsOneWidget);
         expect(t.takeException(), isNull);
@@ -582,7 +655,16 @@ void main() {
     await t.enterText(_field(2), 'North42');
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pump();
-    expect(find.textContaining('от 8 символов'), findsOneWidget);
+    final error = find.textContaining('Добавьте ещё 1 символ');
+    expect(error, findsOneWidget);
+    // №174. The correction belongs to the field immediately above it.
+    final gap = t.getTopLeft(error).dy - t.getBottomLeft(_field(1)).dy;
+    expect(gap, inInclusiveRange(4, 6));
+    expect(
+      t.getTopLeft(find.text('Повторите пароль').first).dy -
+          t.getBottomLeft(error).dy,
+      greaterThanOrEqualTo(12),
+    );
     expect(auth.attempts, 0);
     await t.enterText(_field(1), 'North421');
     await t.enterText(_field(2), 'North421');
@@ -692,7 +774,7 @@ void main() {
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pump();
     await t.pump();
-    expect(find.text('С возвращением!'), findsOneWidget);
+    expect(find.textContaining('С возвращением, '), findsOneWidget);
     await t.pump(const Duration(milliseconds: 900));
     expect(auth.haptics, [true]);
     expect(auth.pulses, sunrisePulses(900));
@@ -825,7 +907,7 @@ void main() {
       await _tap(t, 'Взять test_2');
       expect(t.widget<TextField>(_field(0)).controller!.text, 'test_2');
       auth.failure = const AccessFailure(AccessProblem.offline);
-      await _tap(t, 'Перейти к выбору категории');
+      await _tap(t, 'Далее');
       await _tap(t, 'Создать аккаунт');
       expect(find.textContaining('Нет подключения'), findsOneWidget);
       expect(auth.commits, 0);

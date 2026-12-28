@@ -36,9 +36,13 @@ android {
 
     // Only the local QA command opts in. Keep the public APK name and CI unchanged.
     val qa = providers.environmentVariable("PEAKIT_LOCAL_QA").orNull == "true"
+    defaultConfig.buildConfigField("boolean", "LOCAL_QA", qa.toString())
     if (qa) {
         flavorDimensions += "distribution"
-        productFlavors.create("qa") { dimension = "distribution" }
+        productFlavors.create("qa") {
+            dimension = "distribution"
+            versionName = "сборка QA-WIP"
+        }
     }
     val betaKeystore = if (qa) null else providers.environmentVariable("PEAKIT_ANDROID_KEYSTORE").orNull
     val betaSigning = betaKeystore?.let { path ->

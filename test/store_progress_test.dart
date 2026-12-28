@@ -1,8 +1,71 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/ui.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    '4.0 · открытый дневник в понедельник совпадает с повторным открытием',
+    () {
+      // Use the store's protected local date without changing the phone clock.
+      final sunday = today() + 14 - date(today()).weekday;
+      int noon(Day day) {
+        final d = date(day);
+        return DateTime(d.year, d.month, d.day, 12).millisecondsSinceEpoch;
+      }
+
+      final friday = sunday - 2;
+      final plan = Plan('Зачёт', {
+        for (final i in [5, 7])
+          i: [Move(knownExercises['bench']!, target: 3, goal: 1)],
+      });
+      final j = Journal()
+        ..sportVersion = 4
+        ..lastClock = noon(sunday)
+        ..body.add(Measure(friday, 0, 70000))
+        ..periods.add(Period(friday, noon(friday) - 60000, 70, 'M', [friday]))
+        ..activate(plan, friday);
+      for (final d in [friday, sunday]) {
+        j.history.add(
+          Session(
+            d,
+            [
+              Move(
+                knownExercises['bench']!,
+                sets: List.generate(3, (_) => Entry(g: 100000, reps: 1)),
+              ),
+            ],
+            start: noon(d),
+            end: noon(d) + 60000,
+            plan: plan.id,
+          ),
+        );
+      }
+      final live = DiaryStore()
+        ..data = j
+        ..refresh();
+      expect(live.sport!.discipline!.q, 0);
+      expect(live.sport!.discipline!.lowQ, 420);
+      j.lastClock = noon(sunday + 1);
+      live.tick();
+      final monday = live.sport!;
+      expect(monday.discipline!.q, 420);
+      live.tick();
+      expect(live.sport, same(monday));
+      final reopened = DiaryStore();
+      reopened.data = reopened.decode(
+        jsonEncode(j.meta()),
+        j.history.map(jsonEncode),
+      );
+      reopened.refresh();
+      expect(reopened.sport!.changes, monday.changes);
+      expect(
+        monday.changes.where((e) => e.reason.contains('Неделя закрыта')),
+        hasLength(1),
+      );
+    },
+  );
   test(
     'Settings and drafts keep progress, schedule, credits and completed edits refresh it',
     () async {

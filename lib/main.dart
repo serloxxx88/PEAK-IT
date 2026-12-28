@@ -17,9 +17,14 @@ class PeakItApp extends StatelessWidget {
   const PeakItApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: appNavigator,
     title: 'PEAK-IT',
-    builder: (_, child) =>
-        live(() => GlassStyle(values: diary.glass, child: child!)),
+    builder: (_, child) => live(
+      () => CardOutlines(
+        enabled: diary.cardOutlines,
+        child: GlassStyle(values: diary.glass, child: child!),
+      ),
+    ),
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: messages,
     locale: const Locale('ru'),

@@ -143,9 +143,16 @@ void main() {
     expect(t.getTopLeft(row(stamp(day))).dy, closeTo(489, 2));
     await show(t, const Settings());
     expect(t.getTopLeft(row('Фон')).dy, closeTo(134, 2));
+    final outlines = find.widgetWithText(SwitchListTile, 'Обводка карточек');
+    expect(t.getTopLeft(outlines).dy, closeTo(250, 2));
+    expect(t.getSize(outlines).height, 57);
+    expect(
+      t.getTopLeft(find.text('Обводка карточек')).dx,
+      t.getTopLeft(find.text('Liquid Glass')).dx,
+    );
     expect(
       t.getTopLeft(find.widgetWithText(OutlinedButton, 'Килограммы')).dy,
-      closeTo(311, 2),
+      closeTo(369, 2),
     );
     expect(
       t
@@ -153,7 +160,7 @@ void main() {
             find.widgetWithText(SwitchListTile, 'После рабочего подхода'),
           )
           .dy,
-      closeTo(428, 2),
+      closeTo(486, 2),
     );
   });
 }

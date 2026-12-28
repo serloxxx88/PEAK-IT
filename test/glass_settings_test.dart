@@ -9,15 +9,18 @@ void main() {
   testWidgets('Solid glass keeps a distinct selection and skips all filters', (
     t,
   ) async {
-    for (final highContrast in [true, false]) {
+    for (final (highContrast, values) in [
+      (true, defaultGlass),
+      (true, (brightness: 100, transparency: 100, blur: 0)),
+      (false, (brightness: 50, transparency: 0, blur: 50)),
+      (false, (brightness: 50, transparency: 0, blur: 0)),
+    ]) {
       await t.pumpWidget(
         MaterialApp(
           home: MediaQuery(
             data: MediaQueryData(highContrast: highContrast),
             child: GlassStyle(
-              values: highContrast
-                  ? defaultGlass
-                  : (brightness: 50, transparency: 0, blur: 50),
+              values: values,
               child: const GlassPanel(
                 frosted: true,
                 child: GlassPanel(
@@ -102,8 +105,7 @@ void main() {
 
   test('Light, opacity and blur can be controlled independently', () {
     const base = Color(0x4053575D);
-    Color color(GlassPreferences p) =>
-        p.surface(base, frosted: false, selected: false);
+    Color color(GlassPreferences p) => p.surface(base, selected: false);
     expect(color(defaultGlass), base);
     expect(
       color((brightness: 0, transparency: 75, blur: 50)).r,
@@ -119,7 +121,7 @@ void main() {
   });
 
   testWidgets(
-    'Preview only changes the draft until Done. Back cancels and Reset restores the dock',
+    '154 · прозрачность при нулевом размытии, отмена, сохранение и сброс',
     (t) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(390, 866);
@@ -145,12 +147,29 @@ void main() {
 
       await edit();
       final blur = find.byKey(const ValueKey('Размытие'));
+      final opacity = find.byKey(const ValueKey('Прозрачность'));
+      void checkFill(double alpha) {
+        for (final key in ['navigation-glass', 'dock-search']) {
+          final panel = find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Material),
+          );
+          expect(t.widget<Material>(panel.first).color!.a, alpha, reason: key);
+        }
+      }
+
       final original = t.widget<BackdropFilter>(dock).filter;
       await t.drag(blur, const Offset(80, 0));
       await t.pumpAndSettle();
       expect(t.widget<BackdropFilter>(dock).filter, isNot(original));
       await t.drag(blur, const Offset(-400, 0));
       await t.pumpAndSettle();
+      checkFill(GlassPanel.rail.a);
+      await t.drag(opacity, const Offset(-400, 0));
+      await t.pumpAndSettle();
+      checkFill(1);
+      expect(t.widget<Slider>(opacity).value, 0);
+      expect(t.widget<Slider>(blur).value, 0);
       expect(dock, findsNothing);
       expect(diary.glass, defaultGlass);
       await t.binding.handlePopRoute();
@@ -159,27 +178,43 @@ void main() {
       await edit();
       await t.drag(blur, const Offset(-400, 0));
       await t.pumpAndSettle();
-      await t.drag(find.byKey(const ValueKey('Яркость')), const Offset(65, 0));
+      await t.drag(find.byKey(const ValueKey('Яркость')), const Offset(400, 0));
       await t.pumpAndSettle();
-      await t.drag(
-        find.byKey(const ValueKey('Прозрачность')),
-        const Offset(-45, 0),
-      );
+      await t.drag(opacity, const Offset(400, 0));
       await t.pumpAndSettle();
+      expect(t.widget<Slider>(opacity).value, 100);
+      checkFill(0);
+      expect(diary.glass, defaultGlass);
       await t.tap(find.text('Готово'));
       await t.pumpAndSettle();
-      expect(diary.glass.blur, 0);
-      expect(diary.glass.brightness, greaterThan(50));
-      expect(diary.glass.transparency, lessThan(75));
+      expect(diary.glass, (brightness: 100, transparency: 100, blur: 0));
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(dock, findsNothing);
+      checkFill(0);
       await t.ensureVisible(find.text('Настройки'));
       await t.pumpAndSettle();
       await t.tap(find.text('Настройки'));
       await t.pumpAndSettle();
       await edit();
       expect(t.widget<Slider>(blur).value, 0);
+      expect(t.widget<Slider>(opacity).onChanged, isNotNull);
+      expect(find.text('Выкл.'), findsNothing);
+      final blurControl = find.semantics.byLabel('Размытие');
+      for (final value in [1, 0, 1, 0]) {
+        if (value == 1) {
+          t.semantics.increase(blurControl);
+        } else {
+          t.semantics.decrease(blurControl);
+        }
+        await t.pumpAndSettle();
+        expect(t.widget<Slider>(blur).value, value);
+        expect(t.widget<Slider>(opacity).value, 100);
+        checkFill(0);
+      }
+      t.semantics.decrease(find.semantics.byLabel('Прозрачность'));
+      await t.pumpAndSettle();
+      expect(t.widget<Slider>(opacity).value, 99);
+      expect(diary.glass.transparency, 100);
       await t.ensureVisible(find.text('По умолчанию'));
       await t.pumpAndSettle();
       await t.tap(find.text('По умолчанию'));

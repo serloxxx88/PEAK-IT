@@ -36,7 +36,7 @@ void main() {
     await t.enterText(find.byType(TextField), '72,000');
     await t.tap(find.text('Сохранить'));
     await t.pumpAndSettle();
-    expect(find.text('Отменить переходы'), findsNothing);
+    expect(find.text('Изменить вес и сбросить периоды'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(diary.current!.credits.single.points, 150);
     expect(diary.body.single, same(reading));
@@ -45,7 +45,7 @@ void main() {
     await t.enterText(find.byType(TextField), '73');
     await t.tap(find.text('Сохранить'));
     await t.pumpAndSettle();
-    expect(find.text('Отменить переходы'), findsOneWidget);
+    expect(find.text('Изменить вес и сбросить периоды'), findsOneWidget);
   });
 
   test('Exercise overview groups only consecutive identical sets', () {
@@ -433,7 +433,7 @@ void main() {
       await t.pumpAndSettle();
       await t.drag(find.byType(HomeScreen), const Offset(0, 600));
       await t.pumpAndSettle();
-      await tap('Включить рейтинг');
+      await tap('Настроить рейтинг');
       await tap('Настроить рейтинг');
       await t.enterText(find.byType(TextField).last, '55');
       await tap('Сохранить');
@@ -441,6 +441,7 @@ void main() {
       await tap('Мне есть 18 лет');
       await tap('Включить рейтинг');
       expect(store.score?.period.key, 'F60');
+      expect(diary.sportVersion, 4);
       expect(store.sport?.rank, isNull);
       expect(find.text('Собрано 0 из 4'), findsOneWidget);
       expect(diary.body.single.value, 55000);
@@ -450,6 +451,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tap('Сравнить расчёты');
+      await tap('ELO 2.0');
       await tap('Вернуть ELO 2.0');
       expect(store.sport, isNull);
       expect(store.score?.rank, 1);

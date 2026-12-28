@@ -1,13 +1,14 @@
 import 'dart:ui' show PictureRecorder;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:peakit/core/app_colors.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/store.dart';
 import 'package:peakit/domain/journal.dart';
 
 void main() {
   for (final width in [320.0, 402.0]) {
-    testWidgets('Flat calendar at $width keeps straight inset separators', (
+    testWidgets('Card outlines and high-contrast calendar at $width', (
       t,
     ) async {
       t.view.devicePixelRatio = 1;
@@ -30,6 +31,58 @@ void main() {
       expect(t.getSize(grid).height, 288);
       expect(t.getTopLeft(grid).dx - t.getTopLeft(card).dx, 3);
 
+      BoxDecoration surface(Finder panel, DecorationPosition position) =>
+          t
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: panel,
+                          matching: find.byWidgetPredicate(
+                            (w) => w is DecoratedBox && w.position == position,
+                          ),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      final rating = find.byKey(const ValueKey('rating-glass'));
+      expect(
+        surface(rating, DecorationPosition.background).gradient,
+        AppColors.softLight,
+      );
+      expect(
+        surface(card, DecorationPosition.background).color,
+        AppColors.card,
+      );
+      final rectBefore = t.getRect(grid);
+      void checkFrames(Color? color) {
+        expect(t.getRect(grid), rectBefore);
+        for (final panel in [card, rating]) {
+          final edge = surface(panel, DecorationPosition.foreground).border;
+          if (color == null) {
+            expect(edge, isNull);
+          } else {
+            expect(edge, Border.all(color: color, width: .7));
+          }
+        }
+      }
+
+      checkFrames(null);
+      for (final enabled in [true, false]) {
+        store.data.cardOutlines = enabled;
+        store.refresh();
+        await t.pumpAndSettle();
+        checkFrames(enabled ? AppColors.cardOutline : null);
+      }
+      t.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      addTearDown(
+        t.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await t.pumpAndSettle();
+      checkFrames(Colors.white70);
+      expect(surface(rating, DecorationPosition.background).gradient, isNull);
+
       // Paint the actual table border on a transparent surface. A separator
       // starts at x=12 on the card and must keep the same y until its end.
       final border = t
@@ -37,6 +90,10 @@ void main() {
             find.descendant(of: grid, matching: find.byType(Table)),
           )
           .border!;
+      expect(border.borderRadius, BorderRadius.zero);
+      expect(border.horizontalInside.style, BorderStyle.solid);
+      expect(border.horizontalInside.color, Colors.white70);
+      expect(border.verticalInside, BorderSide.none);
       final rect = Offset.zero & t.getSize(grid);
       final recorder = PictureRecorder();
       border.paint(
@@ -59,7 +116,9 @@ void main() {
             }
             for (final x in [9, image.width ~/ 2, image.width - 10]) {
               expect(alpha(x, y - 2), 0);
-              expect(alpha(x, y), greaterThan(100));
+              // The 1 dp white70 stroke straddles the two rows at 1x.
+              expect(alpha(x, y - 1), closeTo(90, 1));
+              expect(alpha(x, y), closeTo(90, 1));
               expect(alpha(x, y + 2), 0);
             }
           }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/screens/access.dart';
 import 'package:peakit/screens/athlete.dart';
@@ -33,6 +34,111 @@ void main() {
     }
     await loader.load();
   });
+
+  testWidgets(
+    '038 · границы интервала сохранены в календаре и в ручном вводе',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 780);
+      addTearDown(t.view.reset);
+      for (final range in [
+        DateTimeRange(
+          start: DateTime(2024, 12, 25),
+          end: DateTime(2024, 12, 25),
+        ),
+        DateTimeRange(start: DateTime(2024, 12, 31), end: DateTime(2025, 1, 1)),
+      ]) {
+        await t.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: ThemeData(fontFamily: 'Roboto'),
+            locale: const Locale('ru'),
+            supportedLocales: const [Locale('ru')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: Scaffold(
+              body: Builder(
+                builder: (c) => TextButton(
+                  onPressed: () async {
+                    expect(await pickJournalPeriod(c, range), isNull);
+                  },
+                  child: const Text('Период'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('Период'));
+        await t.pumpAndSettle();
+        expect(
+          t
+              .widget<DateRangePickerDialog>(find.byType(DateRangePickerDialog))
+              .initialDateRange,
+          range,
+        );
+        await t.tap(find.byTooltip('Переключиться на ручной ввод'));
+        await t.pumpAndSettle();
+        final heading = find.textContaining(' – ');
+        expect(heading, findsOneWidget);
+        expect(
+          t
+              .renderObject<RenderParagraph>(
+                find.descendant(of: heading, matching: find.byType(RichText)),
+              )
+              .didExceedMaxLines,
+          isFalse,
+        );
+        final fields = t.widgetList<TextField>(find.byType(TextField)).toList();
+        expect(fields.map((f) => f.decoration!.labelText), ['С', 'По']);
+        expect(fields.map((f) => f.controller!.text), [
+          stamp(civil(range.start)),
+          stamp(civil(range.end)),
+        ]);
+        await t.tap(find.text('Отмена'));
+        await t.pumpAndSettle();
+      }
+    },
+  );
+  testWidgets(
+    '030 · в недельной сводке два занятия, суммарное время и подходы',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 780);
+      addTearDown(t.view.reset);
+      final day = today();
+      final journal = Journal();
+      for (final minutes in [20, 27]) {
+        final start = day * millis + (minutes - 18) * 3600000;
+        journal.history.add(
+          Session(
+            day,
+            [
+              Move(
+                knownExercises['bench']!,
+                sets: [Entry(g: 40000, reps: 5), Entry(g: 42500, reps: 3)],
+              ),
+            ],
+            start: start,
+            end: start + minutes * 60000,
+          ),
+        );
+      }
+      await store.change((_) {}, replace: journal);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: 'Roboto'),
+          home: const NavigationShell(),
+        ),
+      );
+      await t.pumpAndSettle();
+      final total = find.text('2 занятия · 47 мин · 4 подхода');
+      expect(total, findsOneWidget);
+      expect(t.renderObject<RenderParagraph>(total).didExceedMaxLines, isFalse);
+      await t.ensureVisible(total);
+      await t.pumpAndSettle();
+      expect(total.hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('E2 welcome actions follow the 402 dp artwork', (t) async {
     t.view.devicePixelRatio = 1;
@@ -181,7 +287,7 @@ void main() {
       expect(calendar.size, const Size(328, 382));
       final grid = t.getRect(find.byKey(const ValueKey('calendar-grid')));
       expect(grid.height, 288);
-      for (final name in ['Выполнено', 'По плану', 'Сегодня']) {
+      for (final name in ['По плану', 'Свободная', 'Сегодня']) {
         final label = t.getRect(
           find.descendant(
             of: find.byKey(const ValueKey('calendar-glass')),
@@ -356,11 +462,19 @@ void main() {
       expect(t.getSize(row).height, greaterThanOrEqualTo(48));
       await t.tap(row);
       await t.pumpAndSettle();
-      expect(find.text(day), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^\S+,\s1\s[а-я]+( \d{4})?$')),
+        findsOneWidget,
+      );
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text(caption), findsOneWidget);
       await t.tap(month);
+      await t.pumpAndSettle();
+      expect(find.text('Выбрать дату'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.text('Сегодня'));
       await t.pumpAndSettle();
       expect(find.text('${months[now.month - 1]} ${now.year}'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
@@ -584,7 +698,7 @@ void main() {
         readable('Свободная тренировка');
         readable('Повторения');
         readable('Длительность');
-        readable('Тоннаж');
+        readable('Тоннаж тренировки');
         expect(find.text(diary.weight(603000)), findsWidgets);
         expect(find.text('1 мин'), findsOneWidget);
         expect(find.text('Объём'), findsNothing);
@@ -593,7 +707,7 @@ void main() {
           isTrue,
         );
         await show(Summary(sessions.last.id));
-        expect(find.text('Тоннаж'), findsNothing);
+        expect(find.text('Тоннаж тренировки'), findsNothing);
         readable('Рабочие подходы');
         readable('Длительность');
         readable('Повторения');
@@ -602,11 +716,21 @@ void main() {
         if (width == 360 && scale == 1) {
           diary.lb = true;
           await show(Summary(sessions.first.id));
+          Future<void> openGroup(Finder row) async {
+            await t.ensureVisible(row);
+            await t.pumpAndSettle();
+            await t.tap(row);
+            await t.pumpAndSettle();
+          }
+
+          await openGroup(find.text('Личные рекорды'));
+          await openGroup(find.textContaining('Лучшая попытка').first);
           expect(find.text('Повторы с ${diary.weight(67000)}'), findsOneWidget);
           expect(find.text('Повторы · 67 кг'), findsNothing);
           await show(const Achievements());
           await t.scrollUntilVisible(find.text('История рекордов'), 380);
           await t.pumpAndSettle();
+          await openGroup(find.text(knownExercises['rowV']!.name).first);
           expect(
             find.textContaining('Повторы с ${diary.weight(67000)}'),
             findsOneWidget,
@@ -623,14 +747,24 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(firstResult);
         await t.pumpAndSettle();
+        final link = find
+            .descendant(
+              of: find.byType(ExpansionTile).first,
+              matching: find.byIcon(Icons.chevron_right_rounded),
+            )
+            .first;
+        await t.ensureVisible(link);
+        await t.pumpAndSettle();
+        await t.tap(link);
+        await t.pumpAndSettle();
         expect(find.byType(Summary), findsOneWidget);
 
         await show(const Library());
         expect(find.text('Грудь').hitTestable(), findsOneWidget);
         await t.tap(find.text('Избранное'));
         await t.pumpAndSettle();
-        expect(find.text('Сбросить фильтры'), findsOneWidget);
-        await t.tap(find.text('Сбросить фильтры'));
+        expect(find.text('Открыть каталог'), findsOneWidget);
+        await t.tap(find.text('Открыть каталог'));
         await t.pumpAndSettle();
         expect(find.text('Группы мышц'), findsOneWidget);
 

@@ -1,12 +1,12 @@
 #include <flutter/runtime_effect.glsl>
 
-// The input texture is the softly diffused scene, not the controls themselves.
+// Sample the scene before the controls are painted. Diffusion is optional.
 uniform vec2 uSize;
-uniform vec4 uBounds; // clip width, height, bottom gap, device pixel ratio
-uniform vec2 uViewport; // physical display size before blur padding
-uniform vec4 uRail;   // centre, half-width and radius relative to the clip
+uniform float uRatio;
+uniform vec4 uRail;   // centre, half-width and radius in screen pixels
 uniform vec4 uStrip;
 uniform vec4 uSearch;
+uniform float uClarity;
 uniform sampler2D uTexture;
 out vec4 fragColor;
 
@@ -20,20 +20,14 @@ vec3 lens(vec2 p, vec4 rect) {
 
 void main() {
   vec2 pixel = FlutterFragCoord().xy;
-  // Impeller can pad the blurred texture past the physical viewport.
-  // Position the lenses in scene pixels, sampling in texture pixels.
-  vec2 viewport = min(uSize, uViewport);
-  vec2 margin = (viewport - uBounds.xy) * 0.5;
-  margin.y = min(margin.y, uBounds.z);
-  vec2 local = pixel - vec2(margin.x, viewport.y - uBounds.y - margin.y);
-  vec3 hit = lens(local,uRail);
-  vec3 strip = lens(local,uStrip);
-  vec3 search = lens(local,uSearch);
+  vec3 hit = lens(pixel,uRail);
+  vec3 strip = lens(pixel,uStrip);
+  vec3 search = lens(pixel,uSearch);
   if (strip.z < hit.z) hit = strip;
   if (search.z < hit.z) hit = search;
-  float depth = -hit.z/uBounds.w;
-  float rim=1.0-smoothstep(0.0,6.0,depth);
-  float displacement = (2.0*rim + 1.5*rim*rim)*uBounds.w;
+  float depth = -hit.z/uRatio;
+  float rim = smoothstep(-1.0, 0.0, depth) * (1.0 - smoothstep(0.0, 6.0, depth));
+  float displacement = (2.0*rim + 1.5*rim*rim) * mix(1.0, 0.6, uClarity) * uRatio;
   vec2 uv=clamp((pixel-hit.xy*displacement)/uSize,vec2(0.0),vec2(1.0));
   #ifdef IMPELLER_TARGET_OPENGLES
     uv.y=1.0-uv.y;
@@ -44,6 +38,7 @@ void main() {
   // Compress bright type below the surface without losing dark detail.
   // Lift dark wallpaper detail while keeping bright backgrounds below white type.
   vec3 colour=mix(vec3(y),scene.rgb,1.42) * (1.75 / (1.0 + 4.65*y));
+  colour = mix(colour, scene.rgb, uClarity);
   float light=dot(hit.xy,vec2(-0.57,-0.82));
   float reflection=0.07*rim*rim*light*light;
   fragColor=vec4(clamp(colour + reflection * scene.a, vec3(0.0), vec3(scene.a)),scene.a);

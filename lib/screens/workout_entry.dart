@@ -1,5 +1,6 @@
 import '../domain/elo_scale.dart';
 import '../ui.dart';
+import '../widgets/effort_selector.dart';
 
 /// A suggested entry is only a starting point. The workout owns all writes.
 class WorkoutEntry extends StatefulWidget {
@@ -7,6 +8,8 @@ class WorkoutEntry extends StatefulWidget {
     super.key,
     required this.move,
     this.initial,
+    this.session,
+    this.onSubmitDown,
     this.suggestionId,
     required this.editing,
     required this.onSave,
@@ -14,6 +17,8 @@ class WorkoutEntry extends StatefulWidget {
   }) : assert(!editing || initial != null);
 
   final Move move;
+  final Session? session;
+  final ValueChanged<Offset>? onSubmitDown;
   final Entry? initial;
   final String? suggestionId;
   final bool editing;
@@ -26,10 +31,21 @@ class WorkoutEntry extends StatefulWidget {
 
 class _WorkoutEntryState extends State<WorkoutEntry> {
   Format get format => widget.move.ex.kind;
+  String get id => widget.move.ex.id;
+  bool get legInput => diary.usesV4 && legVariants.containsKey(id);
+  bool get plateNumber => variant == 'plateNumber';
+  bool get stackInput => isLegStack(id) && legVariants[id]!.contains(variant);
+  final weightFocus = FocusNode();
   final weight = TextEditingController();
   final count = TextEditingController();
   final note = TextEditingController();
   final equipment = TextEditingController();
+  final stack = TextEditingController();
+  final _techniqueKey = GlobalKey();
+  bool techniqueOpen = false;
+  bool lostControl = false;
+  String? variant;
+  ({String raw, bool? lb})? original;
   Cable cable = Cable.unknown;
   bool bothSides = false;
   bool lb = diary.lb;
@@ -73,12 +89,22 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     if (previous != null) {
       cable = previous.cable;
       equipment.text = previous.equipment;
+      if (legInput || widget.editing) {
+        variant = previous.loadVariant;
+        if (previous.inputWeight case final raw?) {
+          original = (raw: raw, lb: previous.inputLb);
+          lb = previous.inputLb ?? lb;
+        }
+        if (previous.stackMax case final max?) stack.text = mass(max, lb);
+      }
+      if (plateNumber || previous.g > 0 || format == Format.body) {
+        weight.text = original?.raw ?? mass(previous.g, lb);
+      }
     }
+    if (format == Format.body && previous == null) weight.text = '0';
+    techniqueOpen = equipment.text.isNotEmpty && !legInput;
     if (old == null) {
       final goal = widget.move.goalAt(workIndex);
-      if (previous != null && (previous.g > 0 || format == Format.body)) {
-        weight.text = mass(previous.g, lb);
-      }
       if (goal > 0) {
         count.text = '$goal';
       } else if (previous != null) {
@@ -86,10 +112,9 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       }
       return;
     }
-    if (old.g > 0 || format == Format.body) weight.text = mass(old.g, lb);
     count.text = '${format.timed ? old.seconds : old.reps}';
     warm = old.warm;
-    effort = old.effort;
+    effort = widget.editing ? old.effort : null;
     assisted = old.assisted;
     if (widget.editing) {
       bothSides = old.bothSides;
@@ -100,37 +125,71 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
 
   @override
   void dispose() {
+    weightFocus.dispose();
     weight.dispose();
     count.dispose();
     note.dispose();
     equipment.dispose();
+    stack.dispose();
     super.dispose();
   }
 
-  int? get load => weight.text.trim().isEmpty ? 0 : grams(weight.text, lb);
+  int? get load =>
+      plateNumber || weight.text.trim().isEmpty ? 0 : grams(weight.text, lb);
+  int? get stackMax => stack.text.trim().isEmpty ? null : grams(stack.text, lb);
   int get quantity => int.tryParse(count.text.trim(), radix: 10) ?? 0;
   String get unit => lb ? 'фунт.' : 'кг';
   String display(int g) => '${mass(g, lb)} $unit';
 
-  Entry readEntry() => Entry(
-    legacyStrength: widget.editing && widget.initial!.legacyStrength,
-    eloV2: !widget.editing || widget.initial!.eloV2,
-    cable: cable,
-    bothSides: bothSides,
-    equipment: equipment.text.trim(),
-    suggestionId: widget.editing
-        ? widget.initial!.suggestionId
-        : widget.suggestionId,
-    g: load ?? -1,
-    reps: format.timed ? 0 : quantity,
-    seconds: format.timed ? quantity : 0,
-    warm: warm,
-    effort: warm ? null : effort,
-    assisted: assisted,
-    control: control,
-    note: note.text.trim(),
-    at: widget.editing ? widget.initial!.at : null,
-  );
+  void removeControl() {
+    if (control) lostControl = true;
+    control = false;
+  }
+
+  // Switching display units must not replace the original input.
+  void amountChanged(TextEditingController edit) {
+    if (edit == weight &&
+        legInput &&
+        (load == 0 || variant == 'floorBar20' && (load ?? 0) < 20000)) {
+      removeControl();
+    }
+    if (_invalid == edit || _invalid == stack || _invalid == null) error = null;
+    if (edit != weight ||
+        !(legInput || widget.editing && widget.initial?.inputWeight != null)) {
+      return;
+    }
+    final raw = weight.text.trim();
+    original = raw.isEmpty ? null : (raw: raw, lb: plateNumber ? null : lb);
+  }
+
+  Entry readEntry({bool clearControl = false}) {
+    final old = widget.editing ? widget.initial : null;
+    return Entry(
+      legacyStrength: old?.legacyStrength ?? false,
+      eloV2: old?.eloV2 ?? true,
+      cable: cable,
+      bothSides: bothSides,
+      equipment: equipment.text.trim(),
+      loadVariant: variant,
+      stackMax: stackMax,
+      inputWeight: original?.raw,
+      inputLb: original?.lb,
+      suggestionId: old == null ? widget.suggestionId : old.suggestionId,
+      g: load ?? -1,
+      reps: format.timed ? 0 : quantity,
+      seconds: format.timed ? quantity : 0,
+      warm: warm,
+      effort: warm ? null : effort,
+      assisted: assisted,
+      control: control && !clearControl,
+      note: note.text.trim(),
+      at: old?.at,
+    );
+  }
+
+  bool canControlLeg(Entry entry) =>
+      entry.equipment.isNotEmpty &&
+      sportLoad(widget.move, entry, version: 4).grams != null;
 
   void changeUnit(bool value) {
     if (value == lb) return;
@@ -139,40 +198,124 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
       _reportInputError(weight, 'Проверьте вес перед сменой единицы');
       return;
     }
+    final max = stackMax;
+    if (stack.text.trim().isNotEmpty && (max == null || max == 0)) {
+      _reportInputError(stack, 'Проверьте предел стека перед сменой единицы');
+      return;
+    }
     setState(() {
       lb = value;
-      if (weight.text.isNotEmpty) weight.text = mass(g, lb);
+      if (weight.text.isNotEmpty) {
+        weight.text = original?.lb == lb ? original!.raw : mass(g, lb);
+      }
+      if (max != null) stack.text = mass(max, lb);
       error = null;
     });
+  }
+
+  // The goal preview and both submit buttons use precisely the same checks.
+  (TextEditingController, String)? invalid(Entry entry) {
+    final raw = weight.text.trim();
+    if (plateNumber) {
+      if (!RegExp(r'^[0-9]{1,9}$').hasMatch(raw) || int.tryParse(raw) == 0) {
+        return (weight, 'Введите целый номер плиты от 1 до 999 999 999');
+      }
+    } else if (format != Format.time) {
+      if (raw.isEmpty) {
+        return (
+          weight,
+          switch (format) {
+            Format.body => 'Введите 0 или дополнительный вес',
+            Format.assist => 'Укажите вес помощи',
+            _ => 'Укажите вес',
+          },
+        );
+      }
+      if (load == null) {
+        final parsed = double.tryParse(raw.replaceAll(',', '.'));
+        if (parsed != null &&
+            parsed.isFinite &&
+            parsed * (lb ? pound : 1000) > 2000000) {
+          return (weight, 'Максимальный вес — ${display(2000000)}');
+        }
+        return (weight, 'Проверьте вес');
+      }
+      if (entry.g == 0 && format != Format.body) {
+        return (weight, 'Вес должен быть больше 0');
+      }
+    }
+    final timed = format.timed;
+    if (count.text.trim().isEmpty) {
+      return (
+        count,
+        timed ? 'Укажите время в секундах' : 'Укажите число повторений',
+      );
+    }
+    if (!RegExp(r'^[0-9]+$').hasMatch(count.text.trim())) {
+      return (
+        count,
+        timed ? 'Укажите целое число секунд' : 'Укажите целое число повторений',
+      );
+    }
+    if (quantity > (timed ? 86400 : 10000) ||
+        int.tryParse(count.text.trim()) == null) {
+      return (
+        count,
+        timed ? 'Максимум 86 400 секунд' : 'Максимум 10 000 повторений',
+      );
+    }
+    if (quantity <= 0) {
+      return (
+        count,
+        timed
+            ? 'Время должно быть больше 0'
+            : 'Число повторений должно быть больше 0',
+      );
+    }
+    if (stack.text.trim().isNotEmpty &&
+        (stackMax == null || stackMax == 0 || stackMax! < entry.g)) {
+      return legInput && stackInput
+          ? (
+              stack,
+              'Укажите предел не меньше рабочего веса или оставьте поле пустым.',
+            )
+          : (
+              weight,
+              'Вес превышает предел стека. Уточните предел и вариант в ELO 4.0.',
+            );
+    }
+    if (!entry.valid(format)) {
+      return (count, 'Для контроля нужны вес и 1–10 повторов');
+    }
+    if (legInput &&
+        control &&
+        entry.equipment.isEmpty &&
+        legVariants[id]!.contains(variant)) {
+      return (
+        equipment,
+        id == 'bridge'
+            ? 'Назовите снаряд для сравнения'
+            : 'Назовите тренажёр для сравнения',
+      );
+    }
+    return null;
   }
 
   Future<void> commit({bool remove = false}) async {
     if (busy) return;
     FocusScope.of(context).unfocus();
-    final entry = readEntry();
-    if (!remove &&
-        store.sport != null &&
-        format == Format.body &&
-        sportLifts.containsKey(widget.move.ex.id) &&
-        weight.text.trim().isEmpty) {
-      _reportInputError(weight, 'Укажите добавочный вес. Без груза введите 0.');
-      return;
+    var entry = readEntry();
+    if (!remove) {
+      if (invalid(entry) case final problem?) {
+        _reportInputError(problem.$1, problem.$2);
+        return;
+      }
     }
-    if (!remove && !entry.valid(format)) {
-      final invalidWeight =
-          load == null ||
-          (entry.g == 0 && format != Format.body && format != Format.time);
-      _reportInputError(
-        invalidWeight ? weight : count,
-        control && entry.legacyStrength
-            ? 'Для контроля нужны вес и 1–10 повторов'
-            : invalidWeight
-            ? 'Проверьте вес. Максимум — ${display(2000000)}'
-            : format.timed
-            ? 'Введите от 1 до 86 400 целых секунд'
-            : 'Введите от 1 до 10 000 целых повторов',
-      );
-      return;
+    if (control &&
+        legVariants.containsKey(id) &&
+        entry.g != widget.initial?.g &&
+        !canControlLeg(entry)) {
+      entry = readEntry(clearControl: true);
     }
     if (remove) {
       if (!await confirm(context, 'Удалить подход?', yes: 'Удалить') ||
@@ -203,11 +346,13 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
 
   Widget numberPanel() => LayoutBuilder(
     builder: (context, bounds) {
-      final loadName = switch (format) {
-        Format.body => 'Доп. вес',
-        Format.assist => 'Помощь',
-        _ => 'Вес',
-      };
+      final loadName = plateNumber
+          ? '№ плиты'
+          : switch (format) {
+              Format.body => 'Доп. вес',
+              Format.assist => 'Помощь',
+              _ => 'Вес',
+            };
       final countName = format.timed ? 'Секунды' : 'Повторения';
       final hasLoad = format != Format.time;
       // The 402 dp design uses a more rounded panel and full-size circles.
@@ -270,20 +415,28 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     required double diameter,
     required TextStyle style,
   }) {
-    final decimal = edit == weight;
+    final plate = edit == weight && plateNumber;
+    final decimal = edit == weight && !plate;
     void adjust(int delta) {
-      final current = decimal ? parse(edit.text) ?? 0 : quantity;
+      final current = decimal
+          ? parse(edit.text) ?? 0
+          : int.tryParse(edit.text.trim(), radix: 10) ?? 0;
       final next = current + delta;
       if (next < 0) return;
       final value = decimal ? numText(next, 3) : '$next';
       if (decimal
           ? grams(value, lb) == null
-          : next > (format.timed ? 86400 : 10000)) {
+          : next >
+                (plate
+                    ? 999999999
+                    : format.timed
+                    ? 86400
+                    : 10000)) {
         return;
       }
       setState(() {
         edit.text = value;
-        error = null;
+        amountChanged(edit);
       });
     }
 
@@ -355,6 +508,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                   label: name,
                   child: TextField(
                     controller: edit,
+                    focusNode: edit == weight ? weightFocus : null,
                     keyboardType: TextInputType.numberWithOptions(
                       decimal: decimal,
                     ),
@@ -365,13 +519,12 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                       baseOffset: 0,
                       extentOffset: edit.text.length,
                     ),
-                    textInputAction: decimal
+                    textInputAction: edit == weight
                         ? TextInputAction.next
                         : TextInputAction.done,
-                    onChanged: (_) => setState(() => error = null),
+                    onChanged: (_) => setState(() => amountChanged(edit)),
                     decoration: const InputDecoration(
                       contentPadding: EdgeInsets.only(left: 3),
-                      hintText: '0',
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -400,6 +553,162 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     );
   }
 
+  String get legHint => switch (id) {
+    'legpress' =>
+      'Платформа 45°, две ноги. Укажите сумму блинов с обеих сторон без каретки.',
+    'hack' =>
+      'Две ноги, упор спины и плеч в наклонную каретку. Только блины с двух сторон.',
+    'bridge' =>
+      'Плечи и стопы на полу. Только внешний вес на тазу, включая гриф штанги.',
+    'legcurl' => 'Лёжа, двумя ногами. Укажите вес на одном общем стеке.',
+    _ => 'Сидя, двумя ногами. Укажите вес на одном общем стеке.',
+  };
+
+  Future<void> chooseVariant({bool massOnly = false}) async {
+    FocusScope.of(context).unfocus();
+    final selected = await sheet<String>(
+      context,
+      'Как записан вес',
+      (c, _) => [
+        label(legHint),
+        gap(Space.small),
+        for (final option in [
+          ...legVariants[id]!,
+          if (!massOnly && isLegStack(id)) 'plateNumber',
+          if (!massOnly) 'other',
+        ])
+          item(
+            variantName(option),
+            () => close(c, option),
+            sub: diary.current == null
+                ? null
+                : switch (option) {
+                    'plateNumber' => 'Вес плиты неизвестен · без оценки силы',
+                    'other' => 'Сохранить в дневнике без оценки силы',
+                    _ => null,
+                  },
+            tail: option == variant
+                ? const Icon(Icons.check_rounded, color: orange)
+                : null,
+          ),
+        if (variant != null && !massOnly)
+          item('Снять подтверждение', () => close(c, 'clear')),
+      ],
+    );
+    if (!mounted || selected == null || selected == variant) return;
+    setState(() {
+      // A plate index is not a mass, even if the two numbers look plausible.
+      if (plateNumber != (selected == 'plateNumber')) {
+        weight.clear();
+        original = null;
+      }
+      variant = selected == 'clear' ? null : selected;
+      if (!stackInput) stack.clear();
+      removeControl();
+      error = null;
+    });
+    if (massOnly) weightFocus.requestFocus();
+  }
+
+  String variantName(String option) => option == 'floorBar20'
+      ? 'Штанга · гриф ${display(20000)}'
+      : legVariantLabels[option] ?? 'Неизвестный вариант';
+
+  Iterable<Widget> legDetails(Entry entry) sync* {
+    final confirmed = legVariants[id]!.contains(variant);
+    final rated = diary.current != null;
+    final result = sportLoad(widget.move, entry, version: 4);
+    final valid = invalid(entry) == null;
+    final bodyZero =
+        id == 'bridge' && weight.text.trim().isNotEmpty && load == 0;
+    yield gap(Space.small);
+    yield box(
+      item(
+        variant == null
+            ? 'Уточнить вариант'
+            : variant == 'press45Plates'
+            ? '45° · Блины с двух сторон, без каретки'
+            : variantName(variant!),
+        chooseVariant,
+        sub: plateNumber
+            ? entry.inputWeight == null
+                  ? 'Укажите номер плиты'
+                  : 'Плита №${entry.inputWeight}${rated ? ' · без оценки силы' : ''}'
+            : variant == 'other'
+            ? rated
+                  ? 'Подход сохранится без оценки силы.'
+                  : null
+            : variant == 'floorBar20'
+            ? 'Вес вместе с грифом'
+            : confirmed
+            ? null
+            : legHint,
+        color: confirmed ? AppColors.text : orange,
+        horizontalPadding: Space.page,
+      ),
+      padding: 0,
+    );
+    if (plateNumber) {
+      yield TextButton(
+        onPressed: () => chooseVariant(massOnly: true),
+        child: Text('Указать вес в $unit'),
+      );
+    }
+    if (!legVariantLabels.containsKey(variant)) {
+      if (rated && !bodyZero) {
+        yield gap(Space.small);
+        yield label(
+          widget.editing || variant != null
+              ? 'Уточните вариант и способ записи веса'
+              : 'Без подтверждения подход сохранится без оценки силы.',
+        );
+      }
+      if (widget.editing && (id == 'legpress' || id == 'hack')) {
+        yield label(
+          'Если записали вес вместе с кареткой, исправьте его вручную.',
+        );
+      }
+    }
+    if (bodyZero && rated && variant != 'other' && !warm && !assisted) {
+      yield gap(Space.small);
+      yield label('Без груза запишем только повторы');
+    }
+    if (confirmed) {
+      if (rated &&
+          valid &&
+          !warm &&
+          !assisted &&
+          !bodyZero &&
+          variant == 'floorBar20') {
+        yield gap(Space.small);
+        yield result.grams == null
+            ? label('Для рейтинга нужен общий вес от ${display(20000)}')
+            : label(
+                'В зачёт силы · ${display(result.grams!.toInt())}',
+                color: orange,
+              );
+      }
+      if (stackInput) {
+        yield gap(Space.small);
+        yield field(
+          stack,
+          'Предел стека, $unit',
+          number: true,
+          onChange: (_) => setState(() => error = null),
+        );
+        if (_invalid == stack && error != null) {
+          yield Semantics(
+            key: _message,
+            liveRegion: true,
+            child: label(error!, color: red),
+          );
+        } else {
+          yield label('Необязательно. Поможет проверить доступность цели.');
+        }
+      }
+    }
+  }
+
   Iterable<Widget> loadDetails(EloExercise rule) sync* {
     String divided(int divisor) {
       final value = load! / divisor / (lb ? pound : 1000);
@@ -407,32 +716,41 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     }
 
     if (rule.cable) {
-      yield heading('Маркировка блока', '', top: Space.small);
+      yield heading('Где указан вес?', '', top: Space.small);
       yield choices(
         {for (final c in Cable.values) c: c.title},
         cable,
         (value) => setState(() {
           cable = value;
-          if (cable == Cable.unknown) control = false;
+          if (cable == Cable.unknown) removeControl();
         }),
       );
       yield gap(Space.small);
       if (cable == Cable.unknown) {
         yield label(
-          diary.usesSport
-              ? 'Укажите передачу одного стека или нагрузку на рукояти. При неизвестной схеме подход останется в дневнике без оценки силы.'
-              : 'Без маркировки подход сохранится без ELO.',
+          diary.current != null
+              ? 'Запишем в дневник без оценки силы'
+              : 'Запишем в дневник',
         );
       } else if ((load ?? 0) > 0) {
         yield label('На рукояти · ${divided(cable.divisor!)}');
       }
+      yield ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Как узнать?'),
+        expandedAlignment: Alignment.centerLeft,
+        children: [
+          label(
+            'Проверьте маркировку на тренажёре или схему у стека. При передаче 2:1 40 кг по плитам дают 20 кг на рукояти.'
+            '${rule.perSide ? '' : ' Для общей рукояти или каната введите вес один раз.'}',
+          ),
+        ],
+      );
       if (rule.id == 'cross') {
         yield label(
           'Введите меньший вес на одну сторону. При разной передаче выберите '
           '«На рукояти» и укажите меньшую нагрузку после пересчёта.',
         );
-      } else if (!rule.perSide) {
-        yield label('Для общей рукояти или каната введите вес один раз.');
       }
     } else if (rule.pair) {
       yield gap(Space.small);
@@ -441,9 +759,6 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
             ? 'Вес пары · по ${divided(2)} на гантель'
             : 'Введите суммарный вес двух гантелей.',
       );
-    } else if (rule.body) {
-      yield gap(Space.small);
-      yield label('Укажите только дополнительный груз. Без груза оставьте 0.');
     } else if (rule.id == 'dbrow') {
       yield gap(Space.small);
       yield label('Введите вес одной гантели.');
@@ -459,118 +774,53 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
         value: bothSides,
         onChanged: (v) => setState(() {
           bothSides = v!;
-          if (!bothSides) control = false;
+          if (!bothSides) removeControl();
         }),
       );
     }
   }
 
-  Widget effortSelector() {
-    final selected = warm ? -1 : effort?.index ?? -2;
-    Widget option(int index, String name) {
-      final active = selected == index;
-      return Semantics(
-        selected: active,
-        inMutuallyExclusiveGroup: true,
-        child: TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 48),
-            backgroundColor: active ? orange.withValues(alpha: .21) : null,
-            foregroundColor: active ? orange : AppColors.text,
-            side: active ? const BorderSide(color: orange, width: .8) : null,
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed: () => setState(() {
-            warm = index == -1 && !warm;
-            if (warm) control = false;
-            effort = index < 0 || index == effort?.index
-                ? null
-                : Effort.values[index];
-            error = null;
-          }),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (active) ...[const Icon(Icons.check_rounded), gap(5)],
-              Flexible(
-                child: Text(
-                  name,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final vertical = MediaQuery.textScalerOf(context).scale(16) > 20;
-    return box(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          option(-1, 'Разминка'),
-          const Divider(),
-          if (vertical)
-            for (final e in Effort.values) option(e.index, e.title)
-          else
-            for (int r = 0; r < 2; r++) ...[
-              if (r > 0) const Divider(),
-              IntrinsicHeight(
-                child: Row(
-                  children: [
-                    for (final e in Effort.values.skip(2 * r).take(2)) ...[
-                      if (e.index.isOdd) const VerticalDivider(width: 6),
-                      Expanded(child: option(e.index, e.title)),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-        ],
-      ),
-      padding: 4,
-      colors: AppColors.calendarGradient,
-    );
-  }
-
-  Widget metrics(Entry entry, {required bool compact}) {
-    final valid = entry.valid(format);
+  Widget metrics(Entry entry, {required bool valid}) {
     final best = entry.best;
-    final result = valid && best != null ? display(best) : '—';
     final volume = valid && !warm ? display(entry.g * entry.reps) : '—';
+    final name = cable == Cable.unknown ? 'Тоннаж' : 'Тоннаж по записи';
+    const estimateTitle = 'Максимум на 1 повтор';
+    final result = valid && best != null
+        ? '≈ ${numText(best / (lb ? pound : 1000), 1)} $unit'
+        : '—';
     return contentPanel(
-      padding: EdgeInsets.symmetric(
+      padding: const EdgeInsets.symmetric(
         horizontal: Space.page,
-        vertical: compact ? 7 : Space.field,
+        vertical: Space.small,
       ),
-      radius: 15,
-      child: format == Format.weight
-          ? LayoutBuilder(
+      child: format.timed
+          ? metricCell(
+              'Время',
+              entry.seconds < 3600
+                  ? clock(entry.seconds).substring(3)
+                  : '${entry.seconds ~/ 3600}${clock(entry.seconds).substring(2)}',
+            )
+          : format == Format.body
+          ? metricCell('Дополнительный вес × повторы', volume)
+          : LayoutBuilder(
               builder: (context, bounds) {
-                final left = metricCell('Тоннаж', volume);
-                final right = metricCell('Расчётный 1ПМ', result);
+                final left = metricCell(name, volume);
+                final right = metricCell(estimateTitle, result);
                 final column = (bounds.maxWidth - 28) / 2;
                 const style = TextStyle(
                   fontSize: 21,
                   fontWeight: FontWeight.w700,
                   fontFeatures: digits,
                 );
-                if (textWidth(
-                          context,
-                          'Расчётный 1ПМ',
-                          const TextStyle(fontSize: 14),
-                        ) >
-                        column ||
-                    textWidth(context, volume, style) > column ||
-                    textWidth(context, result, style) > column) {
+                if ([estimateTitle, name].any(
+                      (s) =>
+                          textWidth(context, s, const TextStyle(fontSize: 14)) >
+                          column,
+                    ) ||
+                    [
+                      result,
+                      volume,
+                    ].any((s) => textWidth(context, s, style) > column)) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -582,29 +832,171 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                 }
                 return split(left, right);
               },
-            )
-          : metricCell(
-              format.timed ? 'Время' : 'Повторения',
-              !valid
-                  ? '—'
-                  : format.timed
-                  ? clock(entry.seconds)
-                  : '${entry.reps}',
             ),
     );
   }
+
+  String comparison(Entry input) {
+    final session = widget.session;
+    final day = session?.day ?? today();
+    final period = diary.periods
+        .where(
+          (p) =>
+              p.day <= day &&
+              (p.day < day || p.at <= (session?.completedAt ?? nowMs())),
+        )
+        .lastOrNull;
+    for (final previous in diary.previousMoves(
+      widget.move.ex,
+      day,
+      session?.start ?? nowMs(),
+      exclude: session?.id,
+    )) {
+      final w = previous.session;
+      if (w.end == null ||
+          diary.stopped(w.day) ||
+          period != null &&
+              (w.day < period.day ||
+                  w.day == period.day &&
+                      (w.completedAt ?? w.start) < period.at)) {
+        continue;
+      }
+      for (final a in previous.move.sets.reversed) {
+        if (!a.control ||
+            !a.valid(format) ||
+            a.loadVariant != input.loadVariant ||
+            a.equipment.trim() != input.equipment ||
+            a.cable != input.cable) {
+          continue;
+        }
+        if (diary.usesSport &&
+            sportLiftsFor(diary.sportVersion).containsKey(id) &&
+            sportLoad(previous.move, a, version: diary.sportVersion).grams ==
+                null) {
+          continue;
+        }
+        final name = format == Format.body && a.g == 0
+            ? 'Свой вес'
+            : display(a.g);
+        return 'В прошлый раз · ${stamp(w.day)} · $name × ${a.reps}';
+      }
+    }
+    return 'С этим подходом сравним следующий';
+  }
+
+  void revealTechnique() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _techniqueKey.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Iterable<Widget> technique(EloExercise? rule, Entry entry) sync* {
+    final required = legInput && control;
+    final open = required || techniqueOpen;
+    if (!required) {
+      yield ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Техника и инвентарь'),
+        subtitle: label('Для сравнения личных рекордов'),
+        trailing: Icon(open ? Icons.expand_less : Icons.expand_more),
+        onTap: () {
+          setState(() => techniqueOpen = !open);
+          if (!open) revealTechnique();
+        },
+      );
+    }
+    if (open) {
+      final machine = id == 'bridge'
+          ? 'Название снаряда'
+          : 'Название тренажёра';
+      final missing = required && entry.equipment.isEmpty;
+      yield Builder(
+        builder: (c) {
+          final bottom = MediaQuery.paddingOf(c).bottom;
+          return Padding(
+            key: _techniqueKey,
+            padding: EdgeInsets.only(bottom: bottom + Space.small),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: equipment,
+                  textInputAction: TextInputAction.done,
+                  scrollPadding: EdgeInsets.only(
+                    bottom: bottom + Space.section,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: legInput
+                        ? machine
+                        : rule?.cable == true
+                        ? 'Тренажёр, выход, рукоять'
+                        : 'Вариант выполнения',
+                    hintText: rule?.cable == true
+                        ? 'Узкая рукоять'
+                        : id == 'bench'
+                        ? 'С паузой на груди'
+                        : null,
+                  ),
+                  onChanged: (_) => setState(() {
+                    if (_invalid == equipment) error = null;
+                  }),
+                ),
+                if (missing)
+                  Semantics(
+                    key: _invalid == equipment ? _message : null,
+                    liveRegion: true,
+                    child: label(
+                      id == 'bridge'
+                          ? 'Назовите снаряд для сравнения'
+                          : 'Назовите тренажёр для сравнения',
+                      color: orange,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+  }
+
+  Widget submitTarget(Widget child) => Listener(
+    onPointerDown: (event) {
+      if (!busy) widget.onSubmitDown?.call(event.position);
+    },
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
     final exercise = widget.move.ex;
     final rule = eloExercises[exercise.id];
     final entry = readEntry();
-    final allowControl =
+    final valid = invalid(entry) == null;
+    final legReady =
+        legInput &&
+        legVariants[id]!.contains(variant) &&
+        (weight.text.trim().isEmpty ||
+            (load ?? 0) > 0 && (variant != 'floorBar20' || load! >= 20000));
+    final eligible =
+        legReady ||
         entry.legacyStrength && lifts.containsKey(exercise.id) ||
         entry.eloV2 &&
             rule != null &&
             (!rule.cable || cable.divisor != null) &&
             (!rule.perSide || bothSides);
+    final allowControl = eligible && !warm && !assisted;
+    final showControl =
+        allowControl || lostControl || legInput && variant == null;
     final index = workIndex;
     final setNumber = index + 1;
     final goal = widget.move.goalAt(index);
@@ -622,7 +1014,7 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
     final beforeDetails =
         entry.eloV2 && (rule?.cable == true || rule?.perSide == true);
     final commentFirst =
-        size.height - MediaQuery.viewPaddingOf(context).vertical < 740 ||
+        size.height - MediaQuery.viewPaddingOf(context).vertical < 790 ||
         textWidth(context, exercise.name, titleStyle) >
             size.width - 2 * (Space.page + Space.inset);
     final comment = TextField(
@@ -668,19 +1060,34 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                             'Цель $goal ${format.timed ? 'с' : 'повт.'}',
                         ].join('  ·  '),
                       ),
-                      if (goal > 0 && !warm)
-                        label(
-                          '${entry.valid(format) ? quantity : '—'} / $goal${format.timed ? ' с' : ''}',
-                          color: quantity >= goal ? green : muted,
+                      if (goal > 0 && !warm && valid)
+                        Semantics(
+                          label: quantity >= goal ? 'Цель достигнута' : null,
+                          child: label(
+                            '$quantity из $goal${format.timed ? ' с' : ''}',
+                            color: quantity >= goal ? green : muted,
+                          ),
                         ),
                     ],
                   ),
                 ),
                 gap(compact ? 8 : 15),
                 numberPanel(),
+                if (format.timed && valid) ...[
+                  gap(Space.small),
+                  metrics(entry, valid: true),
+                ],
+                if (format == Format.body &&
+                    load == 0 &&
+                    weight.text.trim().isNotEmpty &&
+                    !(id == 'bridge' && legInput && diary.current != null)) ...[
+                  gap(Space.small),
+                  label('0 — без груза'),
+                ],
+                if (legInput) ...legDetails(entry),
                 if (beforeDetails) ...[gap(Space.small), comment],
                 if (rule != null)
-                  if (entry.eloV2 || diary.sportVersion == 3)
+                  if (entry.eloV2 || diary.usesSport && diary.current != null)
                     ...loadDetails(rule)
                   else ...[
                     gap(Space.small),
@@ -688,13 +1095,33 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                       'Этот подход сохранит прежние правила рейтинга. ELO 2.0 действует для новых подходов.',
                     ),
                   ],
-                heading(
-                  'Усилие',
-                  'Один вариант',
-                  top: compact ? Space.small : Space.page,
+                EffortSelector(
+                  warm: warm,
+                  effort: effort,
+                  onPick: (level) => setState(() {
+                    warm = level == null && !warm;
+                    if (warm) removeControl();
+                    effort = effort == level ? null : level;
+                    error = null;
+                  }),
                 ),
-                effortSelector(),
-                if (!compact) gap(5),
+                if (!beforeDetails && (commentFirst || format.timed)) ...[
+                  gap(Space.small),
+                  comment,
+                ],
+                if ((format == Format.weight && !plateNumber) ||
+                    (format == Format.body &&
+                        entry.g > 0 &&
+                        valid &&
+                        !warm)) ...[
+                  gap(Space.small),
+                  metrics(entry, valid: valid),
+                ],
+                if (!beforeDetails && !commentFirst && !format.timed) ...[
+                  gap(Space.small),
+                  comment,
+                ],
+                if (!compact && !format.timed) gap(5),
                 if (!format.timed && format != Format.assist)
                   CheckboxListTile(
                     visualDensity: compact ? VisualDensity.compact : null,
@@ -704,53 +1131,45 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                     value: assisted,
                     onChanged: (v) => setState(() {
                       assisted = v!;
-                      if (assisted) control = false;
+                      if (assisted) removeControl();
                       error = null;
                     }),
                   ),
-                if (!compact) gap(9),
-                if (!beforeDetails && commentFirst) ...[
-                  gap(Space.small),
-                  comment,
-                  gap(Space.section),
-                ],
-                metrics(entry, compact: compact && !commentFirst),
-                if (!beforeDetails && !commentFirst) ...[
-                  gap(compact ? Space.small : Space.field),
-                  comment,
-                ],
-                if (allowControl && !warm && !assisted)
+                if (showControl)
                   CheckboxListTile(
+                    visualDensity: compact ? VisualDensity.compact : null,
                     controlAffinity: ListTileControlAffinity.leading,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Контрольный подход'),
-                    subtitle: const Text('Сопоставим с прошлой проверкой силы'),
-                    value: control,
-                    onChanged: (v) => setState(() {
-                      control = v!;
-                      error = null;
-                    }),
+                    subtitle: !allowControl
+                        ? label(
+                            assisted
+                                ? 'С помощью контроль недоступен'
+                                : warm
+                                ? 'Разминка не участвует в контроле'
+                                : legInput && variant == null
+                                ? 'Уточните вариант для контроля'
+                                : 'Контроль недоступен при этих условиях',
+                          )
+                        : control && (!legInput || entry.equipment.isNotEmpty)
+                        ? label(comparison(entry))
+                        : null,
+                    value: control && allowControl,
+                    onChanged: !allowControl
+                        ? null
+                        : (v) {
+                            setState(() {
+                              control = v!;
+                              lostControl = false;
+                              error = null;
+                            });
+                            if (control && legInput) revealTechnique();
+                          },
                   ),
-
-                if (rule != null && entry.eloV2)
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    initiallyExpanded: entry.equipment.isNotEmpty,
-                    title: const Text('Техника и инвентарь'),
-                    subtitle: label('Для сравнения личных рекордов'),
-                    children: [
-                      TextField(
-                        controller: equipment,
-                        textInputAction: TextInputAction.done,
-                        decoration: InputDecoration(
-                          labelText: rule.cable
-                              ? 'Тренажёр, выход, рукоять'
-                              : 'Вариант выполнения',
-                        ),
-                      ),
-                      gap(Space.small),
-                    ],
-                  ),
+                if (legInput && control && eligible) ...technique(rule, entry),
+                if ((rule != null && entry.eloV2 || legInput) &&
+                    !(legInput && control && eligible))
+                  ...technique(rule, entry),
                 if (widget.editing && widget.onDelete != null)
                   TextButton(
                     onPressed: busy ? null : () => commit(remove: true),
@@ -761,10 +1180,12 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
           ],
           topPadding: compact ? 2 : 12,
           actions: [
-            IconButton(
-              tooltip: caption,
-              onPressed: busy ? null : commit,
-              icon: const Icon(Icons.check_rounded, color: orange),
+            submitTarget(
+              IconButton(
+                tooltip: caption,
+                onPressed: busy ? null : commit,
+                icon: const Icon(Icons.check_rounded, color: orange),
+              ),
             ),
           ],
           bottom: Column(
@@ -774,12 +1195,14 @@ class _WorkoutEntryState extends State<WorkoutEntry> {
                 Semantics(liveRegion: true, child: label(error!, color: red)),
                 gap(Space.small),
               ],
-              action(
-                caption,
-                busy ? null : commit,
-                accent: true,
-                icon: widget.editing ? Icons.check : Icons.add,
-                fontSize: 17,
+              submitTarget(
+                action(
+                  caption,
+                  busy ? null : commit,
+                  accent: true,
+                  icon: widget.editing ? Icons.check : Icons.add,
+                  fontSize: 17,
+                ),
               ),
             ],
           ),

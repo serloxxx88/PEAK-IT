@@ -32,10 +32,13 @@ class HomeRating extends StatelessWidget {
   const HomeRating({
     required this.score,
     this.sport,
+    this.panelKey,
     required this.onOpen,
     required this.onStats,
     super.key,
   });
+  static const cornerRadius = 20.0;
+  final GlobalKey? panelKey;
   final Score? score;
   final SportScore? sport;
   final VoidCallback onOpen, onStats;
@@ -63,10 +66,20 @@ class HomeRating extends StatelessWidget {
       final amount = elo != null
           ? grouped(elo)
           : current == null
-          ? 'Включить рейтинг'
+          ? 'Настроить рейтинг'
           : 'Собрано ${current.collected} из 4';
-      final caption = current == null
-          ? 'Укажите массу и группу'
+      final day = today();
+      final until = current == null && score == null
+          ? null
+          : diary.breaks.entries
+                .where((e) => e.key <= day && e.value >= day)
+                .firstOrNull
+                ?.value;
+      final end = until == null ? null : date(until);
+      final caption = end != null
+          ? 'Пауза по ${end.day} ${const ["янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек."][end.month - 1]}'
+          : current == null
+          ? 'Вес и группа для расчёта'
           : 'Силовые направления';
       final hint = Text(
         caption,
@@ -136,12 +149,17 @@ class HomeRating extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: margin),
         child: box(
           Stack(
+            key: panelKey,
             children: [
               Semantics(
                 button: true,
                 label: elo == null
-                    ? '$amount. $caption'
-                    : 'Рейтинг $amount ELO, уровень $rank. ${elo.caption}${delta == 0 ? '' : '. Последнее изменение в истории ${signed(delta)} ELO'}',
+                    ? '$amount. $caption${current == null
+                          ? ". Мужская или женская группа"
+                          : current.collected == 3
+                          ? ". Осталось направление · ${current.directions[current.leaders.indexOf(null)]}"
+                          : ""}'
+                    : 'Рейтинг $amount ELO, уровень $rank. ${end != null ? caption : elo.caption}${delta == 0 ? '' : '. Последнее изменение в истории ${signed(delta)} ELO'}',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onOpen,
@@ -211,7 +229,9 @@ class HomeRating extends StatelessWidget {
                           ),
                         Padding(
                           padding: EdgeInsets.fromLTRB(inset, 0, inset, 13),
-                          child: elo != null
+                          child: elo != null && end != null
+                              ? hint
+                              : elo != null
                               ? _LevelScale(elo, gap: narrow ? 6 : 11)
                               : current == null
                               ? hint
@@ -220,7 +240,12 @@ class HomeRating extends StatelessWidget {
                                     Expanded(flex: 2, child: hint),
                                     gap(),
                                     Expanded(
-                                      child: divisions(4, current.collected),
+                                      child: divisions(
+                                        4,
+                                        current.collected,
+                                        filled: (i) =>
+                                            current.leaders[i] != null,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -250,8 +275,8 @@ class HomeRating extends StatelessWidget {
           ),
           key: const ValueKey('rating-glass'),
           padding: 0,
-          colors: AppColors.ratingGradient,
-          radius: 20,
+          gradient: AppColors.softLight,
+          radius: cornerRadius,
         ),
       );
     },

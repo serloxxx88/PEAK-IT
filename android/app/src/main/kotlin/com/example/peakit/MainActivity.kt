@@ -114,7 +114,10 @@ class MainActivity : FlutterActivity() {
         bench = BenchPlayback(this, engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "peakit/local").setMethodCallHandler { call, result ->
             when (call.method) {
-                "appVersion" -> result.success("${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}")
+                "appVersion" -> result.success(
+                    if (BuildConfig.LOCAL_QA) BuildConfig.VERSION_NAME
+                    else "${BuildConfig.VERSION_NAME} · сборка ${BuildConfig.VERSION_CODE}"
+                )
                 "currentProfile" -> async(result) { profiles.current() }
                 "profileSalt" -> async(result) { profiles.salt(call.arguments as String) }
                 "verifyProfile" -> async(result) {

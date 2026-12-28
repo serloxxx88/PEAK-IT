@@ -68,7 +68,7 @@ void main() {
         await tap('Продолжить без аккаунта');
         await tap('Выбрать копию');
         expect(active, isFalse);
-        await tap('Заменить');
+        await tap('Заменить дневник');
         expect(active, retry);
         if (!retry) {
           expect(meta, 'broken');
@@ -162,18 +162,21 @@ void main() {
         expect(meta, '{broken');
       } else {
         await tap('Восстановить из копии');
-        expect(find.text('Заменить'), findsNothing);
+        expect(find.text('Заменить дневник'), findsNothing);
         bytes = backup(copy);
         await tap('Восстановить из копии');
         expect(find.textContaining('Из копии'), findsOneWidget);
+        expect(find.text('Текущий дневник не читается'), findsOneWidget);
+        expect(find.text('Аккаунт на этом телефоне · Runner'), findsOneWidget);
+        expect(find.text('Логин не изменится'), findsOneWidget);
         await tap('Отмена');
         expect(attempts, 0);
         await tap('Восстановить из копии');
-        await tap('Заменить');
+        await tap('Заменить дневник');
         expect(meta, '{broken');
         expect(store.error, isNotNull);
         await tap('Вернуть предыдущий дневник');
-        await tap('Заменить');
+        await tap('Заменить дневник');
         expect(attempts, 2);
         expect(store.error, isNull);
         expect(diary.name, copy.name);

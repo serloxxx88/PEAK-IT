@@ -7,7 +7,9 @@ import 'training.dart';
 class SportDayEvent {
   final Day day;
   final String reason;
-  final int nominal, personalDelta, seasonDelta, personal, season;
+  final int nominal, personalNominal;
+  final int personalDelta, seasonDelta, personal, season;
+  int get seasonNominal => credit == null ? nominal : 0;
   final EloCredit? credit;
   final TrainingDay? reward;
 
@@ -15,6 +17,7 @@ class SportDayEvent {
     this.day,
     this.reason,
     this.nominal,
+    this.personalNominal,
     this.personalDelta,
     this.seasonDelta,
     this.personal,
@@ -33,12 +36,20 @@ class SeasonArchive {
 
 /// Replay in diary order. A category change can split one day in two.
 class SportDays {
+  SportDays({this.v4 = false});
+
+  final bool v4;
   final log = <SportDayEvent>[];
   final archives = <SeasonArchive>[];
+  // Keep the final state of a date, including days split across categories.
+  final Map<Day, TrainingDay> daily = {};
   final _covered = Queue<Day>();
   Day? _start;
   late Day _nextQuarter;
-  int personal = 0, season = 0, earned = 0, lost = 0;
+  int personal = 0, season = 0;
+  int personalEarned = 0, personalLost = 0, seasonEarned = 0, seasonLost = 0;
+  int get earned => seasonEarned;
+  int get lost => v4 ? seasonLost : personalLost;
   TrainingDay? training;
 
   int get coverage => _covered.length;
@@ -73,11 +84,19 @@ class SportDays {
     final ds = max(-season, seasonChange);
     personal += dp;
     season += ds;
+    if (reward != null) {
+      personalEarned += dp;
+      seasonEarned += ds;
+    } else if (nominal < 0 && credit == null) {
+      personalLost -= dp;
+      seasonLost -= ds;
+    }
     log.add(
       SportDayEvent._(
         day,
         reason,
         nominal,
+        reward == null ? nominal : personalChange,
         dp,
         ds,
         personal,
@@ -103,6 +122,7 @@ class SportDays {
     required bool missed,
     required List<EloCredit> credits,
     required bool newPeriod,
+    SplitDecision? split,
   }) {
     final start = _start;
     if (start == null) {
@@ -125,35 +145,48 @@ class SportDays {
       _open(day);
     }
 
+    final previous = training;
     final result = TrainingDay.settle(
       day: day,
-      previous: training,
+      previous: previous,
       streak: streak,
       sets: sets,
       planned: planned,
       passed: passed,
       missed: missed,
+      split: v4 ? split : null,
     );
     training = result;
-    if (result.qualified) {
-      seed(day);
-    } else {
-      _trim(day);
+    if (v4 && (result.sets > 0 || result.planned)) daily[day] = result;
+    if (!v4) {
+      if (result.qualified) {
+        seed(day);
+      } else {
+        _trim(day);
+      }
     }
     final reward = result.reward;
-    if (reward > 0) {
-      final reason = result.consecutive
-          ? 'Дни подряд · бонусная серия сброшена'
-          : result.passed
-          ? 'Выполнен $streak-й план в серии'
-          : 'Тренировка · ${workingSets(result.sets)}';
-      _record(day, reason, reward, reward, reward, reward: result);
-      earned += reward;
+    // A plan after a free workout can still pay the full personal amount,
+    // even when a previous period already paid the entire seasonal reward.
+    final personalReward = v4
+        ? result.personalRewardV4 -
+              (previous?.day == day ? previous!.personalRewardV4 : 0)
+        : reward;
+    if (reward > 0 || personalReward > 0) {
+      final reason = switch ((result.consecutive, result.passed)) {
+        (_, true) when result.split != null => 'План выполнен',
+        (_, false) when result.split != null =>
+          'Тренировка · ${workingSets(result.sets)}',
+        (true, true) when v4 => 'План выполнен · дни подряд без бонуса',
+        (true, _) => 'Дни подряд · бонусная серия сброшена',
+        (_, true) => 'Выполнен $streak-й план в серии',
+        _ => 'Тренировка · ${workingSets(result.sets)}',
+      };
+      _record(day, reason, reward, personalReward, reward, reward: result);
     }
     final penalty = result.penalty;
     if (penalty > 0) {
       _record(day, 'Пропуск №${-streak}', -penalty, -penalty, -penalty);
-      lost -= log.last.personalDelta;
     }
     for (final credit in credits) {
       final reason = credit.points < 0

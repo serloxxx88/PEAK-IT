@@ -94,7 +94,6 @@ class _BackgroundSettingsState extends State<BackgroundSettings> {
   Widget build(BuildContext context) => _AppearanceEditor(
     title: 'Фон',
     background: draft,
-    glass: diary.glass,
     onSave: draft == diary.background
         ? null
         : (journal) => journal.background = draft,
@@ -126,48 +125,49 @@ class GlassSettings extends StatefulWidget {
 class _GlassSettingsState extends State<GlassSettings> {
   GlassPreferences draft = diary.glass;
 
-  Widget control(String name, int value, ValueChanged<int> update) => Column(
-    children: [
-      SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 6,
-          runSpacing: Space.inset,
-          children: [
-            Text(
-              name,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+  Widget control(String name, int value, ValueChanged<int> update) {
+    void change(int v) {
+      if (v != value) setState(() => update(v));
+    }
+
+    return Semantics(
+      container: true,
+      slider: true,
+      enabled: true,
+      excludeSemantics: true,
+      label: name,
+      value: '$value %',
+      increasedValue: value < 100 ? '${value + 1} %' : null,
+      decreasedValue: value > 0 ? '${value - 1} %' : null,
+      onIncrease: value < 100 ? () => change(value + 1) : null,
+      onDecrease: value > 0 ? () => change(value - 1) : null,
+      child: Column(
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 6,
+              runSpacing: Space.inset,
+              children: [
+                label(name, size: 16, color: AppColors.text),
+                label('$value %', size: 16, bold: true, color: AppColors.text),
+              ],
             ),
-            Text(
-              '$value %',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      ),
-      SizedBox(
-        height: kMinInteractiveDimension,
-        child: Semantics(
-          label: name,
-          child: Slider(
-            key: ValueKey(name),
-            max: 100,
-            value: value.toDouble(),
-            semanticFormatterCallback: (v) => '${v.round()} %',
-            onChanged: (v) {
-              if (v.round() != value) setState(() => update(v.round()));
-            },
           ),
-        ),
+          SizedBox(
+            height: kMinInteractiveDimension,
+            child: Slider(
+              key: ValueKey(name),
+              max: 100,
+              value: value.toDouble(),
+              onChanged: (v) => change(v.round()),
+            ),
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -176,8 +176,7 @@ class _GlassSettingsState extends State<GlassSettings> {
     final (:brightness, :transparency, :blur) = draft;
     return _AppearanceEditor(
       title: 'Liquid Glass',
-      showPreviewFirst: true,
-      background: AppBackground.mountain,
+      background: AppBackground.black,
       glass: draft,
       onSave: draft == diary.glass ? null : (journal) => journal.glass = draft,
       controls: [
@@ -231,7 +230,7 @@ class _GlassSettingsState extends State<GlassSettings> {
         label(
           contrast
               ? 'Включена высокая контрастность. Эффекты станут видны после её отключения.'
-              : 'Размытие меняет фон панели и всплывающих окон. Выберите 0 %, чтобы его отключить.',
+              : 'Прозрачность меняет плотность стекла. При размытии 0 % фон остаётся резким.',
           size: 14,
         ),
         gap(compact ? 10 : 24),
@@ -254,23 +253,21 @@ class _GlassSettingsState extends State<GlassSettings> {
   }
 }
 
-/// Both editors keep a local draft and use the same live dock preview.
+/// Both editors keep a local draft. Only Liquid Glass previews the dock.
 class _AppearanceEditor extends StatefulWidget {
   const _AppearanceEditor({
     required this.title,
     required this.background,
-    required this.glass,
+    this.glass,
     required this.onSave,
     required this.controls,
-    this.showPreviewFirst = false,
   });
 
   final String title;
   final AppBackground background;
-  final GlassPreferences glass;
+  final GlassPreferences? glass;
   final void Function(Journal)? onSave;
   final List<Widget> controls;
-  final bool showPreviewFirst;
 
   @override
   State<_AppearanceEditor> createState() => _AppearanceEditorState();
@@ -301,120 +298,93 @@ class _AppearanceEditorState extends State<_AppearanceEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !saving,
-    child: PeakScaffold(
-      previewBackground: widget.showPreviewFirst
-          ? AppBackground.black
-          : widget.background,
-      appBar: AppBar(
-        title: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.title)),
-        actions: [
-          TextButton(
-            onPressed: saving ? null : save,
-            child: const Text('Готово', style: TextStyle(fontSize: 16)),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final bottom = MediaQuery.paddingOf(context).bottom;
-            if (widget.showPreviewFirst) {
-              final compact = MediaQuery.sizeOf(context).height < 840;
-              return AbsorbPointer(
-                absorbing: saving,
-                child: ListView(
-                  padding: EdgeInsets.only(bottom: bottom + 18),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        20,
-                        Space.top,
-                        20,
-                        Space.small,
-                      ),
-                      child: title('Предпросмотр'),
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final compact = MediaQuery.sizeOf(context).height < 840;
+    return PopScope(
+      canPop: !saving,
+      child: PeakScaffold(
+        previewBackground: widget.background,
+        appBar: AppBar(
+          title: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.title)),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : save,
+              child: const Text('Готово', style: TextStyle(fontSize: 16)),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: AbsorbPointer(
+            absorbing: saving,
+            child: ListView(
+              padding: widget.glass == null
+                  ? EdgeInsets.only(
+                      top: Space.section,
+                      bottom: bottom + Space.section,
+                    )
+                  : EdgeInsets.only(bottom: bottom + 18),
+              children: [
+                if (widget.glass case final glass?) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      20,
+                      Space.top,
+                      20,
+                      Space.small,
                     ),
-                    SizedBox(
-                      height:
-                          (compact ? 264 : 286) +
-                          LiquidDock.extent(context) -
-                          LiquidDock.height,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          const MountainScene(),
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  AppColors.background,
-                                ],
-                                stops: [.82, 1],
-                              ),
+                    child: title('Предпросмотр'),
+                  ),
+                  SizedBox(
+                    height:
+                        (compact ? 264 : 286) +
+                        LiquidDock.extent(context) -
+                        LiquidDock.height,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        const MountainScene(),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                AppColors.background,
+                              ],
+                              stops: [.82, 1],
                             ),
                           ),
-                          Padding(
-                            padding: EdgeInsets.only(bottom: compact ? 14 : 18),
-                            child: MediaQuery.removePadding(
-                              context: context,
-                              removeBottom: true,
-                              child: GlassStyle(
-                                values: widget.glass,
-                                child: const _GlassPreview(),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    for (final child in widget.controls)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: child,
-                      ),
-                  ],
-                ),
-              );
-            }
-            final inset = bottom + 8 + LiquidDock.extent(context);
-            return GlassStyle(
-              values: widget.glass,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ScrollEdge(
-                    inset: inset,
-                    background: widget.background == AppBackground.black
-                        ? AppColors.background
-                        : null,
-                    child: AbsorbPointer(
-                      absorbing: saving,
-                      child: ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          Space.page,
-                          Space.section,
-                          Space.page,
-                          inset + 32,
                         ),
-                        children: widget.controls,
-                      ),
+                        Padding(
+                          padding: EdgeInsets.only(bottom: compact ? 14 : 18),
+                          child: MediaQuery.removePadding(
+                            context: context,
+                            removeBottom: true,
+                            child: GlassStyle(
+                              values: glass,
+                              child: const _GlassPreview(),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const _GlassPreview(),
                 ],
-              ),
-            );
-          },
+                for (final child in widget.controls)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.page),
+                    child: child,
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Keep the same bottom inset, width and rendering path as the real dock.

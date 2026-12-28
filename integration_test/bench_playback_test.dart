@@ -26,9 +26,9 @@ void main() {
             home: Material(
               child: Center(
                 child: SizedBox(
-                  key: rating,
                   width: sound ? 402 : 320,
                   child: HomeRating(
+                    panelKey: rating,
                     score: score,
                     onOpen: () {},
                     onStats: () {},
@@ -106,6 +106,8 @@ void main() {
       );
       await waitFor(start);
       expect(elapsed.elapsed, greaterThan(const Duration(seconds: 16)));
+      expect(find.text('Майк Ментцер'), findsNothing);
+      expect(find.textContaining('Больше не значит лучше'), findsNothing);
       expect(find.text('решением начать'), findsOneWidget);
       await t.tap(start);
       await t.pumpAndSettle();

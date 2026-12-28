@@ -53,17 +53,23 @@ void main() {
             .color;
       }
 
-      expect(find.text('Повторения'), findsOneWidget);
+      expect(find.text('Повторения'), findsNothing);
+      expect(
+        find.text('Повт.').evaluate().isNotEmpty ||
+            find.textContaining('×').evaluate().isNotEmpty,
+        isTrue,
+      );
       expect(find.text('Повторы'), findsNothing);
       expect(find.text('Разминка'), findsOneWidget);
       expect(band(1), warmUpColor);
       for (final (i, effort) in Effort.values.indexed) {
-        expect(find.text(effort.title), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp(effort.title)), findsWidgets);
         expect(band(i + 2), effortColor(effort));
       }
       expect({for (var i = 1; i <= 5; i++) band(i)}, hasLength(5));
       await tap(row(2));
-      await tap(find.text('Высокое').last);
+      expect(find.text(Effort.low.title), findsOneWidget);
+      await tap(find.byKey(const ValueKey('effort-high')));
       await tap(find.text('Сохранить'));
       expect(band(2), effortColor(Effort.high));
       expect(find.text('Высокое'), findsWidgets);

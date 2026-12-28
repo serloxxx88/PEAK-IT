@@ -2,6 +2,7 @@ import 'dart:math';
 import 'catalog.dart';
 import 'elo_scale.dart';
 import 'journal.dart';
+import 'sport_days.dart';
 import 'training.dart';
 
 export 'training.dart';
@@ -552,20 +553,86 @@ List<Score> replay(
   return scores;
 }
 
-/// Preview replacement by ID without changing the saved session, draft or
-/// schedule. The local date can change while the edit sheet is open.
-({TrainingDay? day, int delta, bool resetNext})? previewTraining(
+typedef RewardChange = ({
+  Day day,
+  int before,
+  int after,
+  int oldPenalty,
+  int penalty,
+  int oldStreak,
+  int streak,
+});
+
+class TrainingPreview {
+  const TrainingPreview(
+    this.day,
+    this.delta,
+    this.personalDelta, {
+    this.resetNext = false,
+    this.changes = const [],
+  });
+
+  final TrainingDay? day;
+  final int delta, personalDelta;
+  final bool resetNext;
+  final List<RewardChange> changes;
+}
+
+// Compare the two complete timelines, including the old date of a move.
+// Empty dates carry the preceding streak. The balance deltas also reflect
+// capped penalties, manual credits, period boundaries and quarter carry.
+TrainingPreview _previewSplit(SportDays before, SportDays after, Day day) {
+  final dates = {...before.daily.keys, ...after.daily.keys}.toList()..sort();
+  final changes = <RewardChange>[];
+  var oldStreak = 0, streak = 0;
+  for (final d in dates) {
+    final old = before.daily[d], next = after.daily[d];
+    oldStreak = old?.streak ?? oldStreak;
+    streak = next?.streak ?? streak;
+    final a = old?.totalReward ?? 0, b = next?.totalReward ?? 0;
+    if (a == b &&
+        (old?.penalty ?? 0) == (next?.penalty ?? 0) &&
+        oldStreak == streak &&
+        old?.splitReason == next?.splitReason &&
+        (old?.passed ?? false) == (next?.passed ?? false)) {
+      continue;
+    }
+    changes.add((
+      day: d,
+      before: a,
+      after: b,
+      oldPenalty: old?.penalty ?? 0,
+      penalty: next?.penalty ?? 0,
+      oldStreak: oldStreak,
+      streak: streak,
+    ));
+  }
+  return TrainingPreview(
+    after.daily[day],
+    after.season - before.season,
+    after.personal - before.personal,
+    changes: changes,
+  );
+}
+
+/// Preview replacement by ID without changing the saved session or schedule.
+TrainingPreview? previewTraining(
   Journal j,
   Json groups,
   Session session,
   int now, {
-  TrainingDay Function(Day, Iterable<Session>?)? sportDay,
+  SportDays Function(Day, Iterable<Session>?)? sportDays,
+  Day? until,
+  bool deleting = false,
 }) {
   final day = session.day;
   final at = session.completedAt ?? (session.end == null ? now : session.start);
-  if ((sportDay == null && day < trainingStart - 1) ||
-      j.stopped(day) ||
-      !j.periods.any((p) => p.day < day || (p.day == day && p.at <= at))) {
+  final eligible =
+      !j.stopped(day) &&
+      j.periods.any((p) => p.day < day || (p.day == day && p.at <= at));
+  final v4 = j.usesV4 && sportDays != null;
+  if ((sportDays == null && day < trainingStart - 1) ||
+      (!eligible && !(v4 && j.history.any((w) => w.id == session.id)))) {
     return null;
   }
   final candidate = Session(
@@ -573,12 +640,26 @@ List<Score> replay(
     session.moves,
     id: session.id,
     plan: session.plan,
+    booking: session.booking,
     start: session.start,
     completedAt: at,
     end: session.end ?? now,
   );
-  final history = [...j.history, candidate];
-  if (sportDay == null && day < trainingStart) {
+  final history = [
+    for (final w in j.history)
+      if (w.id != session.id) w,
+    if (!deleting) candidate,
+  ];
+  if (v4) {
+    final end = until ?? max(today(), day);
+    final result = _previewSplit(
+      sportDays(end, null),
+      sportDays(end, history),
+      day,
+    );
+    return !eligible && result.changes.isEmpty ? null : result;
+  }
+  if (sportDays == null && day < trainingStart) {
     // The last legacy date still changes the first modern day's reward.
     final next = replay(
       j,
@@ -590,10 +671,10 @@ List<Score> replay(
         replay(j, groups, trainingStart).last.training!.consecutive) {
       return null;
     }
-    return (day: null, delta: 0, resetNext: true);
+    return const TrainingPreview(null, 0, 0, resetNext: true);
   }
   TrainingDay through(Day d, [Iterable<Session>? list]) =>
-      sportDay?.call(d, list) ??
+      sportDays?.call(d, list).training ??
       replay(j, groups, d, history: list).last.training!;
   final before = through(day);
   final after = through(day, history);
@@ -603,9 +684,10 @@ List<Score> replay(
       after.qualified &&
       j.history.any((w) => w.day == next && w.id != session.id) &&
       through(next, history).qualified;
-  return (
-    day: after,
-    delta: after.totalReward - before.totalReward,
+  return TrainingPreview(
+    after,
+    after.totalReward - before.totalReward,
+    after.personalRewardV4 - before.personalRewardV4,
     resetNext: resetNext,
   );
 }
@@ -674,6 +756,7 @@ class Totals {
       sets = 0,
       reps = 0,
       elapsed = 0,
+      workSeconds = 0,
       volume = 0,
       weighted = 0,
       weightTime = 0;
@@ -694,7 +777,8 @@ class Totals {
         for (final a in m.work) {
           sets++;
           reps += a.reps;
-          if (m.ex.kind != Format.weight) continue;
+          if (m.ex.kind.timed) workSeconds += a.seconds;
+          if (m.ex.kind != Format.weight || a.g <= 0) continue;
           hasWeight = true;
           volume += a.g * a.reps;
           heaviest = max(heaviest ?? 0, a.g);
@@ -713,7 +797,12 @@ class Totals {
 
 Iterable<Entry> _recordSets(Move move) => move.work.where((a) => !a.assisted);
 
-typedef WeightRecord = ({Exercise exercise, int grams});
+typedef WeightRecord = ({
+  Exercise exercise,
+  int grams,
+  Session session,
+  Entry entry,
+});
 
 /// Journal history is chronological. Prefer the latest lift on a tie.
 WeightRecord? heaviestLift(Iterable<Session> history) {
@@ -724,7 +813,12 @@ WeightRecord? heaviestLift(Iterable<Session> history) {
       if (move.ex.kind != Format.weight) continue;
       for (final entry in _recordSets(move)) {
         if (entry.g > 0 && entry.g >= (best?.grams ?? 0)) {
-          best = (exercise: move.ex, grams: entry.g);
+          best = (
+            exercise: move.ex,
+            grams: entry.g,
+            session: session,
+            entry: entry,
+          );
         }
       }
     }
@@ -738,6 +832,18 @@ class Peak {
   final String type, unit;
   final int value;
   final int? previous, reps;
+  final Entry entry;
+  final String metric;
+  final int load;
+  bool get aggregate => metric == 'Тоннаж';
+  bool includes(Entry set) =>
+      identical(set, entry) ||
+      (aggregate &&
+          !set.warm &&
+          !set.assisted &&
+          _variant(ex, set) == _variant(ex, entry));
+  Object get comparisonKey => (_variant(ex, entry), metric, load, reps);
+  Object get group => (session.id, _variant(ex, entry));
   final bool improved;
   String get label => reps == null ? type : '$type × $reps';
   Peak(
@@ -748,15 +854,24 @@ class Peak {
     this.value,
     this.previous,
     this.reps,
+    this.entry,
+    this.metric,
+    this.load,
   ) : improved = previous != null;
 }
 
-typedef _Variant = (String, Cable, String, bool);
+typedef _Variant = (String, Cable, String, bool, String?);
+
+_Variant _variant(Exercise ex, Entry a) => (
+  ex.id,
+  a.cable,
+  a.equipment,
+  a.bothSides,
+  a.loadVariant == 'plateNumber' ? 'plate:${a.inputWeight}' : a.loadVariant,
+);
 
 List<Peak> records(List<Session> history, {String Function(int)? weight}) {
   final best = <(_Variant, String, int, int?), int>{};
-  _Variant variant(Exercise ex, Entry a) =>
-      (ex.id, a.cable, a.equipment, a.bothSides);
   final result = <Peak>[];
   for (final w in history) {
     final volumes = <_Variant, (Exercise, Entry, int)>{};
@@ -770,7 +885,7 @@ List<Peak> records(List<Session> history, {String Function(int)? weight}) {
       required Entry entry,
     }) {
       // Compare exact loads independently of the unit and display precision.
-      final k = (variant(ex, entry), title, load, reps);
+      final k = (_variant(ex, entry), title, load, reps);
       final initial = ex.kind == Format.body && reps != null ? -1 : 0;
       if (value <= (best[k] ?? initial)) return;
       var label = title;
@@ -780,10 +895,10 @@ List<Peak> records(List<Session> history, {String Function(int)? weight}) {
             ? '$title · помощь $amount'
             : '$title с $amount';
       }
-      if (entry.conditions.isNotEmpty) {
-        label = [label, ...entry.conditions].join(' · ');
-      }
-      result.add(Peak(w, ex, label, unit, value, best[k], reps));
+      label = [label, ?entry.plateLabel, ...entry.conditions].join(' · ');
+      result.add(
+        Peak(w, ex, label, unit, value, best[k], reps, entry, title, load),
+      );
       best[k] = value;
     }
 
@@ -804,7 +919,7 @@ List<Peak> records(List<Session> history, {String Function(int)? weight}) {
           if (a.best != null) {
             submit(ex, 'Расчётный 1ПМ', a.best!, 'g', entry: a);
           }
-          final key = variant(ex, a);
+          final key = _variant(ex, a);
           volumes[key] = (ex, a, (volumes[key]?.$3 ?? 0) + a.g * a.reps);
         }
         if (ex.kind.timed) {
@@ -820,6 +935,8 @@ List<Peak> records(List<Session> history, {String Function(int)? weight}) {
   }
   return result;
 }
+
+String earnedTitle(int id) => id == 6 ? 'Личный рекорд улучшен' : awards[id];
 
 const awards = [
   'Первая тренировка',
@@ -848,7 +965,7 @@ Map<int, Day> badges(Journal j, List<Score> scores) {
   if (j.schedule.isNotEmpty && j.history.isNotEmpty) {
     final completed = {
       for (final w in j.history)
-        if (j.passed(w)) w.day,
+        if (j.passedForRating(w)) w.day,
     };
     for (
       int day = j.schedule.keys.reduce(min);

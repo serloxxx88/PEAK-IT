@@ -9,13 +9,8 @@ import '../home_rating.dart';
 enum _Step { dawn, waiting, running, finale, leaving, done }
 
 const _exitDuration = 1630;
-double _homeFade(double fraction) => _BenchSequenceState._flow(
-  290,
-  _exitDuration.toDouble(),
-  fraction * _exitDuration,
-);
 
-/// Wrap the single, live NavigationShell. Put ratingKey on the actual HomeRating.
+/// Wrap the single, live NavigationShell. Measure the panel inside its margins.
 /// success contains the mountain, wordmark, login and weight class, without controls.
 class BenchSequence extends StatefulWidget {
   const BenchSequence({
@@ -256,13 +251,15 @@ class _BenchSequenceState extends State<BenchSequence>
 
   void _start() {
     if (_step != _Step.finale || _clock.value < 8640 || _interrupted) return;
-    if (_reduced || _texture == null) {
+    if (_reduced) {
       _finish();
       return;
     }
     setState(() => _step = _Step.leaving);
     _time(_exitDuration);
-    if (widget.sound) unawaited(_call('sound', 'start.m4a'));
+    if (widget.sound && _texture != null) {
+      unawaited(_call('sound', 'start.m4a'));
+    }
   }
 
   void _finish() {
@@ -390,6 +387,9 @@ class _BenchSequenceState extends State<BenchSequence>
                   ),
                   child: Text(
                     title,
+                    semanticsLabel: title.startsWith('Выжать')
+                        ? 'Выжать, повторение ${_index.clamp(1, 6)} из 6'
+                        : null,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 16,
@@ -399,6 +399,29 @@ class _BenchSequenceState extends State<BenchSequence>
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _line(String text, int index, int ms) {
+    final show = _flow(6650 + index * 240, 7460 + index * 240, ms);
+    return Opacity(
+      opacity: show,
+      child: Transform.translate(
+        offset: Offset(0, 8 * (1 - show)),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            height: 34 / 25.5,
+            letterSpacing: -.9,
+            fontSize: 25.5,
+            fontWeight: FontWeight.w700,
+            color: index == 2
+                ? const Color(0xffff873e)
+                : const Color(0xfff2f1f1),
           ),
         ),
       ),
@@ -416,8 +439,8 @@ class _BenchSequenceState extends State<BenchSequence>
     final leaving = _step == _Step.leaving;
     final ms = _clock.value;
     final t = leaving ? 8640 : ms;
-    final alpha = leaving ? 1 - _homeFade(_anim.value) : 1.0;
-    final end = leaving ? 1 - _ease(0, 730, ms) : 1.0;
+    final home = leaving ? _flow(290, _exitDuration.toDouble(), ms) : 0.0;
+    final end = leaving ? 1 - _flow(0, 730, ms) : 1.0;
     final panel = _rating;
     final drift = post ? _flow(800, 3450, t) : 0.0;
     final target = _plate;
@@ -445,10 +468,6 @@ class _BenchSequenceState extends State<BenchSequence>
         : active
         ? 1.0
         : .29;
-    final quoteTop = math.min(
-      math.max((panel?.bottom ?? 0) + 16, size.height * .48),
-      math.max(0.0, size.height * .66),
-    );
     final lower = math.max(
       MediaQuery.viewPaddingOf(context).bottom + 12,
       size.height * 118 / 874,
@@ -456,7 +475,7 @@ class _BenchSequenceState extends State<BenchSequence>
     return Stack(
       fit: StackFit.expand,
       children: [
-        CustomPaint(painter: _Shade(panel, alpha)),
+        CustomPaint(painter: _Shade(panel, home)),
         // Fade the complete scene as one layer. This keeps the frame's black
         // background and the empty area beside it identical during the reveal.
         if (reveal < 1)
@@ -486,11 +505,17 @@ class _BenchSequenceState extends State<BenchSequence>
           if (first)
             Opacity(opacity: 1 - _ease(850, 1600, t), child: widget.success),
           if (buttonAlpha > 0.001)
-            _button(size, 'Выжать', active ? _play : null, buttonAlpha, tap),
+            _button(
+              size,
+              'Выжать · ${_index.clamp(1, 6)} из 6',
+              active ? _play : null,
+              buttonAlpha,
+              tap,
+            ),
         ] else ...[
           if (t >= 6650)
             Positioned(
-              top: quoteTop,
+              top: (panel?.bottom ?? size.height * .25) + 16,
               left: 12,
               right: 12,
               bottom: lower + 72,
@@ -498,57 +523,15 @@ class _BenchSequenceState extends State<BenchSequence>
                 opacity: end,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.topCenter,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Opacity(
-                        opacity: _ease(6650, 7460, t),
-                        child: const SizedBox(
-                          width: 330,
-                          child: Column(
-                            children: [
-                              Text(
-                                'Больше не значит лучше. Нужно ровно столько, сколько требуется',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              Text(
-                                'Майк Ментцер',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: Colors.white54,
-                                ),
-                              ),
-                              SizedBox(height: 24),
-                            ],
-                          ),
-                        ),
-                      ),
                       for (final (i, s) in const [
                         'Каждое великое достижение',
                         'когда-то было лишь',
                         'решением начать',
                       ].indexed)
-                        Opacity(
-                          opacity: _ease(6650 + i * 240, 7460 + i * 240, t),
-                          child: Text(
-                            s,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              height: 34 / 25.5,
-                              letterSpacing: -.9,
-                              fontSize: 25.5,
-                              fontWeight: FontWeight.w700,
-                              color: i == 2
-                                  ? const Color(0xffff873e)
-                                  : const Color(0xfff2f1f1),
-                            ),
-                          ),
-                        ),
+                        _line(s, i, t),
                     ],
                   ),
                 ),
@@ -559,7 +542,7 @@ class _BenchSequenceState extends State<BenchSequence>
               size,
               'Начать',
               !leaving && t >= 8640 ? _start : null,
-              end * _ease(8000, 8640, t),
+              end * _flow(8000, 8640, t),
               leaving
                   ? 1 - .05 * _ease(0, 110, ms) * (1 - _ease(140, 410, ms))
                   : 1,
@@ -608,22 +591,39 @@ class _BenchSequenceState extends State<BenchSequence>
 }
 
 class _Shade extends CustomPainter {
-  _Shade(this.slot, this.alpha);
+  _Shade(this.slot, this.home);
   final Rect? slot;
-  final double alpha;
+  final double home;
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
-    final paint = Paint()..color = Colors.black.withValues(alpha: alpha);
+    // The top of Home comes into view first, with no change to the card itself.
+    final paint = Paint()..color = Colors.black;
+    if (home > 0) {
+      final lead = .4 * home * (1 - home);
+      paint.shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.black.withValues(alpha: 1 - home - lead),
+          Colors.black.withValues(alpha: 1 - home + lead),
+        ],
+      ).createShader(bounds);
+    }
     final mask = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(bounds);
     if (slot case final panel? when panel.overlaps(bounds)) {
-      mask.addRect(panel.intersect(bounds));
+      mask.addRRect(
+        RRect.fromRectAndRadius(
+          panel,
+          const Radius.circular(HomeRating.cornerRadius),
+        ),
+      );
     }
     canvas.drawPath(mask, paint);
   }
 
   @override
-  bool shouldRepaint(_Shade old) => old.slot != slot || old.alpha != alpha;
+  bool shouldRepaint(_Shade old) => old.slot != slot || old.home != home;
 }

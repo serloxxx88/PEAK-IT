@@ -36,12 +36,18 @@ class _AccessFormState extends State<_AccessForm> {
   final _checked = <int>{};
   final _scroll = ScrollController();
   final _buttonKey = GlobalKey();
+  final _blocks = List.generate(3, (_) => GlobalKey());
+  Object? _pendingLogin;
+  bool _lateConflict = false, _waiting = false;
+  Timer? _waitTimer;
+  (int, int?)? _confirmed;
   AccessFailure? _failure;
   bool _busy = false, _committing = false;
   bool _level = false, _adult = false;
   String _group = '';
   final _weight = TextEditingController();
   final _height = TextEditingController();
+  final _weightFocus = FocusNode();
   final _heightFocus = FocusNode();
   int? get _grams => RegistrationLevel.parseWeight(_weight.text);
   int? get _heightCm => RegistrationLevel.parseHeight(_height.text);
@@ -73,6 +79,11 @@ class _AccessFormState extends State<_AccessForm> {
   @override
   void initState() {
     super.initState();
+    for (final focus in [_weightFocus, _heightFocus]) {
+      focus.addListener(() {
+        if (mounted && _level && !_busy) setState(() {});
+      });
+    }
     for (final (i, node) in _focus.indexed) {
       node.addListener(() {
         if (!mounted || _busy) return;
@@ -100,23 +111,22 @@ class _AccessFormState extends State<_AccessForm> {
         return;
       }
       final i = _focus.indexWhere((node) => node.hasFocus);
-      final target = i < 0 ? null : _focus[i].context;
+      final target = i < 0 ? null : _blocks[i].currentContext;
       if (target == null) return;
       final last = i == (_create ? 2 : 1);
       if (last && _buttonKey.currentContext != null) {
         Scrollable.ensureVisible(_buttonKey.currentContext!, alignment: 1);
       }
-      Scrollable.ensureVisible(
-        target,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
+      Scrollable.ensureVisible(target, alignment: .3);
     });
   }
 
   @override
   void dispose() {
+    _waitTimer?.cancel();
     _weight.dispose();
     _height.dispose();
+    _weightFocus.dispose();
     _heightFocus.dispose();
     for (final node in _focus) {
       node.dispose();
@@ -146,9 +156,55 @@ class _AccessFormState extends State<_AccessForm> {
       return;
     }
     if (_create && !_level) {
-      _step(true);
+      final login = _login;
+      if (_pendingLogin != null) return;
+      final request = Object();
+      setState(() {
+        _pendingLogin = request;
+        _failure = null;
+      });
+      try {
+        final suggestion = await store.accounts.suggestedLogin(login);
+        if (!_current || login != _login || _pendingLogin != request) return;
+        if (suggestion != null) {
+          setState(
+            () => _failure = AccessFailure(AccessProblem.taken, suggestion),
+          );
+        } else if (_valid) {
+          _step(true);
+        }
+      } catch (_) {
+        if (_current && request == _pendingLogin) {
+          setState(() => _failure = const AccessFailure(AccessProblem.storage));
+        }
+      } finally {
+        if (mounted && request == _pendingLogin) {
+          setState(() => _pendingLogin = null);
+        }
+      }
       return;
     }
+    if (_level && _confirmed != (_grams, _heightCm)) {
+      final unusual = [
+        if (_grams! < 20000 || _grams! > 500000)
+          '${numText(_grams! / 1000, 3)} кг',
+        if (_heightCm != null && (_heightCm! < 50 || _heightCm! > 270))
+          '$_heightCm см',
+      ];
+      if (unusual.isNotEmpty) {
+        if (!await confirm(
+              context,
+              'Вы указали ${unusual.join(" и ")}. Проверьте запятую.',
+              yes: 'Оставить как есть',
+              no: 'Исправить',
+            ) ||
+            !_current) {
+          return;
+        }
+        _confirmed = (_grams!, _heightCm);
+      }
+    }
+    if (!mounted) return;
     final level = _level
         ? RegistrationLevel(_grams!, _group, adult: _adult, heightCm: _heightCm)
         : null;
@@ -156,6 +212,9 @@ class _AccessFormState extends State<_AccessForm> {
       _busy = true;
       _failure = null;
     });
+    final reduced =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
     FocusScope.of(context).unfocus();
     try {
       final art = _create ? await StartArt.load() : null;
@@ -166,6 +225,16 @@ class _AccessFormState extends State<_AccessForm> {
         create: _create,
       );
       if (!_current) return;
+      if (!_create) {
+        _waitTimer = Timer(
+          reduced
+              ? const Duration(seconds: 1)
+              : sunriseDuration + const Duration(milliseconds: 1540),
+          () {
+            if (mounted && _busy) setState(() => _waiting = true);
+          },
+        );
+      }
       final entered = await store.enter(
         result,
         level: level,
@@ -174,6 +243,7 @@ class _AccessFormState extends State<_AccessForm> {
         committing: () => setState(() => _committing = true),
       );
       if (!mounted || !_current) return;
+      _waitTimer?.cancel();
       if (!entered) throw const AccessFailure(AccessProblem.storage);
       // Never offer to save local credentials over the sunrise.
       TextInput.finishAutofillContext(shouldSave: false);
@@ -190,28 +260,47 @@ class _AccessFormState extends State<_AccessForm> {
       if (!_current) return;
       setState(() {
         _busy = _committing = false;
+        _checked.add(0);
         _failure = e is AccessFailure
             ? e
             : const AccessFailure(AccessProblem.storage);
-        if (_taken) _level = false;
+        _waitTimer?.cancel();
+        _waiting = false;
+        if (_taken) {
+          _lateConflict = _level;
+          _level = false;
+        }
       });
     }
   }
 
   String? _error(int i) {
     if (i == 0 && _taken) return 'Этот логин уже занят';
-    if (!_create || !_checked.contains(i)) return null;
+    if (!_checked.contains(i)) return null;
+    if (!_create) {
+      if (i != 0) return _password.isEmpty ? 'Введите пароль' : null;
+      return loginError(_login);
+    }
     return switch (i) {
       0 => loginError(_login),
       1 => passwordError(_password),
-      _ => _matching ? null : 'Пароли не совпадают',
+      _ =>
+        _text[2].text.isEmpty
+            ? 'Повторите пароль'
+            : _matching || _password.isEmpty
+            ? null
+            : 'Пароли не совпадают',
     };
   }
 
   void _changed(int i) {
     setState(() {
       if (i == 0 || !_taken) _failure = null;
-      if (i == 2 && _focus[i].hasFocus) _checked.remove(2);
+      if (i == 0) {
+        _pendingLogin = null;
+        _lateConflict = false;
+      }
+      if (_checked.contains(i) && _inset > 0) _revealField();
     });
   }
 
@@ -310,7 +399,7 @@ class _AccessFormState extends State<_AccessForm> {
         children: [
           if (text.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 7, 2, 2),
+              padding: const EdgeInsets.fromLTRB(4, 5, 2, 0),
               child: Semantics(
                 liveRegion: true,
                 child: label(
@@ -324,6 +413,8 @@ class _AccessFormState extends State<_AccessForm> {
                 ),
               ),
             ),
+          if (i == 0 && _lateConflict && _taken)
+            label('Данные анкеты сохранены'),
           if (suggested != null)
             TextButton(
               onPressed: () {
@@ -345,6 +436,7 @@ class _AccessFormState extends State<_AccessForm> {
 
   Widget _feedback(double height) {
     final message = switch (_failure?.problem) {
+      AccessProblem.denied when loginError(_login) != null => null,
       AccessProblem.denied => 'Не удалось войти. Проверьте логин и пароль.',
       AccessProblem.offline => 'Нет подключения к интернету. Проверьте сеть.',
       AccessProblem.storage =>
@@ -400,15 +492,15 @@ class _AccessFormState extends State<_AccessForm> {
         key: _buttonKey,
         padding: EdgeInsets.only(bottom: _inset > 0 ? 16 : 0),
         child: action(
-          'Перейти к выбору категории',
-          _valid ? _submit : null,
+          _pendingLogin == null ? 'Далее' : 'Проверяем логин…',
+          _pendingLogin == null && _valid ? _submit : null,
           fontSize: 17,
           accent: _valid,
         ),
       );
     }
     final (label, icon) = switch ((_busy, _retry)) {
-      (true, _) => ('Входим…', null),
+      (true, _) => (_waiting ? 'Открываем дневник…' : 'Входим…', null),
       (_, true) => ('Повторить', Icons.refresh_rounded),
       _ => ('Войти', null),
     };
@@ -449,38 +541,26 @@ class _AccessFormState extends State<_AccessForm> {
             ),
             gap(narrow ? 24 : 46),
           ],
-          for (int i = 0; i < (_create ? 3 : 2); i++) ...[
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: label(
-                _names[i],
-                size: 15,
-                color: AppColors.text,
-                bold: true,
-              ),
+          for (int i = 0; i < (_create ? 3 : 2); i++)
+            Column(
+              key: _blocks[i],
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: label(
+                    _names[i],
+                    size: 15,
+                    color: AppColors.text,
+                    bold: true,
+                  ),
+                ),
+                gap(7),
+                _input(i),
+                if (_create || _error(i) != null) _help(i, 0),
+                if (i < (_create ? 2 : 1)) gap(keyboard || narrow ? 14 : 20),
+              ],
             ),
-            gap(7),
-            _input(i),
-            if (_create)
-              _help(
-                i,
-                keyboard
-                    ? 32
-                    : i == 2
-                    ? 38
-                    : narrow
-                    ? 32
-                    : 55,
-              )
-            else if (i == 0)
-              gap(
-                keyboard
-                    ? 14
-                    : narrow
-                    ? 24
-                    : 37,
-              ),
-          ],
           _feedback(
             keyboard
                 ? 6
@@ -502,6 +582,7 @@ class _AccessFormState extends State<_AccessForm> {
     busy: _busy,
     weight: _weight,
     height: _height,
+    weightFocus: _weightFocus,
     heightFocus: _heightFocus,
     group: _group,
     adult: _adult,

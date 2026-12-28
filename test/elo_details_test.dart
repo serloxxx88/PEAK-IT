@@ -50,7 +50,15 @@ void main() {
     await t.pumpWidget(MaterialApp(home: Summary(j.history.last.id)));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
-      find.text('+85 ELO'),
+      find.text('Рейтинг').first,
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Рейтинг').first);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('+85 ELO').last,
       170,
       scrollable: find.byType(Scrollable).first,
     );
@@ -272,7 +280,15 @@ void main() {
         );
         await t.pumpAndSettle();
         await t.scrollUntilVisible(
-          find.text(i == 1 ? '+10 ELO' : '+55 ELO'),
+          find.text('Рейтинг').first,
+          140,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('Рейтинг').first);
+        await t.pumpAndSettle();
+        await t.scrollUntilVisible(
+          find.text(i == 1 ? '+10 ELO' : '+55 ELO').last,
           160,
           scrollable: find.byType(Scrollable).first,
         );
@@ -284,6 +300,19 @@ void main() {
             find.textContaining('Цель · 50 кг × 1 · +10 ELO'),
             findsOneWidget,
           );
+          Future<void> expand(Finder row) async {
+            await t.scrollUntilVisible(
+              row,
+              120,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await t.pumpAndSettle();
+            await t.tap(row);
+            await t.pumpAndSettle();
+          }
+
+          await expand(find.text('Личные рекорды'));
+          await expand(find.textContaining('Вес × 1 · 45 кг').first);
           await t.scrollUntilVisible(
             find.textContaining('Вес × 1 · +5 кг'),
             120,

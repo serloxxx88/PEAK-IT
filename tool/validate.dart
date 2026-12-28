@@ -117,7 +117,7 @@ void main() {
   stdout.writeln(
     'ELO 2.0 30 days: ${score.r}/${score.rank} (S=${score.s}, training=${score.d})',
   );
-  final sport = sportReplay(current, start + 29)!;
+  final sport = sportReplay(current, start + 29, version: 3)!;
   if (sport.days.season != 335 || sport.collected != 3 || sport.elo != null) {
     throw StateError(
       'Sport: ${sport.collected}/4, season=${sport.days.season}, ELO=${sport.elo}',
@@ -126,8 +126,20 @@ void main() {
   stdout.writeln(
     'Sport 30 days: ${sport.collected}/4, season=${sport.days.season}',
   );
+  final modern = sportReplay(current, start + 29, version: 4)!;
+  if (modern.days.season != 335 ||
+      modern.days.personal != 335 ||
+      modern.discipline!.q != 4 * 420 ||
+      modern.elo != null) {
+    throw StateError(
+      'ELO 4.0: season=${modern.days.season}, Q=${modern.discipline!.q}',
+    );
+  }
+  stdout.writeln(
+    'ELO 4.0 30 days: ${modern.collected}/4, season=${modern.days.season}, Q=${modern.discipline!.q}',
+  );
   final large = Journal()
-    ..sportVersion = 3
+    ..sportVersion = 4
     ..body.add(Measure(start, 0, 77000))
     ..periods.add(Period(start, 1, 80, 'M', [start]));
   for (int i = 0; i < 1000; i++) {
@@ -136,9 +148,9 @@ void main() {
       Session(
         start + i,
         [
-          for (final ex in catalog.take(4))
+          for (final id in ['bench', 'barrow', 'squat', 'deadlift'])
             Move(
-              ex,
+              knownExercises[id]!,
               sets: [
                 for (int j = 0; j < 5; j++)
                   Entry(g: 50000 + i, reps: 5, at: time),
@@ -163,7 +175,10 @@ void main() {
   final restored = restore(archive);
   final replayed = sportReplay(restored, start + 1000)!;
   if (restored.history.length != 1000 ||
-      restored.sportVersion != 3 ||
+      restored.sportVersion != 4 ||
+      original.elo == null ||
+      original.discipline!.q != replayed.discipline!.q ||
+      original.days.season != replayed.days.season ||
       original.days.personal != replayed.days.personal ||
       original.collected != replayed.collected ||
       original.elo != replayed.elo) {

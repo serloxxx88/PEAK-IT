@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PEAK-IT · Пять упражнений для ног</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1316;--panel:#171f23;--line:#324047;--dim:#b4c3ca;--mint:#c6f66c;--teal:#87d9d4}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 22px 56px;font:16px/1.48 system-ui,sans-serif;background:var(--bg);color:#f3f6f7;max-width:1180px;font-variant-numeric:tabular-nums}
+header,.row,.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:18px}
+header b,small{font-size:.77rem;letter-spacing:.11em;text-transform:uppercase;color:var(--mint);font-weight:750}
+header span,p,.note{color:var(--dim)}
+header span{font-size:.85rem}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.95rem,4.2vw,3.3rem);line-height:1.08;letter-spacing:-.04em;margin:28px 0 12px}
+h2{font-size:1.38rem;letter-spacing:-.02em;margin:0 0 6px}
+h3{font-size:1.02rem;line-height:1.3}
+p{max-width:85ch;margin-bottom:12px}
+section{margin-top:24px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--panel)}
+input,select,button{font:inherit;min-height:44px;background:var(--bg);border:1px solid #48595e;border-radius:9px;color:inherit;padding:9px 12px;width:100%;margin-top:5px}
+button{cursor:pointer;width:auto;font-weight:650;font-size:.9rem;margin:0}
+button:hover{border-color:var(--mint)}
+button.primary{color:#142009;background:var(--mint);border-color:var(--mint)}
+:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+label,.note,.help{font-size:.87rem;color:var(--dim)}
+.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:22px 0 0}
+input,select{color:white;font-size:1rem}
+.scroll{overflow:auto;overscroll-behavior-x:contain;margin:14px 0;border-radius:10px;border:1px solid var(--line)}
+table{font-size:.91rem;border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;line-height:1.35}
+th,td{text-align:right;border-bottom:1px solid var(--line);padding:11px 9px}
+th{font-size:.81rem;color:var(--dim);font-weight:600;background:#10181b}
+tr:last-child td,tr:last-child th{border-bottom:0}
+thead th{border-bottom:1px solid var(--line)!important}
+tbody th,thead th:first-child{text-align:left;position:sticky;left:0;white-space:normal;min-width:120px;max-width:210px}
+tbody th{color:white;background:#1a2429;font-size:.9rem;font-weight:550}
+.hi{color:var(--mint);background:#263423;font-weight:700}
+.pro{color:var(--teal)}
+.actions{justify-content:space-between}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:14px 0}
+.block{padding:16px;border:1px solid var(--line);border-radius:12px}
+.block h3{color:var(--teal);margin-bottom:10px}
+.lift{display:grid;grid-template-columns:1fr 95px 86px;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.lift input{margin:0;padding:8px}
+.lift output{text-align:right;font-size:.9rem}
+.winner{color:var(--mint);font-weight:bold}
+.best{margin-top:14px;font-weight:650;font-size:.96rem}
+.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.results div{padding:14px 16px;background:#0f171b;border-radius:12px}
+.results output{display:block;font-weight:700;font-size:clamp(1.4rem,3vw,2.1rem);letter-spacing:-.02em}
+#elo{color:var(--mint)}
+#msg,#context{color:#ffd39e;font-size:.91rem;margin:8px 0}
+summary{cursor:pointer;font-weight:600;margin:10px 0}
+a{color:var(--teal)}
+[hidden]{display:none!important}
+@media(max-width:720px){body{padding:16px 12px 32px}.pair,.controls{grid-template-columns:1fr;gap:10px}.controls{grid-template-columns:1fr 1fr}.controls label:last-child{grid-column:1/-1}section{padding:15px 12px}.block{padding:12px}th,td{padding:10px 8px}tbody th,thead th:first-child{width:125px;min-width:125px;max-width:125px}.lift{grid-template-columns:1fr 76px 62px;gap:6px}.results{gap:5px}.results div{padding:10px 7px}.results .note{font-size:.77rem}header{gap:5px}button{flex:auto}}
+@media print{body{color:black;background:white;max-width:none;padding:0}section{break-inside:avoid}*{color:black!important;background:white!important;border-color:#aaa!important}.scroll{overflow:visible}button{display:none}th,td,tbody th{font-size:8pt;padding:5px}thead th:first-child,tbody th{min-width:96px}}
+</style>
+</head>
+<body>
+<header><b>PEAK-IT &nbsp; / &nbsp; ELO 4.0</b><span>Расчётная модель · 27 декабря 2026</span></header>
+<main>
+<h1>Сила ног без становой и приседа</h1>
+<p>Выбери группу и массу периода. Для двух направлений достаточно по одному упражнению. Каждая цель требует хотя бы одного полного самостоятельного рабочего повтора.</p>
+<div class="controls">
+<label>Шкала<select id="sex"><option value="M">Мужская</option><option value="F">Женская</option></select></label>
+<label>Масса тела, кг<input id="mass" type="number" step="0.001" min="0.001" value="90" inputmode="decimal"></label>
+<label>Ягодичный мост на полу<select id="gear"><option value="free">Диск или гантель</option><option value="bar" selected>Штанга с грифом 20 кг</option></select></label>
+</div>
+<div role="alert" id="msg"></div>
+<div id="valid">
+<section>
+<small>01 &nbsp; / &nbsp; Цели</small>
+<h2>Сколько килограммов нужно поднять</h2>
+<p>Заголовки столбцов показывают баллы одного направления. Общий ELO зависит от четырёх направлений и дисциплины.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Таблица весов по баллам направления"><table id="grid"></table></div>
+<p class="note" id="caption"></p>
+<div class="actions"><button id="save" class="primary">Скачать эти расчёты · CSV</button><button id="all">Обе шкалы от 30 до 200 кг · CSV</button></div>
+</section>
+<section>
+<small>02 &nbsp; / &nbsp; Сравнение</small>
+<h2>Какой результат попадёт в рейтинг</h2>
+<p>Введи фактическую нагрузку в кг. Рядом появятся баллы. Пустое поле означает, что упражнения не было. Стартовый пример условный.</p>
+<div class="pair">
+<div class="block"><h3>Квадрицепсы</h3><div id="front"></div><div class="best" id="win2"></div></div>
+<div class="block"><h3>Задняя поверхность бедра и ягодицы</h3><div id="rear"></div><div class="best" id="win3"></div></div>
+</div>
+<div id="context" role="status"></div>
+<p class="note">Жим и гакк учитывают блины с двух сторон без каретки. В мосте укажи внешнюю нагрузку, включая гриф при его использовании. В сгибаниях укажи выбранный вес одного стека для двух ног. Варианты на разных тренажёрах могут отличаться по сопротивлению.</p>
+<div class="row"><button id="demo">Пример на 2 000</button><button id="stack">Мужчина 90 кг · стек 100 кг</button><button id="clear">Очистить веса</button></div>
+</section>
+<section>
+<small>03 &nbsp; / &nbsp; Рейтинг</small>
+<h2>Общий спортивный ELO</h2>
+<p>Укажи уже рассчитанные баллы двух верхних направлений. Дисциплина зависит от регулярной программы. Для точного расчёта используй сумму Q за лучшие 24 из 26 недель.</p>
+<div class="controls">
+<label>Жим, баллы<input id="push" type="number" value="2000" min="0" step="any" inputmode="decimal"></label>
+<label>Тяга верха, баллы<input id="pull" type="number" value="2000" min="0" step="any" inputmode="decimal"></label>
+<label>Дисциплина Q · <span id="pct"></span><input id="q" type="number" min="0" max="10080" step="1" value="8064" inputmode="numeric"></label>
+</div>
+<div class="row" style="margin-top:12px"><button data-q="0">0 %</button><button data-q="8064">80 %</button><button data-q="10080">100 %</button></div>
+<div class="results" aria-live="polite">
+<div><span class="note">Сила S</span><output id="force"></output></div>
+<div><span class="note">ELO</span><output id="elo"></output></div>
+<div><span class="note">Уровень</span><output id="level"></output></div>
+</div>
+<div class="note" id="reason"></div>
+</section>
+</div>
+<details><summary>Как читать результат</summary>
+<p>В таблице цели округлены вверх по шагу 5 кг для платформ, гакка и моста или 2,5 кг для сгибаний. У штанги в зачёте минимум 20 кг и округление вниз до 5 кг. Для остальных записей считается фактический вес. При другом шаге тренажёра выбирай доступную нагрузку для расчёта в разделе 02.</p>
+<p>Между точками 0, 200, 2 000, 3 500 и 5 000 баллы растут линейно на каждом участке. В зачёт идёт лучший действующий результат каждого направления. В разделе 02 сравниваются только пять новых упражнений. В приложении сохраняются все прежние альтернативы.</p>
+<p>Сила учитывает средний результат и ограничение по слабым направлениям. При 0 % дисциплины открыто 70 % силы, при 80 % открыто 100 %, при 100 % добавляется ещё до 5 % силы с пределом 100 ELO. Сезонные очки сюда не входят.</p>
+</details>
+<p class="note">Шкалы пилотные. Это ориентиры для проверки рейтинга. Они не определяют безопасную рабочую нагрузку. Калькулятор работает локально. <a href="ELO_LEGS_IMPLEMENTATION.md">Расчёты и техническое задание</a></p>
+</main>
+<script>
+const ex = [
+  {id:'legpress',name:'Жим ногами 45°',dir:2,start:[80,40],r:1.8,step:5},
+  {id:'hack',name:'Гакк-приседания',dir:2,start:[40,20],r:1.2,step:5},
+  {id:'bridge',name:'Ягодичный мост на полу',dir:3,start:[20,10],r:.85,step:5},
+  {id:'legcurl',name:'Сгибание ног лёжа',dir:3,start:[20,10],r:.4,step:2.5},
+  {id:'atlas168',name:'Сгибание ног сидя',dir:3,start:[25,12.5],r:.5,step:2.5}
+]
+const ref = [
+  [[145.6,189.7,265],[175.7,221.9,305]],
+  [[91.2,124.2,150],[113.4,147.6,180]]
+]
+const tiers=[200,2000,3500,5000]
+const goals=[200,400,600,800,1000,1200,1400,1650,2000,3500,5000]
+const levels=[0,200,400,600,800,1000,1200,1400,1650,2000]
+const up=(n,step)=>Math.ceil(n/step-1e-8)*step
+const floor=x=>Math.floor(x+1e-8)
+function marks(ix,sex,mass){
+  const e=ex[ix],u=sex==='M'?0:1
+  const factor=(mass/(u?60:70))**(2/3)
+  const edge=(mass/(u?60:80))**(2/3)
+  const [a,b,c]=ref[u][e.dir-2],out=[]
+  for(const x of [e.start[u]*edge,e.r*a*factor,e.r*b*factor,e.r*c*edge]){
+    out.push(Math.max((out.at(-1)??0)+e.step,up(x,e.step)))
+  }
+  return out
+}
+function points(kg,t){
+  if(kg<=0 || !Number.isFinite(kg)) return null
+  let base=0,p=0
+  for(let i=0;i<4;i++){
+    if(kg<=t[i])return p+(kg-base)*(tiers[i]-p)/(t[i]-base)
+    base=t[i];p=tiers[i]
+  }
+  return 5000+1000*(kg/base-1)
+}
+function target(n,t,step,bar=false){
+  let base=0,p=0
+  for(let i=0;i<4;i++){
+    if(n<=tiers[i])return Math.max(bar?20:step,up(base+(n-p)*(t[i]-base)/(tiers[i]-p),step))
+    p=tiers[i];base=t[i]
+  }
+  return up(base*(1+(n-5000)/1000),step)
+}
+function total(values,q){
+  if(values.length!==4 || values.some(x=>x===null||!Number.isFinite(x)||x<0))return null
+  const v=values.slice().sort((x,y)=>x-y)
+  const mean=v.reduce((s,x)=>s+Math.min(x,5000),0)/4
+  const s=Math.min(mean,v[2],v[0]*10/9)+Math.max(0,v[0]-5000)
+  const elo=floor(q<=8064?s*(.70+.30*q/8064):s+Math.min(s/20,100)*(q-8064)/2016)
+  return {s,elo,level:levels.filter(x=>x<=elo).length}
+}
+const $=id=>document.getElementById(id)
+const show=n=>n==null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:3})
+const read=id=>$(id).value.trim()===''?null:Number($(id).value)
+const isBar=i=>i===2 && $('gear').value==='bar'
+const masses=(sex,m,i)=>goals.map(n=>target(n,marks(i,sex,m),ex[i].step,isBar(i)))
+function validWeight(x){return x>0 && Number.isSafeInteger(Math.round(x*1000)) && Math.abs(x*1000-Math.round(x*1000))<1e-6}
+function value(i,kg){
+  if(!validWeight(kg) || (isBar(i)&&kg<20))return null
+  return isBar(i)?Math.floor(Math.round(kg*1000)/5000)*5:Math.round(kg*1000)/1000
+}
+function table(sex,m){
+  const cls=n=>n===2000?'hi':n>=3500?'pro':''
+  const head=goals.map(n=>'<th scope="col" class="'+cls(n)+'">'+show(n)+'</th>').join('')
+  const rows=ex.map((e,i)=>'<tr><th scope="row">'+e.name+'</th>'+masses(sex,m,i).map((w,j)=>'<td class="'+cls(goals[j])+'">'+show(w)+'</td>').join('')+'</tr>').join('')
+  $('grid').innerHTML='<thead><tr><th scope="col">Вес, кг</th>'+head+'</tr></thead><tbody>'+rows+'</tbody>'
+  $('caption').textContent=(sex==='M'?'Мужская':'Женская')+' шкала, '+show(m)+' кг. Зелёный столбец соответствует 2 000 баллов. Шаг целей — 5 кг или 2,5 кг у сгибаний.'+(isBar(2)?' Минимум для штанги — 20 кг.':'')
+}
+function render(){
+  const m=read('mass'),sex=$('sex').value,ok=validWeight(m)
+  $('msg').textContent=ok?'':'Укажи положительную массу тела с точностью до 0,001 кг.'
+  $('valid').hidden=!ok
+  if(!ok)return
+  table(sex,m)
+  const best=[null,null,null,null],names=[[],[],[],[]],notes=[]
+  ex.forEach((e,i)=>{
+    const x=read('kg'+i),v=value(i,x),p=points(v,marks(i,sex,m))
+    $('pts'+i).textContent=show(p)
+    $('pts'+i).className=''
+    if(x!=null && p==null)notes.push(e.name+' — '+(isBar(i)?'для штанги нужно от 20 кг.':'нужен положительный вес с точностью до грамма.'))
+    if(v!=null && v!==x && isBar(i))notes.push('В мосте зачтено '+show(v)+' кг со штангой.')
+    if(p==null)return
+    if(best[e.dir]===null || p>best[e.dir]){best[e.dir]=p;names[e.dir]=[i]}
+    else if(p===best[e.dir])names[e.dir].push(i)
+  })
+  for(const d of [2,3]){
+    for(const i of names[d])$('pts'+i).className='winner'
+    $('win'+d).textContent=best[d]==null?'Нет результата':'В зачёт · '+show(best[d])+' · '+names[d].map(i=>ex[i].name).join(' / ')
+  }
+  $('context').textContent=notes.join(' ')
+  best[0]=read('push');best[1]=read('pull')
+  const q=read('q'),validQ=Number.isInteger(q)&&q>=0&&q<=10080
+  $('pct').textContent=validQ?show(q/100.8)+' %':'—'
+  const r=validQ?total(best,q):null
+  $('force').textContent=show(r?.s)
+  $('elo').textContent=show(r?.elo)
+  $('level').textContent=show(r?.level)
+  $('reason').textContent=!validQ?'Значение Q должно быть целым от 0 до 10 080.':!r?'Для ELO нужны четыре направления. Заполни оба верхних и по одному упражнению в каждой группе ног.':'При тех же силовых результатах и дисциплине 0 %, 80 % и 100 % получится '+[0,8064,10080].map(x=>show(total(best,x).elo)).join(' / ')+' ELO соответственно.'
+}
+function example(mode){
+  if(mode==='stack'){$('sex').value='M';$('mass').value='90'}
+  const m=read('mass'),sex=$('sex').value
+  if(!validWeight(m))return
+  ex.forEach((e,i)=>$('kg'+i).value=mode==='clear'?'':i===0?marks(0,sex,m)[1]:mode==='stack'?(i===4?100:''):(i===3?marks(3,sex,m)[1]:''))
+  if(mode!=='clear'){$('push').value='2000';$('pull').value='2000';$('q').value='8064'}
+  render()
+}
+function csv(all){
+  const rows=[['Группа','Масса тела кг','ID','Упражнение','Вид нагрузки','Направление',...goals.map(n=>n+' баллов кг')]]
+  function add(sex,m){
+    ex.forEach((e,i)=>rows.push([sex,m,e.id,e.name,['Блины','Блины',isBar(i)?'Штанга':'Диск или гантель','Стек','Стек'][i],e.dir+1,...masses(sex,m,i)]))
+  }
+  if(all){for(const sex of ['M','F'])for(let m=30;m<=200;m++)add(sex,m)}
+  else add($('sex').value,read('mass'))
+  return '\uFEFF'+rows.map(row=>row.map(x=>typeof x==='number'?String(x).replace('.',','):x).join(';')).join('\r\n')+'\r\n'
+}
+function download(all){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([csv(all)],{type:'text/csv;charset=utf-8'}))
+  a.download='PEAK-IT_legs_'+(all?'MF_30-200':$('sex').value+'_'+read('mass'))+(isBar(2)?'_bar':'_free')+'.csv'
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+ex.forEach((e,i)=>{
+  $(e.dir===2?'front':'rear').insertAdjacentHTML('beforeend','<div class="lift"><label for="kg'+i+'">'+e.name+'</label><input id="kg'+i+'" type="number" step="0.001" min="0" placeholder="кг" inputmode="decimal"><output id="pts'+i+'" for="kg'+i+'"></output></div>')
+})
+document.addEventListener('input',render)
+document.addEventListener('change',render)
+for(const id of ['demo','stack','clear'])$(id).onclick=()=>example(id)
+for(const b of document.querySelectorAll('[data-q]'))b.onclick=()=>{$('q').value=b.dataset.q;render()}
+$('save').onclick=()=>download(false)
+$('all').onclick=()=>download(true)
+example('demo')
+</script>
+</body>
+</html>

@@ -120,15 +120,30 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     if (commit) widget.onSelected(drag.round());
   }
 
-  Widget _icon(int index, {bool selected = true}) => SvgPicture.asset(
-    'design/assets/buttons/${_buttons[index].$2}.svg',
-    width: 25,
-    height: 24,
-    colorFilter: ColorFilter.mode(
-      selected ? Colors.white : const Color(0xFFC1C1C5),
-      BlendMode.srcIn,
-    ),
-  );
+  Widget _icon(int index, {bool selected = true}) {
+    final clarity = GlassStyle.of(context).clarity;
+    Widget glyph(Color color) => SvgPicture.asset(
+      'design/assets/buttons/${_buttons[index].$2}.svg',
+      width: 25,
+      height: 24,
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+    );
+    final icon = glyph(
+      selected
+          ? Colors.white
+          : Color.lerp(const Color(0xFFC1C1C5), GlassPanel.label, clarity)!,
+    );
+    if (clarity == 0) return icon;
+    return Stack(
+      children: [
+        Transform.translate(
+          offset: const Offset(0, 1),
+          child: glyph(Colors.black.withValues(alpha: .74 * clarity)),
+        ),
+        icon,
+      ],
+    );
+  }
 
   Widget _expandedTab(int index, bool selected, double lift, double caption) =>
       Center(
@@ -152,6 +167,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
                           style: TextStyle(
                             height: 1.1,
                             fontSize: 13,
+                            shadows: GlassStyle.of(context).textShadows,
                             color: (selected ? Colors.white : GlassPanel.label)
                                 .withValues(alpha: caption),
                             fontWeight: selected
@@ -199,7 +215,7 @@ class _PeakBottomNavigationState extends State<PeakBottomNavigation>
     final t = widget.fold;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final glass = GlassStyle.of(context);
-    final blur = glass.filtersEnabled && !MediaQuery.highContrastOf(context)
+    final blur = glass.blurEnabled && !MediaQuery.highContrastOf(context)
         ? 2.4 * glass.blur / defaultGlass.blur
         : 0.0;
     final radius = 32 - 7 * t;

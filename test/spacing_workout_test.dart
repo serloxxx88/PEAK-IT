@@ -67,6 +67,15 @@ void main() {
             t.widget<TextField>(fields.at(index)).controller!.text;
         final comment = fields.last;
         final add = find.widgetWithText(FilledButton, 'Добавить подход');
+        final selector = find.byKey(const ValueKey('effort-selector'));
+        final warm = find.byKey(const ValueKey('effort-warm'));
+        for (final name in ['warm', ...Effort.values.map((e) => e.name)]) {
+          final button = find.byKey(ValueKey('effort-$name'));
+          expect(t.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+          if (scale == 1) {
+            expect(t.getCenter(button).dy, t.getCenter(warm).dy);
+          }
+        }
         if (scale == 1) {
           // Two 80 dp rows with a single 1 dp separator.
           final top = width == 402 ? 163.0 : 138.0;
@@ -110,15 +119,15 @@ void main() {
             lessThanOrEqualTo(t.getTopLeft(add).dy - 8),
           );
           expect(comment.hitTestable(), findsOneWidget);
+          expect(t.getSize(selector).height, closeTo(96, 1));
+          // Header with its gaps, then four dp inside the rail.
+          expect(t.getTopLeft(warm).dy - 4, closeTo(top + 161 + 40, 1));
           if (width == 402) {
             expect(t.getTopLeft(find.text('Тоннаж')).dx, 32);
             expect(
               t.getBottomLeft(find.text('Тоннаж')).dy,
               lessThan(t.getTopLeft(comment).dy),
             );
-            final warm = find.widgetWithText(TextButton, 'Разминка');
-            // Four dp of inside padding above the first effort.
-            expect(t.getTopLeft(warm).dy - 4, closeTo(377, 1));
           }
         }
 
@@ -166,6 +175,21 @@ void main() {
             longValues ? 1999875 : 65000,
           );
           expect(value(1), longValues ? '10000' : '8');
+        }
+        if (scale > 1) {
+          final maximum = find.byKey(const ValueKey('effort-maximum'));
+          await t.ensureVisible(maximum);
+          await t.pumpAndSettle();
+          await t.tap(find.byKey(const ValueKey('effort-high')));
+          await t.pumpAndSettle();
+          final target = t.getRect(maximum);
+          await t.tap(maximum);
+          await t.pumpAndSettle();
+          expect(t.getRect(maximum), target);
+          final title = t.renderObject<RenderParagraph>(
+            find.text(Effort.maximum.title),
+          );
+          expect(title.didExceedMaxLines, isFalse);
         }
         await t.ensureVisible(comment);
         await t.pumpAndSettle();

@@ -108,16 +108,17 @@ class _ProfileCard extends StatelessWidget {
           : Space.field;
       final trailing = compactIdentity ? Space.inset : Space.small;
       final avatarGap = wide && score != null ? Space.field : Space.small;
-      final ratingText = sport == null
-          ? 'Включить рейтинг'
-          : sport.elo == null
-          ? 'Собрано ${sport.collected} из 4'
-          : '${grouped(sport.elo!)} ELO';
+      final ratingText = switch (sport) {
+        null => score == null ? 'Включить рейтинг' : null,
+        SportScore(elo: final elo?) => '${grouped(elo)} ELO',
+        SportScore(collected: 0) => null,
+        _ => 'Собрано ${sport.collected} из 4',
+      };
       const detailStyle = TextStyle(fontSize: 14);
       // Allow the identity column to grow beyond 54% for wider names.
       final fixedWidth = leading + avatarSize + avatarGap + 4 + 19 + trailing;
       final nameWidth = textWidth(context, name, nameStyle).ceilToDouble();
-      final actionWidth = score == null
+      final actionWidth = ratingText != null
           ? textWidth(context, ratingText, detailStyle) + 2 * Space.small
           : 0.0;
       final columns = constraints.maxWidth - 1;
@@ -134,9 +135,9 @@ class _ProfileCard extends StatelessWidget {
       final details = Padding(
         padding: EdgeInsets.fromLTRB(
           leading,
-          score == null ? trailing : 14,
+          ratingText != null ? trailing : 14,
           trailing,
-          score == null ? 0 : 14,
+          ratingText != null ? 0 : 14,
         ),
         child: Row(
           children: [
@@ -174,8 +175,8 @@ class _ProfileCard extends StatelessWidget {
           ],
         ),
       );
-      final identity = score != null
-          ? details
+      final identity = ratingText == null
+          ? InkWell(onTap: onEdit, child: details)
           : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -208,9 +209,19 @@ class _ProfileCard extends StatelessWidget {
               ),
             )
           : _record(record, compact);
-      final right = score == null
-          ? InkWell(onTap: onEdit, child: recordContent)
-          : recordContent;
+      final right = record == null
+          ? recordContent
+          : Semantics(
+              label: 'Открыть тренировку с рекордом',
+              button: true,
+              child: InkWell(
+                onTap: () => push(
+                  context,
+                  Summary(record.session.id, source: record.entry),
+                ),
+                child: recordContent,
+              ),
+            );
       return box(
         ConstrainedBox(
           constraints: BoxConstraints(minHeight: compact ? 96 : 118),
@@ -237,9 +248,9 @@ class _ProfileCard extends StatelessWidget {
                 ),
         ),
         padding: 0,
-        tap: score == null ? null : onEdit,
+
         radius: 20,
-        colors: AppColors.ratingGradient,
+        gradient: AppColors.softLight,
       );
     },
   );
@@ -481,17 +492,111 @@ class _ProfileTools extends StatelessWidget {
   }
 }
 
+String _pauseNotice(Day day, Day until) {
+  final next = store.previewPause(day, until);
+  final current = store.sport;
+  final elo = current == null ? store.score?.r : current.elo;
+  final count = current?.collected;
+  final days = current?.days;
+  return [
+    'Пауза с ${stamp(day)} по ${stamp(until)} включительно.',
+    'Учёт возобновится ${stamp(until + 1)}. Тренировки сохранятся.',
+    if (diary.usesV4)
+      'В эти дни нет наград и штрафов за занятия. Сроки силы приостановятся. Дисциплина и кварталы продолжат меняться по календарю.'
+    else if (diary.current != null)
+      'На время паузы очки и сроки будут заморожены.',
+    if (count != next.collected)
+      'Направления $count из 4 → ${next.collected} из 4',
+    if (elo != next.elo) 'ELO · ${elo ?? "—"} → ${next.elo ?? "—"}',
+    if (days?.season != next.season) 'Сезон · ${days!.season} → ${next.season}',
+    if (days?.personal != next.personal)
+      'Личный баланс · ${days!.personal} → ${next.personal}',
+    if (days?.streak != next.streak) 'Серия · ${days!.streak} → ${next.streak}',
+    for (final id in next.lost) 'Будет отозвано достижение „${awards[id]}“',
+  ].join('\n');
+}
+
+Future<void> _togglePause(BuildContext context) async {
+  final owner = store.profile;
+  final day = today();
+  if (diary.stopped(day)) {
+    if (await confirm(context, 'Возобновить учёт с сегодняшнего дня?') &&
+        owner == store.profile &&
+        today() == day &&
+        diary.stopped(day)) {
+      await store.change((j) {
+        j.breaks.remove(day);
+        j.breaks.updateAll((k, v) => k < day && v >= day ? day - 1 : v);
+      });
+    }
+    return;
+  }
+  final until = await pickDay(
+    context,
+    day + 6,
+    min: day,
+    max: day + 365,
+    prompt: 'До какого дня включительно?',
+  );
+  if (until == null) return;
+  while (context.mounted && owner == store.profile && !diary.stopped(today())) {
+    final start = today();
+    if (until < start || until > start + 365) {
+      hint('Дата изменилась. Выберите последний день паузы заново.');
+      return;
+    }
+    final notice = _pauseNotice(start, until);
+    if (!context.mounted ||
+        !await confirm(context, notice, yes: 'Включить паузу') ||
+        owner != store.profile ||
+        !context.mounted ||
+        diary.stopped(today())) {
+      return;
+    }
+    if (today() != start || notice != _pauseNotice(start, until)) continue;
+    if (!await store.change((j) => j.breaks[start] = until) ||
+        owner != store.profile) {
+      return;
+    }
+    // Only undo this exact pause. Keep later edits to sessions and measurements.
+    final active = diary;
+    messages.currentState
+      ?..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Пауза включена'),
+          action: SnackBarAction(
+            label: 'Отменить',
+            onPressed: () {
+              if (owner == store.profile &&
+                  active == diary &&
+                  today() == start &&
+                  diary.breaks[start] == until) {
+                store.change((j) => j.breaks.remove(start));
+              }
+            },
+          ),
+        ),
+      );
+    return;
+  }
+}
+
 class Settings extends StatelessWidget {
-  const Settings({super.key});
+  const Settings({super.key, this.showRest = false, this.showPause = false});
+  final bool showRest, showPause;
   Future<void> file(BuildContext context, String kind) async {
+    final owner = store.profile;
+    final active = diary;
     try {
       if (!await confirm(
         context,
-        'Файл содержит личные данные без шифрования. Сохраните его в надёжном месте.',
+        '${kind == 'csv' ? 'Таблицы тренировок, подходов и замеров. ' : ''}Файл содержит личные данные без шифрования. Сохраните его в надёжном месте.',
         yes: 'Выбрать папку',
       )) {
         return;
       }
+      if (store.profile != owner || diary != active || !context.mounted) return;
       final bytes = kind == 'csv' ? exportCsv(diary) : backup(diary);
       final ok = await local.invokeMethod<bool>('file', {
         'bytes': bytes,
@@ -506,20 +611,30 @@ class Settings extends StatelessWidget {
   @override
   Widget build(BuildContext context) => live(() {
     final day = today(), paused = diary.stopped(day);
+    final signals = [
+      if (diary.sound) 'звук',
+      if (diary.vibrate) 'вибрация',
+    ].join(' и ');
     final compact = MediaQuery.sizeOf(context).height < 850;
-    Widget timerSwitch(
+    final appearanceHeight = compact ? 50.0 : 57.0;
+    final highContrast = MediaQuery.highContrastOf(context);
+    Widget settingSwitch(
       String name,
       bool enabled,
-      ValueChanged<bool> change, {
+      ValueChanged<bool>? change, {
+      IconData? icon,
       String? detail,
     }) => SwitchListTile(
+      secondary: icon == null ? null : Icon(icon, color: muted),
+      minTileHeight: icon == null ? null : appearanceHeight,
+      minLeadingWidth: 24,
       title: Text(
         name,
         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
       ),
       subtitle: detail == null ? null : label(detail, size: 13),
       contentPadding: const EdgeInsets.only(left: 16, right: 10),
-      visualDensity: compact ? VisualDensity.compact : null,
+      visualDensity: compact && icon == null ? VisualDensity.compact : null,
       thumbIcon: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
             ? const Icon(Icons.check_rounded, color: Colors.white, size: 18)
@@ -529,263 +644,319 @@ class Settings extends StatelessWidget {
       onChanged: change,
     );
     return page('Настройки', [
-      section('Оформление', top: 0, bottom: compact ? Space.small : 11),
-      groupRows(
-        [
-          actionRow(
-            'Фон',
-            () => push(context, const BackgroundSettings()),
-            height: compact ? 50 : 57,
-            leading: const Icon(Icons.landscape_outlined, color: muted),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                label(diary.background.title),
-                gap(8),
-                const Icon(Icons.chevron_right_rounded, color: muted),
-              ],
+      if (!showRest && !showPause) ...[
+        section('Оформление', top: 0, bottom: compact ? Space.small : 11),
+        groupRows(
+          [
+            actionRow(
+              'Фон',
+              () => push(context, const BackgroundSettings()),
+              height: appearanceHeight,
+              leading: const Icon(Icons.landscape_outlined, color: muted),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  label(diary.background.title),
+                  gap(8),
+                  const Icon(Icons.chevron_right_rounded, color: muted),
+                ],
+              ),
             ),
-          ),
-          actionRow(
-            'Liquid Glass',
-            () => push(context, const GlassSettings()),
-            height: compact ? 50 : 57,
-            leading: const Icon(Icons.water_drop_outlined, color: muted),
-          ),
-        ],
-        indent: 56,
-        colors: AppColors.calendarGradient,
-      ),
-      section('Единицы массы', top: compact ? 18 : 26),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final half = (constraints.maxWidth - 8) / 2;
-          const style = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
-          // Both options must fit with the checkmark, gap and button padding.
-          final stacked =
-              textWidth(context, 'Килограммы', style) + 19 + 8 + 12 > half;
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final lb in [false, true])
-                SizedBox(
-                  width: stacked ? constraints.maxWidth : half,
-                  child: Semantics(
-                    selected: lb == diary.lb,
-                    child: OutlinedButton(
-                      onPressed: () => store.change((j) => j.lb = lb),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 50),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 6,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        side: BorderSide(color: diary.lb == lb ? orange : line),
-                        foregroundColor: diary.lb == lb
-                            ? orange
-                            : AppColors.text,
-                        backgroundColor: diary.lb == lb
-                            ? const Color(0xff3d2418)
-                            : AppColors.field,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (lb == diary.lb) ...[
-                            const Icon(Icons.check, size: 19),
-                            gap(8),
-                          ],
-                          Flexible(
-                            child: Text(
-                              lb ? 'Фунты' : 'Килограммы',
-                              style: style,
-                            ),
+            actionRow(
+              'Liquid Glass',
+              () => push(context, const GlassSettings()),
+              height: appearanceHeight,
+              leading: const Icon(Icons.water_drop_outlined, color: muted),
+            ),
+            settingSwitch(
+              'Обводка карточек',
+              highContrast || diary.cardOutlines,
+              highContrast
+                  ? null
+                  : (v) => store.change((j) => j.cardOutlines = v),
+              icon: Icons.crop_square_rounded,
+              detail: highContrast
+                  ? 'Всегда видна при высокой контрастности'
+                  : null,
+            ),
+          ],
+          indent: 56,
+          colors: AppColors.calendarGradient,
+        ),
+        section('Единицы массы', top: compact ? 18 : 26),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final half = (constraints.maxWidth - 8) / 2;
+            const style = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+            // Both options must fit with the checkmark, gap and button padding.
+            final stacked =
+                textWidth(context, 'Килограммы', style) + 19 + 8 + 12 > half;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final lb in [false, true])
+                  SizedBox(
+                    width: stacked ? constraints.maxWidth : half,
+                    child: Semantics(
+                      selected: lb == diary.lb,
+                      child: OutlinedButton(
+                        onPressed: () => store.change((j) => j.lb = lb),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 50),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
                           ),
-                        ],
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          side: BorderSide(
+                            color: diary.lb == lb ? orange : line,
+                          ),
+                          foregroundColor: diary.lb == lb
+                              ? orange
+                              : AppColors.text,
+                          backgroundColor: diary.lb == lb
+                              ? const Color(0xff3d2418)
+                              : AppColors.field,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (lb == diary.lb) ...[
+                              const Icon(Icons.check, size: 19),
+                              gap(8),
+                            ],
+                            Flexible(
+                              child: Text(
+                                lb ? 'Фунты' : 'Килограммы',
+                                style: style,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
-      section('Таймер отдыха', top: compact ? 18 : 31),
-      groupRows([
-        timerSwitch(
-          'После рабочего подхода',
-          diary.auto,
-          (v) => store.change((j) => j.auto = v),
-        ),
-        actionRow(
-          'Длительность',
-          () {
-            final input = TextEditingController(text: '${diary.rest}');
-            String? error;
-            sheet<void>(
-              context,
-              'Время отдыха',
-              (c, update) => [
-                field(input, 'Секунды', number: true),
-                if (error != null) label(error!, color: red),
-                gap(),
-                action('Сохранить', () async {
-                  final sec = int.tryParse(input.text) ?? 0;
-                  if (sec < 5 || sec > 3600) {
-                    error = 'От 5 до 3600 секунд';
-                    update();
-                    return;
-                  }
-                  if (await store.change((j) => j.rest = sec) && c.mounted) {
-                    close(c);
-                  }
-                }),
               ],
             );
           },
-          height: compact ? 48 : 55,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              label(
-                diary.rest < 3600
-                    ? clock(diary.rest).substring(3)
-                    : clock(diary.rest),
-                size: 15,
-              ),
-              gap(12),
-              const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
-            ],
+        ),
+      ],
+      if (!showPause) ...[
+        section('Таймер отдыха', top: compact ? 18 : 31),
+        groupRows([
+          settingSwitch(
+            'После рабочего подхода',
+            diary.auto,
+            (v) => store.change((j) => j.auto = v),
           ),
-        ),
-        timerSwitch(
-          'Звук',
-          diary.sound,
-          (v) => store.change((j) => j.sound = v),
-        ),
-        timerSwitch(
-          'Вибрация',
-          diary.vibrate,
-          (v) async {
-            final profile = store.profile;
-            if (await store.change((j) => j.vibrate = v) &&
-                profile?.login != null &&
-                profile == store.profile &&
-                context.mounted &&
-                ModalRoute.of(context)?.isCurrent == true) {
-              await sunriseHaptics(v);
-            }
-          },
-          detail: store.profile?.login == null
-              ? null
-              : 'При входе и в конце отдыха',
-        ),
-      ], colors: AppColors.calendarGradient),
-      gap(10),
-      label(
-        'Отсчёт сохраняется при выходе. Сигнал звучит при активном приложении.',
-      ),
-      heading('Пауза в тренировках', '', top: compact ? 10 : 18),
-      groupRows([
-        item(
-          paused ? 'Закончить паузу' : 'Приостановить рейтинг',
-          () async {
-            if (paused) {
-              if (await confirm(
-                context,
-                'Возобновить учёт с сегодняшнего дня?',
-              )) {
-                await store.change((j) {
-                  j.breaks.removeWhere((k, v) => k == day);
-                  j.breaks.updateAll((k, v) => v >= day ? day - 1 : v);
-                });
+          actionRow(
+            'Длительность',
+            () {
+              final input = TextEditingController(text: '${diary.rest}');
+              String? error;
+              String? validateRest() {
+                final s = input.text.trim();
+                if (s.isEmpty) return 'Введите время отдыха в секундах';
+                final sec = int.tryParse(s, radix: 10);
+                if (sec == null) return 'Введите целое число секунд';
+                if (sec == 0) {
+                  return 'Чтобы отключить отдых, выключите «После рабочего подхода»';
+                }
+                return sec < 5 || sec > 3600 ? 'От 5 до 3 600 секунд' : null;
               }
-              return;
-            }
-            final until = await pickDay(
-              context,
-              day + 6,
-              min: day,
-              max: day + 365,
-            );
-            if (until == null || !context.mounted) return;
-            if (await confirm(
-              context,
-              'Заморозить очки и сроки с сегодняшнего дня по ${stamp(until)} включительно? Записи в дневнике останутся доступны.',
-            )) {
-              await store.change((j) => j.breaks[day] = until);
-            }
-          },
-          sub: paused
-              ? 'До ${stamp(diary.breaks.values.firstWhere((v) => v >= day))} включительно'
-              : 'Отдых, болезнь или поездка',
-          icon: Icons.pause_circle_outline,
-          horizontalPadding: Space.page,
+
+              var submitted = false;
+              sheet<void>(
+                context,
+                'Время отдыха',
+                (c, update) => [
+                  field(
+                    input,
+                    'Секунды',
+                    number: true,
+                    onChange: (_) {
+                      if (submitted) {
+                        error = validateRest();
+                        update();
+                      }
+                    },
+                  ),
+                  if (error != null) label(error!, color: red),
+                  gap(),
+                  action('Сохранить', () async {
+                    submitted = true;
+                    error = validateRest();
+                    if (error != null) {
+                      update();
+                      return;
+                    }
+                    final sec = int.parse(input.text.trim(), radix: 10);
+                    if (await store.change((j) => j.rest = sec) && c.mounted) {
+                      close(c);
+                    }
+                  }),
+                ],
+              );
+            },
+            height: compact ? 48 : 55,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                label(
+                  diary.rest < 3600
+                      ? clock(diary.rest).substring(3)
+                      : clock(diary.rest),
+                  size: 15,
+                ),
+                gap(12),
+                const Icon(Icons.chevron_right_rounded, size: 19, color: muted),
+              ],
+            ),
+          ),
+          settingSwitch(
+            'Звук',
+            diary.sound,
+            (v) => store.change((j) => j.sound = v),
+          ),
+          settingSwitch(
+            'Вибрация',
+            diary.vibrate,
+            (v) async {
+              final profile = store.profile;
+              if (await store.change((j) => j.vibrate = v) &&
+                  profile?.login != null &&
+                  profile == store.profile &&
+                  context.mounted &&
+                  ModalRoute.of(context)?.isCurrent == true) {
+                await sunriseHaptics(v);
+              }
+            },
+            detail: store.profile?.login == null
+                ? null
+                : 'При входе и в конце отдыха',
+          ),
+        ], colors: AppColors.calendarGradient),
+        gap(10),
+        label(
+          'Отсчёт сохраняется при выходе. ${signals.isEmpty ? 'Без звука и вибрации' : 'В открытом приложении — $signals'}.',
         ),
-      ], colors: AppColors.calendarGradient),
-      section('Личные данные'),
-      _rowGroup([
+      ],
+      if (!showRest) ...[
+        heading('Пауза в тренировках', '', top: compact ? 10 : 18),
+        groupRows([
+          item(
+            paused
+                ? 'Закончить паузу'
+                : diary.usesV4
+                ? 'Включить паузу'
+                : 'Приостановить рейтинг',
+            () => _togglePause(context),
+            sub: paused
+                ? 'До ${stamp(diary.breaks.entries.firstWhere((e) => e.key <= day && e.value >= day).value)} включительно'
+                : 'С сегодняшнего дня, ${stamp(day)}',
+            icon: Icons.pause_circle_outline,
+            horizontalPadding: Space.page,
+          ),
+        ], colors: AppColors.calendarGradient),
+      ],
+      if (!showRest && !showPause) ...[
+        section('Личные данные'),
+        _rowGroup([
+          item(
+            'Резервная копия',
+            () => file(context, 'backup'),
+            sub: 'Весь дневник для восстановления',
+            icon: Icons.save_outlined,
+            horizontalPadding: Space.page,
+          ),
+          item(
+            'Восстановить из копии',
+            () => restoreDiary(context),
+            icon: Icons.settings_backup_restore,
+            horizontalPadding: Space.page,
+          ),
+          item(
+            'Вернуть предыдущий дневник',
+            () => restoreDiary(context, previous: true),
+            sub: 'Защитная копия перед последним восстановлением',
+            icon: Icons.undo,
+            horizontalPadding: Space.page,
+          ),
+          item(
+            'Выгрузить таблицы',
+            () => file(context, 'csv'),
+            sub: 'CSV в архиве\u00a0ZIP',
+            icon: Icons.table_chart_outlined,
+            horizontalPadding: Space.page,
+          ),
+        ], indent: 56),
+        gap(18),
+        _rowGroup([
+          item(
+            'Удалить все данные',
+            () async {
+              final owner = store.profile;
+              final active = diary;
+              if (owner == null || store.saving) return;
+              final name = owner.login == null ? 'гостя' : '„${owner.login}“';
+              final selected = await sheet<String>(
+                context,
+                'Удалить данные дневника $name?',
+                (c, _) => [
+                  label(
+                    'Будут удалены профиль дневника, история, замеры, программы, черновики и внутренняя защитная копия.',
+                  ),
+                  gap(Space.small),
+                  label(
+                    'Восстановить без внешней копии не получится',
+                    color: red,
+                    bold: true,
+                  ),
+                  gap(),
+                  action('Создать резервную копию', () => close(c, 'backup')),
+                  gap(Space.small),
+                  action('Отмена', () => close(c)),
+                  gap(Space.small),
+                  action(
+                    'Удалить всё',
+                    () => close(c, 'delete'),
+                    background: const Color(0xff9a2427),
+                  ),
+                ],
+              );
+              if (owner != store.profile ||
+                  active != diary ||
+                  !context.mounted) {
+                return;
+              }
+              if (selected == 'backup') {
+                await file(context, 'backup');
+                return;
+              }
+              if (selected == 'delete' &&
+                  await store.change((_) {}, replace: Journal(), reset: true)) {
+                hint('Локальные данные удалены');
+              }
+            },
+            color: red,
+            icon: Icons.delete_outline,
+            horizontalPadding: Space.page,
+          ),
+        ], indent: 56),
+        gap(),
         item(
-          'Резервная копия',
-          () => file(context, 'backup'),
-          sub: 'Весь дневник · ZIP',
-          icon: Icons.save_outlined,
-          horizontalPadding: Space.page,
+          ['PEAK-IT', ?store.appVersion].join(' '),
+          () => showLicensePage(
+            context: context,
+            applicationName: 'PEAK-IT',
+            applicationVersion: store.appVersion,
+          ),
+          sub: 'Лицензии компонентов',
         ),
-        item(
-          'Восстановить из копии',
-          () => restoreDiary(context),
-          icon: Icons.settings_backup_restore,
-          horizontalPadding: Space.page,
-        ),
-        item(
-          'Вернуть предыдущий дневник',
-          () => restoreDiary(context, previous: true),
-          sub: 'Защитная копия перед последним восстановлением',
-          icon: Icons.undo,
-          horizontalPadding: Space.page,
-        ),
-        item(
-          'Экспорт в CSV',
-          () => file(context, 'csv'),
-          sub: 'Тренировки, подходы и замеры · ZIP',
-          icon: Icons.table_chart_outlined,
-          horizontalPadding: Space.page,
-        ),
-      ], indent: 56),
-      gap(18),
-      _rowGroup([
-        item(
-          'Удалить все данные',
-          () async {
-            if (await confirm(
-                  context,
-                  'Профиль, история, черновик, замеры, программы и внутренняя защитная копия будут удалены. Чтобы сохранить их, отмените действие и создайте резервную копию.',
-                  yes: 'Удалить всё',
-                ) &&
-                await store.change((_) {}, replace: Journal(), reset: true)) {
-              hint('Локальные данные удалены');
-            }
-          },
-          color: red,
-          icon: Icons.delete_outline,
-          horizontalPadding: Space.page,
-        ),
-      ], indent: 56),
-      gap(),
-      item(
-        ['PEAK-IT', ?store.appVersion].join(' '),
-        () => showLicensePage(
-          context: context,
-          applicationName: 'PEAK-IT',
-          applicationVersion: store.appVersion,
-        ),
-        sub: 'Лицензии компонентов',
-      ),
+      ],
     ], topPadding: compact ? 6 : Space.top);
   });
 }
@@ -802,17 +973,53 @@ class Guide extends StatelessWidget {
       ),
       item(
         'Как устроен рейтинг',
-        () => push(context, const RatingPage()),
+        () => push(context, ratingRules()),
         horizontalPadding: Space.page,
       ),
     ]),
     gap(16),
     _rowGroup([
+      item(
+        'Таймер отдыха',
+        () => push(context, const Settings(showRest: true)),
+        horizontalPadding: Space.page,
+      ),
+      item(
+        'Пауза в тренировках',
+        () => push(context, const Settings(showPause: true)),
+        horizontalPadding: Space.page,
+      ),
+      ExpansionTile(
+        title: Text(
+          diary.usesSport ? 'Очки за тренировки' : 'ELO за тренировки',
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: label(
+              diary.usesSport
+                  ? 'В первый свободный день 3 рабочих подхода дают 15 очков сезона.'
+                  : 'В первый свободный день 3 рабочих подхода дают 15 ELO.',
+            ),
+          ),
+          ExpansionTile(
+            title: const Text('Условия и исключения'),
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: label(
+                  diary.usesSport ? sportTrainingRules : eloTrainingRules,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       for (final e in {
         'Как начать':
             'Нажмите «Начать тренировку» на главной или выберите программу в профиле. Укажите рабочие подходы и завершите запись. Черновик сохраняется после подтверждения действий.',
-        'План и отдых':
-            'В программе задайте дни, упражнения и цели. Зачёт — от 60% запланированных подходов с округлением вверх. Лишние подходы одного упражнения не заменяют другое. Будущий день можно перенести через календарь.',
+        'Когда засчитывается план':
+            'В плане 8 подходов. Для зачёта нужно 5. Из 11 нужно 7. Минимум — 60% с округлением вверх. Замена упражнения в плане засчитывается. Дополнительные подходы одного упражнения не заменяют другое.',
         'Рабочий подход':
             'Группа повторов с выбранной нагрузкой. Отмечайте разминку отдельно. Записывайте суммарный вес гантелей в парных упражнениях и вес одной гантели в односторонних.',
         'Свой вес и помощь':
@@ -821,10 +1028,7 @@ class Guide extends StatelessWidget {
             'Оценка максимума на одно повторение по формуле Эпли для 2–10 повторов. Зависит от техники и запаса повторов. Не требует проверки максимальным весом.',
         'Тоннаж и плотность':
             'Тоннаж — сумма произведений внешнего веса на повторения. Плотность делит этот объём на минуты занятий с внешней нагрузкой. Это не оценка роста мышц.',
-        if (diary.usesSport)
-          'Очки за тренировки': sportTrainingRules
-        else
-          'ELO за тренировки': eloTrainingRules,
+
         'Упражнения и рейтинг':
             '${diary.usesSport ? sportStrengthRules : eloStrengthRules}\n\nУчитывается фактический вес хотя бы одного полного рабочего повтора без помощи. Цели и сроки подтверждения смотрите в разделе «Рейтинг».',
         'Данные и источники':

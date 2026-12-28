@@ -5,6 +5,7 @@ import 'package:peakit/domain/backup.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/ui.dart';
 import 'package:peakit/screens/plans.dart';
+import 'package:peakit/screens/home_screen.dart';
 import 'package:peakit/widgets/glass_segments.dart';
 
 Finder get selectedWeekdays => find.descendant(
@@ -13,6 +14,82 @@ Finder get selectedWeekdays => find.descendant(
 );
 
 void main() {
+  test('182 · the completed plan is counted only in the status row', () {
+    expect(planThresholds(2, done: 2), 'Дисциплина не учитывается');
+    expect(planThresholds(3, done: 2), 'Дисциплина · 2 из 3');
+    expect(planThresholds(3, done: 3), 'Дисциплина · порог достигнут');
+    expect(planThresholds(3, done: 1), 'План · 1 из 2\nДисциплина · 1 из 3');
+  });
+
+  testWidgets('183 · a booked workout cannot be bypassed from home', (t) async {
+    final d = today();
+    final plan = Plan('Утро', {
+      date(d).weekday: [Move(catalog.first)],
+    });
+    store.data = Journal()
+      ..activate(plan, d)
+      ..bookings[d] = WorkoutSeed(day: d, name: 'Футбол');
+    store.refresh();
+    await t.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('Выбрать тренировку'), findsOneWidget);
+    expect(find.text('Свободная тренировка'), findsNothing);
+  });
+
+  testWidgets(
+    '070, 071, 076 · no invented date, version number or discipline',
+    (t) async {
+      final d = today();
+      final retired = Plan('Прежняя', {
+        1: [Move(catalog.first)],
+      });
+      final plan = Plan('Зал', {
+        1: [Move(catalog.first, target: 2, goal: 8)],
+      });
+      store.data = Journal()
+        ..activate(retired, d)
+        ..deletePlan(retired.id, d)
+        ..plans.add(plan);
+      store.refresh();
+      await t.pumpWidget(MaterialApp(home: PlanEditor(plan)));
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap(find.text('День №1'));
+      expect(find.text('Для плана · 2 из 2'), findsOneWidget);
+      expect(find.textContaining('Дисциплина'), findsNothing);
+      await tap(find.byTooltip('К программе'));
+      await tap(find.text('Активировать'));
+      await tap(find.text('Зачёт по плану'));
+      expect(find.text('Для плана · 2 из 2'), findsOneWidget);
+      expect(find.textContaining('Дисциплина'), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(find.byTooltip('Параметры программы'));
+      await tap(find.text('Подробности'));
+      expect(find.text('Сегодня'), findsNothing);
+      await tap(find.text('Указать дату'));
+      await tap(find.text('OK'));
+      await tap(find.text('Сохранить'));
+      expect(find.text('Новая версия'), findsOneWidget);
+      expect(find.textContaining('№0'), findsNothing);
+      expect(diary.active(d)!.id, retired.id);
+      expect(plan.createdAt, isNull);
+      final chosen = diary.planDrafts.single.createdAt!;
+      expect(civil(DateTime.fromMillisecondsSinceEpoch(chosen)), d);
+      await tap(find.byTooltip('Параметры программы'));
+      await tap(find.text('Подробности'));
+      expect(find.text('Сегодня'), findsOneWidget);
+      await tap(find.text('Сохранить'));
+      expect(diary.planDrafts.single.createdAt, chosen);
+    },
+  );
+
   test('Existing plans load with no draft, day labels or timer overrides', () {
     final old = Journal()..activate(templates.first.version(), today());
     final json = jsonDecode(jsonEncode(old)) as Json;
@@ -106,7 +183,7 @@ void main() {
       final p = Plan('Тест', {})..setDay(1, PlanInfo('День А'));
       p.days[1]!.addAll([
         Move(catalog.first, target: 3, goal: 8),
-        Move(timed, target: 2, goal: 30),
+        Move(timed, target: 2, goal: 30, note: 'Держать спину прямо'),
       ]);
       store.data = Journal()..savePlanDraft(p);
       store.refresh();
@@ -141,7 +218,19 @@ void main() {
       expect(find.text('Заметка'), findsOneWidget);
       await tap(timed.name);
       expect(find.text('Секунды'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, '0x10');
+      await t.enterText(find.byType(TextField).last, '0x10');
+      await tap('Сохранить');
+      expect(find.text('От 1 до 100 подходов'), findsOneWidget);
+      expect(
+        find.text('В каждом подходе от 1 до 86 400 секунд'),
+        findsOneWidget,
+      );
+      await t.enterText(find.byType(TextField).first, '2');
       await t.enterText(find.byType(TextField).last, '45');
+      await t.pumpAndSettle();
+      expect(find.text('От 1 до 100 подходов'), findsNothing);
+      expect(find.text('В каждом подходе от 1 до 86 400 секунд'), findsNothing);
       await tap('Сохранить');
       expect(diary.planDrafts.single.days[1]!.first.goal, 45);
       expect(diary.planDrafts.single.days[1], hasLength(2));
@@ -157,6 +246,7 @@ void main() {
       expect(persisted.dayInfo[3]!.comment, 'Заметка');
       expect(persisted.days[3]!.first.ex.id, timed.id);
       expect(persisted.days[3]!.first.goal, 45);
+      expect(persisted.days[3]!.first.note, 'Держать спину прямо');
     },
   );
 
@@ -204,11 +294,11 @@ void main() {
 
       await tap(find.text('Цикл'));
       await t.dragUntilVisible(
-        find.text('Сохранить без активации'),
+        find.text('Сохранить программу'),
         find.byType(ListView).first,
         const Offset(0, -180),
       );
-      await tap(find.text('Сохранить без активации'));
+      await tap(find.text('Сохранить программу'));
       expect(diary.planDrafts, isEmpty);
       expect(diary.visiblePlans.single.id, p.id);
       expect(diary.schedule, isEmpty);
@@ -225,6 +315,20 @@ void main() {
       expect(selectedWeekdays, findsOneWidget);
       await tap(find.text('Сб').last);
       await tap(find.text('Сб').first);
+      expect(find.textContaining('поменялись местами'), findsOneWidget);
+      final swapped = find.text('День А — Сб · День Б — Ср');
+      expect(swapped, findsOneWidget);
+      await tap(find.text('Отменить'));
+      expect(find.textContaining('поменялись местами'), findsNothing);
+      expect(swapped, findsNothing);
+      expect(
+        t
+            .widgetList<GlassSegments<int>>(find.byType(GlassSegments<int>))
+            .map((row) => row.value),
+        [3, 6],
+      );
+      await tap(find.text('Сб').first);
+      expect(swapped, findsOneWidget);
       await tap(find.text('Подтвердить'));
       final active = diary.active(today())!;
       expect(diary.visiblePlans.single.id, p.id);
@@ -233,18 +337,19 @@ void main() {
       expect(active.dayName(3), 'День Б');
       expect(active.days[3]!.single.ex.id, catalog.last.id);
       await tap(find.text('Цикл'));
-      await tap(find.text('Активировать'));
+      await tap(find.text('Изменить расписание'));
       expect(selectedWeekdays, findsNWidgets(2));
       await tap(find.text('Подтвердить'));
       expect(diary.visiblePlans.single.id, p.id);
       final delete = find.byTooltip('Действия · Цикл');
       await tap(delete);
       await tap(find.text('Удалить программу'));
+      expect(find.textContaining('версию №1?'), findsOneWidget);
       await tap(find.text('Отмена'));
       expect(diary.visiblePlans.single.id, p.id);
       await tap(delete);
       await tap(find.text('Удалить программу'));
-      await tap(find.text('Удалить'));
+      await tap(find.text('Удалить версию'));
       expect(find.text('Цикл'), findsNothing);
       expect(delete, findsNothing);
       expect(find.text(templates.first.name), findsOneWidget);
@@ -282,7 +387,7 @@ void main() {
       await t.enterText(find.byType(TextField).first, 'Цикл');
       await text('Цель');
       await text('Сила и объём');
-      await text('Добавить в дневник');
+      await text('Создать черновик');
       expect(diary.planDrafts.single.goal, PlanGoal.strength);
       expect(diary.active(today()), isNull);
       await tap(find.byTooltip('Добавить день'));
@@ -291,7 +396,7 @@ void main() {
       await t.enterText(find.byType(TextField).first, 'Первый день');
       await text('Добавить в программу');
       expect(diary.planDrafts.single.days.values.single, isEmpty);
-      await tap(find.byTooltip('Добавить упражнение'));
+      await text('Добавить упражнение');
       expect(find.text(catalog.first.name), findsNothing);
       await text(catalog.first.muscle);
       await text(catalog.first.name);
@@ -306,8 +411,11 @@ void main() {
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField).first, '0');
       await text('Добавить в день');
-      expect(find.text('Введите от 1 до 100 подходов'), findsOneWidget);
+      expect(find.text('От 1 до 100 подходов'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '3');
+      await t.pumpAndSettle();
+      expect(find.text('От 1 до 100 подходов'), findsNothing);
+      expect(find.text('8, 9, 10 повторений'), findsOneWidget);
       await text('Добавить в день');
       expect(find.byType(Library), findsNothing);
       expect(find.text(catalog.first.name), findsOneWidget);

@@ -1,6 +1,7 @@
 import '../domain/elo_scale.dart';
 import '../ui.dart';
 import 'sport_rating.dart';
+import 'sport_discipline.dart';
 
 String _weight(EloExercise rule, int grams) =>
     eloWeight(rule, grams, format: diary.weight);
@@ -143,46 +144,181 @@ Widget _scale(Score score, EloExercise rule) {
   ]);
 }
 
-String? trainingNotice(Session session, int now) {
+/// Compare an edited workout with the saved one, keeping its original dates.
+/// A set can earn a medal in the past without remaining active today.
+String? legEditPreview(Session edited) {
+  final before = store.sport;
+  if (before == null || before.version != 4 || edited.end == null) return null;
+  final saved = diary.history.where((w) => w.id == edited.id).firstOrNull;
+  if (saved == null) return null;
+  final ids = {
+    for (final m in [...saved.moves, ...edited.moves])
+      if (legVariants.containsKey(m.ex.id)) m.ex.id,
+  };
+  if (ids.isEmpty) return null;
+  String total(SportScore score) => score.elo == null
+      ? 'Собрано ${score.collected} из 4'
+      : '${grouped(score.elo!)} ELO';
+  String loads(Session w, String id) {
+    final rows = <String>[];
+    for (final m in w.moves.where((m) => m.ex.id == id)) {
+      for (final a in m.sets) {
+        final (:grams, :reason) = sportLoad(m, a, version: 4);
+        final weight = a.plateLabel ?? diary.weight(a.g);
+        rows.add(
+          [
+            weight,
+            if (a.equipment.isNotEmpty) a.equipment,
+            if (reason != null) reason else legVariantLabels[a.loadVariant]!,
+            if (grams != null && a.g != grams)
+              'в зачёт ${diary.weight(grams.round())}',
+          ].join(' · '),
+        );
+      }
+    }
+    return rows.isEmpty ? 'нет подходов' : rows.join('\n');
+  }
+
+  final lines = <String>[];
+  for (final id in ids) {
+    final old = loads(saved, id);
+    final next = loads(edited, id);
+    if (old == next && saved.day == edited.day) continue;
+    final index = before.lifts[id]!.direction;
+    lines.addAll([
+      '${before.name(id)} · ${before.directions[index]}',
+      'Было · ${stamp(saved.day)} · $old',
+      'Станет · ${stamp(edited.day)} · $next',
+    ]);
+  }
+  if (lines.isEmpty) return null;
+  final after = sportReplay(
+    diary,
+    store.scoreDay,
+    history: [...diary.history, edited],
+  )!;
+  return [
+    ...lines,
+    'Рейтинг на ${stamp(store.scoreDay)}',
+    '${total(before)} → ${total(after)}',
+  ].join('\n');
+}
+
+typedef TrainingNotice = ({String message, int? season, int? personal});
+
+String _changeText(RewardChange change) {
+  final before = change.oldStreak < 0 ? 0 : change.oldStreak;
+  final after = change.streak < 0 ? 0 : change.streak;
+  return [
+    stamp(change.day),
+    if (change.before != change.after)
+      'награда ${signed(change.before)} → ${signed(change.after)}',
+    if (change.oldPenalty != change.penalty)
+      'штраф до ограничения по балансу ${signed(-change.oldPenalty)} → ${signed(-change.penalty)}',
+    if (before != after) 'серия $before → $after',
+    if (change.before == change.after &&
+        before == after &&
+        change.oldPenalty == change.penalty)
+      'награда ${signed(change.after)}',
+  ].join(' · ');
+}
+
+TrainingNotice? trainingNotice(
+  Session session,
+  int now, {
+  bool deleting = false,
+}) {
   final sport = store.sport;
   final preview = previewTraining(
     diary,
     store.groups,
     session,
     now,
-    sportDay: sport == null
+    deleting: deleting,
+    until: store.scoreDay,
+    sportDays: sport == null
         ? null
         : (day, history) => history == null && day == store.scoreDay
-              ? sport.days.training!
-              : sportReplay(diary, day, history: history)!.days.training!,
+              ? sport.days
+              : sportReplay(diary, day, history: history)!.days,
   );
   if (preview == null) return null;
-  final (:day, :delta, :resetNext) = preview;
+  final day = preview.day, delta = preview.delta;
+  final v4 = sport?.discipline != null;
+  if (v4) {
+    final oldDay = diary.history
+        .where((w) => w.id == session.id)
+        .firstOrNull
+        ?.day;
+    final nearby = {
+      session.day,
+      session.day + 1,
+      if (oldDay != null) ...[oldDay, oldDay + 1],
+    };
+    final changes = preview.changes
+        .where((c) => nearby.contains(c.day))
+        .toList();
+    final later = preview.changes.length - changes.length;
+    final message = [
+      if (day?.splitDescription case final explanation?)
+        explanation
+      else if (!deleting && diary.stopped(session.day))
+        'Пауза · без начислений'
+      else if (!deleting && day == null && session.work.isNotEmpty)
+        'До включения рейтинга · без начислений'
+      else if (!deleting && (day == null || !day.qualified))
+        'За дату ${day?.sets ?? 0} из 3 рабочих подходов · 0 очков за тренировку'
+      else if (!deleting &&
+          delta == 0 &&
+          preview.personalDelta == 0 &&
+          changes.isEmpty)
+        'За эту дату награда уже учтена.',
+      if (!deleting) planOutcome(session),
+      for (final c in changes)
+        if (deleting ||
+            c.day != session.day ||
+            session.end != null ||
+            c.oldPenalty != c.penalty ||
+            c.before > 0)
+          _changeText(c),
+      if (later > 0) 'Изменятся и следующие дни · ещё $later.',
+      if (day != null &&
+          day.planned &&
+          !day.passed &&
+          day.day == store.scoreDay)
+        'План не выполнен. При закрытии дня штраф до ${day.streak < 0 ? 30 : 20} очков.',
+    ].join('\n');
+    return (message: message, season: delta, personal: preview.personalDelta);
+  }
   final unit = sport == null ? 'ELO' : 'очков';
   String amount(int n) =>
       '${signed(n)} ${sport == null ? 'ELO' : pointUnit(n)}';
   final warning =
       'За ${stamp(session.day + 1)} останется +8 $unit за тренировку. Бонусная серия обнулится.';
-  if (day == null) return warning;
-  return [
+  if (day == null) return (message: warning, season: null, personal: null);
+  final message = [
     if (!day.qualified)
       'За дату ${day.sets} из 3 рабочих подходов · 0 $unit за тренировку'
     else if (delta == 0)
       'За эту дату награда уже учтена.'
     else if (day.consecutive)
       'Дни подряд · +8 $unit. Бонусная серия обнулится.'
-    else if (session.end != null)
+    else if (sport == null && session.end != null)
       'За тренировки в этот день · ${amount(day.totalReward)}'
-    else if (day.passed && day.totalReward != delta)
+    else if (sport == null && day.passed && day.totalReward != delta)
       'Доплата за план · ${amount(delta)}. За день +${day.totalReward}.'
-    else if (sport != null)
-      'В сезон и личный баланс · ${amount(delta)}'
-    else
+    else if (sport == null)
       'За тренировку · ${signed(delta)} ELO',
+    if (day.passed) 'План зачтён.',
     if (day.planned && !day.passed)
       'План не выполнен. При закрытии дня штраф до ${day.streak < 0 ? 30 : 20} $unit.',
-    if (resetNext) warning,
+    if (preview.resetNext) warning,
   ].join('\n');
+  return (
+    message: message,
+    season: sport == null ? null : delta,
+    personal: sport == null ? null : delta,
+  );
 }
 
 class WorkoutRating extends StatelessWidget {

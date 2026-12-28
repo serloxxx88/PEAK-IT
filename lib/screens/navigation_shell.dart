@@ -19,8 +19,9 @@ class NavigationShell extends StatefulWidget {
 
 class _NavigationShellState extends State<NavigationShell> {
   final _calendarSwipes = CalendarSwipeTarget();
+  final _stats = ScrollController();
   late final _pages = [
-    const StatisticsScreen(),
+    StatisticsScreen(controller: _stats),
     HomeScreen(
       hasDock: true,
       onStats: () => _selectPage(0),
@@ -38,12 +39,17 @@ class _NavigationShellState extends State<NavigationShell> {
 
   @override
   void dispose() {
+    _stats.dispose();
     _pagesController.dispose();
     _query.dispose();
     super.dispose();
   }
 
   void _selectPage(int index) {
+    if (index == 0 && _currentIndex == 0 && _stats.hasClients && !_compact) {
+      _stats.jumpTo(0);
+      return;
+    }
     if (_compact && index == _currentIndex) setState(() => _compact = false);
     _travel = 0;
     if (MediaQuery.disableAnimationsOf(context)) {

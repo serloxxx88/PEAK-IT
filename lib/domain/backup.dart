@@ -8,9 +8,41 @@ import 'journal.dart';
 import 'progress.dart' show creditsFit, lifts;
 
 const maxBackup = 32 * 1024 * 1024;
+bool _validLoad(String id, Entry set) {
+  final variant = set.loadVariant;
+  final choices = legVariants[id];
+  if (variant != null) {
+    if (choices == null || variant.trim().isEmpty) return false;
+    if (legVariantLabels.containsKey(variant) &&
+        variant != 'other' &&
+        variant != 'plateNumber' &&
+        !choices.contains(variant)) {
+      return false;
+    }
+  }
+  if (set.stackMax case final limit?) {
+    if (!isLegStack(id) || limit < 1 || limit > 2000000 || limit < set.g) {
+      return false;
+    }
+  }
+  final input = set.inputWeight;
+  if (variant == 'plateNumber') {
+    return isLegStack(id) &&
+        set.g == 0 &&
+        set.inputLb == null &&
+        input != null &&
+        RegExp(r'^\d{1,9}$').hasMatch(input) &&
+        int.parse(input) > 0;
+  }
+  if (input == null) return set.inputLb == null;
+  return choices != null &&
+      set.inputLb != null &&
+      grams(input, set.inputLb!) == set.g;
+}
+
 void validate(Journal data) {
   bool day(int d) => d >= 0 && d <= 100000;
-  require(data.sportVersion == 2 || data.sportVersion == 3);
+  require(Journal.ratingVersions.contains(data.sportVersion));
   require(
     data.priorAwards?.entries.every(
           (e) => e.key >= 7 && e.key <= 9 && day(e.value),
@@ -87,9 +119,15 @@ void validate(Journal data) {
         (a) =>
             a.valid(m.ex.kind) &&
             a.at >= 0 &&
+            _validLoad(m.ex.id, a) &&
             (a.cable == Cable.unknown || rule?.cable == true) &&
             (!a.bothSides || rule?.perSide == true) &&
             (!a.control ||
+                (legVariants.containsKey(m.ex.id) &&
+                    a.loadVariant != null &&
+                    a.loadVariant != 'other' &&
+                    a.g > 0 &&
+                    (a.loadVariant != 'floorBar20' || a.g >= 20000)) ||
                 (a.legacyStrength && lifts.containsKey(m.ex.id)) ||
                 (a.eloV2 &&
                     rule != null &&
@@ -286,7 +324,8 @@ Uint8List backup(Journal data) {
   });
 }
 
-Journal restore(Uint8List bytes) {
+Journal restore(Uint8List bytes) => readBackup(bytes).journal;
+({Journal journal, DateTime? created}) readBackup(Uint8List bytes) {
   require(bytes.length <= maxBackup && bytes.length > 100);
   // Only accept our two stored entries. Never inflate an untrusted stream.
   final header = ByteData.sublistView(bytes);
@@ -332,7 +371,8 @@ Journal restore(Uint8List bytes) {
   require(
     meta['format'] == 1 &&
         meta['schema'] == 1 &&
-        const [1, 2, 3].contains(meta['rules']),
+        meta['rules'] is int &&
+        (meta['rules'] == 1 || Journal.ratingVersions.contains(meta['rules'])),
   );
   final source = read('journal.json');
   require(
@@ -341,9 +381,13 @@ Journal restore(Uint8List bytes) {
         meta['files']['journal.json'] == sha256.convert(source).toString(),
   );
   final data = Journal.read(jsonDecode(utf8.decode(source)));
-  require((meta['rules'] == 3) == (data.sportVersion == 3));
+  require(data.sportVersion == (meta['rules'] == 1 ? 2 : meta['rules']));
   validate(data);
-  return data;
+  final created = meta['created'];
+  return (
+    journal: data,
+    created: created is String ? DateTime.tryParse(created)?.toLocal() : null,
+  );
 }
 
 String csvRow(List<Object?> items) => items
@@ -358,7 +402,7 @@ Uint8List exportCsv(Journal j) {
     'id;дата;программа_id;секунды;заметка;название;цель;источник_id;день_программы',
   ];
   final sets = [
-    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения;маркировка_блока;обе_стороны;техника_и_инвентарь;elo_v2',
+    'тренировка_id;упражнение_id;название;формат;номер;разминка;граммы;повторы;секунды;контроль;помощь_или_неполный;заметка;усилие;комментарий_упражнения;маркировка_блока;обе_стороны;техника_и_инвентарь;elo_v2;вариант_нагрузки;введено;единица_ввода;предел_стека_г',
   ];
   for (final w in j.history) {
     sessions.add(
@@ -396,6 +440,15 @@ Uint8List exportCsv(Journal j) {
             if (eloExercises[m.ex.id]?.perSide == true) a.bothSides else null,
             a.equipment,
             a.eloV2,
+            a.loadVariant,
+            a.inputWeight,
+            if (a.loadVariant == 'plateNumber')
+              'номер плиты'
+            else if (a.inputLb case final lb?)
+              lb ? 'lb' : 'кг'
+            else
+              null,
+            a.stackMax,
           ]),
         );
       }

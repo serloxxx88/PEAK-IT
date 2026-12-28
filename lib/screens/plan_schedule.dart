@@ -17,12 +17,36 @@ String scheduleLabel(Plan plan) {
 
 String _calendarDate(Day d) => '${week[date(d).weekday - 1]}, ${stamp(d)}';
 
+String _programThresholds(int total) => diary.current == null
+    ? 'Для плана · ${Slot.requiredFor(total)} из $total'
+    : planThresholds(total);
+
+String planThresholds(int total, {int? done}) {
+  final required = Slot.requiredFor(total);
+  String amount(int target) => done == null
+      ? '$target из $total'
+      : done >= target
+      ? 'порог достигнут'
+      : '$done из $target';
+  if (required >= 3) return 'Для плана и дисциплины · ${amount(required)}';
+  return [
+    if (done == null || done < required) 'План · ${amount(required)}',
+    total < 3 ? 'Дисциплина не учитывается' : 'Дисциплина · ${amount(3)}',
+  ].join('\n');
+}
+
 /// Potential coverage across the entire program, independent of today's sets.
 Widget planCoverage(Plan plan) {
-  const examples = ['dbpress', 'barrow', 'split', 'rdl'];
+  final version = diary.usesV4 ? 4 : 3;
+  final catalog = sportLiftsFor(version);
+  final directions = sportDirectionsFor(version);
+  final examples = diary.usesV4
+      ? const ['dbpress', 'barrow', 'legpress', 'legcurl']
+      : const ['dbpress', 'barrow', 'split', 'rdl'];
   final lifts = plan.days.values
       .expand((moves) => moves)
-      .map((move) => sportLifts[move.ex.id])
+      .where((m) => m.ex.kind == knownExercises[m.ex.id]?.kind)
+      .map((move) => catalog[move.ex.id])
       .nonNulls
       .toList();
   final covered = lifts.map((lift) => lift.direction).toSet();
@@ -30,7 +54,7 @@ Widget planCoverage(Plan plan) {
       covered.contains(1) &&
       lifts
           .where((lift) => lift.direction == 1)
-          .every((lift) => eloExercises[lift.id]!.cable);
+          .every((lift) => eloExercises[lift.id]?.cable == true);
   return contentPanel(
     padding: const EdgeInsets.all(Space.field),
     child: Column(
@@ -46,9 +70,15 @@ Widget planCoverage(Plan plan) {
           gap(Space.inset),
           label(
             [
-              for (final (i, name) in sportDirections.indexed)
+              for (final (i, name) in directions.indexed)
                 if (covered.contains(i)) name,
             ].join(' · '),
+          ),
+        ],
+        if (lifts.any((lift) => legVariants.containsKey(lift.id))) ...[
+          gap(Space.small),
+          label(
+            'Это охват программы. Для зачёта силы подтвердите вариант упражнения и вес в подходе.',
           ),
         ],
         if (cableOnly) ...[
@@ -57,13 +87,13 @@ Widget planCoverage(Plan plan) {
             'Для зачёта тяги верха укажите передачу блока или вес на рукояти.',
           ),
         ],
-        if (covered.length < sportDirections.length) ...[
+        if (covered.length < directions.length) ...[
           gap(Space.small),
           label('Можно выполнить отдельно', color: orange, bold: true),
           for (final (i, id) in examples.indexed)
             if (!covered.contains(i)) ...[
               gap(Space.inset),
-              label('• ${knownExercises[id]!.name}'),
+              label('• ${legNames[id] ?? knownExercises[id]!.name}'),
             ],
         ],
       ],
@@ -155,6 +185,75 @@ class _ActivationState extends State<_Activation> {
       if (widget.prefill.contains(day)) day: day,
   };
   bool saving = false;
+  final expanded = <int>{};
+  ({int day, int other})? swap;
+  void undoSwap() {
+    final last = swap;
+    if (last == null || saving) return;
+    setState(() {
+      final a = weekdays[last.day]!;
+      weekdays[last.day] = weekdays[last.other]!;
+      weekdays[last.other] = a;
+      swap = null;
+    });
+  }
+
+  Widget swapNotice(int day, int other) {
+    final a = weekdays[day]!, b = weekdays[other]!;
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              label(
+                '${week[a - 1]} и ${week[b - 1]} поменялись местами',
+                color: orange,
+              ),
+              TextButton(onPressed: undoSwap, child: const Text('Отменить')),
+            ],
+          ),
+          label(
+            [
+              for (final key in [day, other]..sort())
+                '${widget.plan.dayName(key)} — ${week[weekdays[key]! - 1]}',
+            ].join(' · '),
+            align: TextAlign.center,
+          ),
+          gap(Space.small),
+        ],
+      ),
+    );
+  }
+
+  Widget composition(int day) {
+    final moves = widget.plan.days[day]!;
+    final all = expanded.contains(day);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final m in moves.take(all ? moves.length : 2))
+          label(m.ex.name, size: 13),
+        if (moves.length > 2)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() {
+                if (all) {
+                  expanded.remove(day);
+                } else {
+                  expanded.add(day);
+                }
+              }),
+              child: Text(all ? 'Свернуть' : 'Ещё ${moves.length - 2}'),
+            ),
+          ),
+      ],
+    );
+  }
 
   TrainingCycle? get cycle => switch (timing) {
     _Timing.weekly => null,
@@ -173,19 +272,28 @@ class _ActivationState extends State<_Activation> {
       min: first,
       max: 100000,
     );
-    if (choice != null && mounted) setState(() => start = choice);
+    if (choice != null && mounted) {
+      setState(() {
+        start = choice;
+        swap = null;
+      });
+    }
   }
 
   void select(int day, int weekday) {
-    if (saving) return;
+    if (saving || weekdays[day] == weekday) return;
     setState(() {
+      swap = null;
       // Allow swaps even with a full seven-day schedule.
       final previous = weekdays[day];
       if (previous != null) {
         final other = weekdays.keys
             .where((d) => weekdays[d] == weekday)
             .firstOrNull;
-        if (other != null) weekdays[other] = previous;
+        if (other != null) {
+          swap = (day: day, other: other);
+          weekdays[other] = previous;
+        }
       }
       weekdays[day] = weekday;
     });
@@ -245,7 +353,10 @@ class _ActivationState extends State<_Activation> {
               _Timing.interval: 'Интервал',
             },
             value: timing,
-            onChanged: (v) => setState(() => timing = v),
+            onChanged: (v) => setState(() {
+              timing = v;
+              swap = null;
+            }),
           ),
           item(
             'Начало программы',
@@ -262,25 +373,27 @@ class _ActivationState extends State<_Activation> {
                   ? 'Выберите день недели для тренировки.'
                   : 'Выберите день недели для каждой тренировки.',
             ),
-            for (final day in days) ...[
-              section(widget.plan.dayName(day)),
-              Text(
-                widget.plan.days[day]!.map((m) => m.ex.name).join(' · '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: muted, fontSize: 13),
-              ),
-              gap(8),
-              GlassSegments<int>(
-                key: ValueKey('schedule-day-$day'),
-                options: {for (final (i, name) in week.indexed) i + 1: name},
-                value: weekdays[day],
-                disabled: weekdays.containsKey(day)
-                    ? const {}
-                    : weekdays.values.toSet(),
-                onChanged: (value) => select(day, value),
-              ),
-            ],
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final day in days) ...[
+                  section(widget.plan.dayName(day)),
+                  composition(day),
+                  gap(8),
+                  GlassSegments<int>(
+                    key: ValueKey('schedule-day-$day'),
+                    options: {
+                      for (final (i, name) in week.indexed) i + 1: name,
+                    },
+                    value: weekdays[day],
+                    disabled: weekdays.containsKey(day)
+                        ? const {}
+                        : weekdays.values.toSet(),
+                    onChanged: (value) => select(day, value),
+                  ),
+                ],
+              ],
+            ),
             if (weekdays.length > 1) ...[
               gap(),
               label(
@@ -289,12 +402,44 @@ class _ActivationState extends State<_Activation> {
               ),
             ],
           ],
-          if (diary.usesSport) ...[gap(), planCoverage(widget.plan)],
+          if (diary.usesV4) ...[
+            section(
+              diary.current == null ? 'Зачёт по плану' : 'Обязательные дни',
+            ),
+            if (diary.current != null)
+              label(
+                'Для зачёта плана в сезоне нужно выполнить 60% рабочих подходов. Лишние подходы одного упражнения не заменяют другое.',
+              ),
+            for (final day in days) ...[
+              gap(Space.field),
+              label(
+                widget.plan.dayName(day),
+                color: AppColors.text,
+                bold: true,
+              ),
+              gap(Space.inset),
+              label(_programThresholds(Slot.total(widget.plan.days[day]!))),
+            ],
+          ],
+          if (diary.current != null && diary.usesSport) ...[
+            gap(),
+            planCoverage(widget.plan),
+          ],
         ],
-        bottom: action(
-          'Подтвердить',
-          ready ? confirmSchedule : null,
-          accent: true,
+        bottom: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (swap case final last?)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .29,
+                ),
+                child: SingleChildScrollView(
+                  child: swapNotice(last.day, last.other),
+                ),
+              ),
+            action('Подтвердить', ready ? confirmSchedule : null, accent: true),
+          ],
         ),
       ),
     ),
@@ -302,9 +447,7 @@ class _ActivationState extends State<_Activation> {
 
   List<Widget> cycleControls(TrainingCycle pattern) => [
     if (pattern.uniform) ...[
-      label(
-        'Дни программы чередуются по порядку. Интервал в 2 дня означает тренировку через день.',
-      ),
+      label('Дни программы чередуются по порядку.'),
       gap(),
       _DayCount(
         title: 'Интервал между тренировками',
@@ -312,6 +455,13 @@ class _ActivationState extends State<_Activation> {
         min: 1,
         onChanged: (n) => setState(() => interval = n),
       ),
+      gap(Space.small),
+      label(switch (interval) {
+        1 => 'Каждый день',
+        2 => 'Через день',
+        _ =>
+          '${plural(interval, "Каждый", "Каждые", "Каждые")} ${_days(interval)}',
+      }),
     ] else ...[
       label(
         'Укажите дни отдыха после каждой тренировки. После последнего дня цикл повторится.',
@@ -360,7 +510,7 @@ class _ActivationState extends State<_Activation> {
     ),
     gap(8),
     label(
-      'Цикл длится ${_days(pattern.length)}. Пропуски не сдвигают расписание.',
+      'Повтор дней программы через ${_days(pattern.length)}. Пропуски не сдвигают расписание.',
       size: 13,
     ),
   ];

@@ -129,6 +129,33 @@ enum Cable {
   final int? divisor;
 }
 
+// A catalogue ID alone does not identify a machine or how its load was read.
+const legNames = {
+  'legpress': 'Жим ногами под 45°',
+  'hack': 'Гакк-приседания',
+  'bridge': 'Ягодичный мост на полу',
+  'legcurl': 'Сгибание ног лёжа',
+  'atlas168': 'Сгибание ног сидя',
+};
+const legVariants = {
+  'legpress': ['press45Plates'],
+  'hack': ['hackSledPlates'],
+  'bridge': ['floorExternal', 'floorBar20'],
+  'legcurl': ['proneBilateralStack'],
+  'atlas168': ['seatedBilateralStack'],
+};
+const legVariantLabels = {
+  'press45Plates': '45° · блины с двух сторон',
+  'hackSledPlates': 'Наклонная каретка · только блины',
+  'floorExternal': 'Диск или гантель',
+  'floorBar20': 'Штанга 20 кг',
+  'proneBilateralStack': 'Лёжа · общий стек',
+  'seatedBilateralStack': 'Сидя · общий стек',
+  'other': 'Другой вариант',
+  'plateNumber': 'Номер плиты',
+};
+bool isLegStack(String id) => id == 'legcurl' || id == 'atlas168';
+
 class Entry {
   // Only pre-atlas sets participate in replay of the old strength rules.
   // Store this per set: a new set may be added to an old plan or workout.
@@ -136,6 +163,10 @@ class Entry {
   final Cable cable;
   final bool bothSides;
   final String equipment;
+  // Keep unknown future variants intact. Only confirmed IDs earn points.
+  final String? loadVariant, inputWeight;
+  final bool? inputLb;
+  final int? stackMax;
   final Effort? effort;
   final String? suggestionId;
   final int g, reps, seconds, at;
@@ -147,6 +178,10 @@ class Entry {
     this.cable = Cable.unknown,
     this.bothSides = false,
     this.equipment = '',
+    this.loadVariant,
+    this.inputWeight,
+    this.inputLb,
+    this.stackMax,
     this.effort,
     this.suggestionId,
     this.g = 0,
@@ -159,7 +194,13 @@ class Entry {
     int? at,
   }) : eloV2 = !legacyStrength && eloV2,
        at = at ?? nowMs();
+  String? get plateLabel =>
+      loadVariant == 'plateNumber' ? 'Плита №$inputWeight' : null;
   Iterable<String> get conditions sync* {
+    final variant = loadVariant;
+    if (variant != null && variant != 'plateNumber') {
+      yield legVariantLabels[variant] ?? 'Неизвестный вариант';
+    }
     if (cable != Cable.unknown) yield cable.title;
     if (bothSides) yield 'Обе стороны';
     if (equipment.isNotEmpty) yield equipment;
@@ -170,12 +211,18 @@ class Entry {
       (!warm || effort == null) &&
       g >= 0 &&
       g <= 2000000 &&
-      (f == Format.body || f == Format.time || g > 0) &&
+      (f == Format.body ||
+          f == Format.time ||
+          g > 0 ||
+          f == Format.weight && loadVariant == 'plateNumber') &&
       (f != Format.time || g == 0) &&
       (f.timed
           ? seconds > 0 && seconds <= 86400 && reps == 0
           : reps > 0 && reps <= 10000 && seconds == 0) &&
-      (!control || (!warm && !assisted && (eloV2 ? reps > 0 : best != null)));
+      (!control ||
+          (!warm &&
+              !assisted &&
+              (eloV2 || loadVariant != null ? reps > 0 : best != null)));
   Json toJson() => {
     'g': g,
     'reps': reps,
@@ -189,6 +236,10 @@ class Entry {
     if (cable != Cable.unknown) 'cable': cable.name,
     if (bothSides) 'bothSides': true,
     if (equipment.isNotEmpty) 'equipment': equipment,
+    if (loadVariant != null) 'loadVariant': loadVariant,
+    if (stackMax != null) 'stackMax': stackMax,
+    if (inputWeight != null) 'inputWeight': inputWeight,
+    if (inputLb != null) 'inputLb': inputLb,
     'assisted': assisted,
     'note': note,
     'at': at,
@@ -200,6 +251,10 @@ class Entry {
     cable: j['cable'] == null ? Cable.unknown : Cable.values.byName(j['cable']),
     bothSides: j['bothSides'] ?? false,
     equipment: j['equipment'] ?? '',
+    loadVariant: j['loadVariant'],
+    stackMax: j['stackMax'],
+    inputWeight: j['inputWeight'],
+    inputLb: j['inputLb'],
     g: j['g'],
     reps: j['reps'],
     seconds: j['sec'],
@@ -605,7 +660,9 @@ class WorkoutSeed {
       setup: this,
       logged: logged,
       booking: booking,
-      plan: countsForPlan(diary) ? source : null,
+      plan: (booking == null || !diary.usesV4) && countsForPlan(diary)
+          ? source
+          : null,
     );
   }
 
@@ -805,9 +862,12 @@ class Slot {
   List<Move> get moves => plan.days[dayKey]!;
   Slot(this.source, this.day, this.plan, this.dayKey);
   // An exercise with no prescription counts once, on its first working set.
-  int _limit(Move m) => max(1, m.target);
-  int get requiredSets =>
-      (moves.fold<int>(0, (n, m) => n + _limit(m)) * 3 + 4) ~/ 5;
+  static int _limit(Move m) => max(1, m.target);
+  static int total(Iterable<Move> moves) =>
+      moves.fold<int>(0, (n, m) => n + _limit(m));
+  static int requiredFor(int total) => (total * 3 + 4) ~/ 5;
+  int get totalSets => total(moves);
+  int get requiredSets => requiredFor(totalSets);
   int count(Session w) {
     final available = <String, int>{};
     for (final m in w.moves) {
@@ -847,6 +907,7 @@ GlassPreferences _readGlass(Json? settings) => settings == null
 
 class Journal {
   AppBackground background = AppBackground.black;
+  bool cardOutlines = false;
   GlassPreferences glass = defaultGlass;
   String name = '';
   int? heightCm;
@@ -950,18 +1011,27 @@ class Journal {
   List<Measure> body = [];
   List<Period> periods = [];
   // Absent in older diaries. A switch changes only the chosen calculation.
+  static const ratingVersions = [2, 3, 4];
   int sportVersion = 2;
-  bool get usesSport => current == null || sportVersion == 3;
+  bool get usesV4 => current == null || sportVersion == 4;
+  bool get usesSport => usesV4 || sportVersion == 3;
   // null means the diary has never switched versions. An empty snapshot
   // prevents a later switch from importing levels earned by manual credits.
   Map<int, Day>? priorAwards;
-  void switchRating(Map<int, Day> earned) {
-    priorAwards ??= {
-      if (sportVersion == 2)
-        for (final e in earned.entries)
-          if (e.key >= 7 && e.key <= 9) e.key: e.value,
-    };
-    sportVersion = sportVersion == 3 ? 2 : 3;
+  void switchRating(int target, Map<int, Day> earned) {
+    require(ratingVersions.contains(target));
+    if (sportVersion == target) return;
+    // Preserve sports milestones on every departure. A detour through 2.0
+    // must not turn a personal credit into a new sports achievement.
+    if (sportVersion != 2 || priorAwards == null) {
+      final saved = priorAwards ??= {};
+      for (final e in earned.entries) {
+        if (e.key >= 7 && e.key <= 9) {
+          saved[e.key] = min(saved[e.key] ?? e.value, e.value);
+        }
+      }
+    }
+    sportVersion = target;
   }
 
   String get unit => lb ? 'фунт.' : 'кг';
@@ -1071,6 +1141,9 @@ class Journal {
 
   Session? linked(Day d) =>
       history.where((w) => w.day == d && w.plan != null).firstOrNull;
+  bool passedForRating(Session w) =>
+      (!usesV4 || w.booking == null) && passed(w);
+
   bool passed(Session w) {
     final s = slot(w.day);
     return w.plan != null &&
@@ -1121,6 +1194,7 @@ class Journal {
     'avatar': avatar,
     'lb': lb,
     'background': background.name,
+    'cardOutlines': cardOutlines,
     'glass': {
       'brightness': glass.brightness,
       'transparency': glass.transparency,
@@ -1146,6 +1220,11 @@ class Journal {
   };
   Json toJson() => {...meta(), 'history': history, 'draft': draft};
   factory Journal.read(Json j) {
+    if (j.containsKey('sportVersion')) {
+      require(
+        j['sportVersion'] is int && ratingVersions.contains(j['sportVersion']),
+      );
+    }
     final data = Journal()
       ..sportVersion = j['sportVersion'] ?? 2
       ..name = j['name']
@@ -1157,6 +1236,7 @@ class Journal {
               .where((v) => v.name == j['background'])
               .firstOrNull ??
           AppBackground.black
+      ..cardOutlines = j['cardOutlines'] ?? false
       ..glass = _readGlass(j['glass'])
       ..sound = j['sound']
       ..vibrate = j['vibrate']

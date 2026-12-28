@@ -18,31 +18,41 @@ class GlassStyle extends InheritedWidget {
 }
 
 extension GlassAppearance on GlassPreferences {
-  bool get filtersEnabled => blur > 0 && transparency > 0;
+  bool get blurEnabled => blur > 0 && transparency > 0;
 
-  Color surface(Color tint, {required bool frosted, required bool selected}) {
+  // Fade both the stock tint and the shader's colour correction to zero.
+  double get clarity =>
+      ((transparency - defaultGlass.transparency) /
+              (100 - defaultGlass.transparency))
+          .clamp(0.0, 1.0);
+
+  List<Shadow>? get textShadows => clarity == 0
+      ? null
+      : [
+          Shadow(
+            color: Colors.black.withValues(alpha: .9 * clarity),
+            offset: const Offset(0, 1),
+            blurRadius: 3,
+          ),
+        ];
+
+  // The scrim belongs to the underlying route, outside the glass.
+  Color barrier([Color base = Colors.black54]) =>
+      Color.lerp(base, const Color(0xDB000000), clarity)!;
+
+  Color surface(Color tint, {required bool selected}) {
     if (brightness == defaultGlass.brightness &&
         transparency == defaultGlass.transparency) {
       return tint;
     }
-    // The white selection lens must remain visible over an opaque rail.
-    final t = transparency / defaultGlass.transparency;
-    var fill = tint;
-    if (t < 1 && !selected) {
-      fill = Color.alphaBlend(tint, AppColors.panel.withValues(alpha: 1 - t));
-    } else if (t > 1 && !selected) {
-      // Keep modal text readable even if the user removes all dock tint.
-      final fraction =
-          (transparency - defaultGlass.transparency) /
-          (100 - defaultGlass.transparency);
-      fill = tint.withValues(
-        alpha: tint.a * (1 - fraction * (frosted ? .12 : 1)),
-      );
-    }
     final light = (brightness - defaultGlass.brightness) / 50;
     if (selected) {
-      return tint.withValues(alpha: tint.a * (1 + light * .20));
+      return tint.withValues(alpha: tint.a * (1 + light * .20) * (1 - clarity));
     }
+    final t = transparency / defaultGlass.transparency;
+    final fill = t < 1
+        ? Color.alphaBlend(tint, AppColors.panel.withValues(alpha: 1 - t))
+        : tint.withValues(alpha: tint.a * (1 - clarity));
     if (light == 0) return fill;
     final target = light > 0 ? Colors.white : Colors.black;
     // Keep pale text legible when the user chooses dense, bright glass.
@@ -86,21 +96,14 @@ class GlassPanel extends StatelessWidget {
     final corners = BorderRadius.circular(radius);
     final base = tint ?? (frosted ? _sheet : _control);
     final opaque = contrast || style.transparency == 0;
-    final fill = style.surface(
-      base,
-      frosted: frosted || tint == null,
-      selected: selection,
-    );
     // Keep an opaque, independently visible selection in accessibility mode.
     final Color color;
     if (contrast) {
       color = selection ? const Color(0xFF51535D) : const Color(0xFF101115);
     } else if (selection && opaque) {
       color = const Color(0xFF484A53);
-    } else if (!selection && !style.filtersEnabled) {
-      color = fill.withAlpha(255);
     } else {
-      color = fill;
+      color = style.surface(base, selected: selection);
     }
     final panel = Material(
       color: color,
@@ -117,7 +120,7 @@ class GlassPanel extends StatelessWidget {
         brightness: style.brightness,
         raised: raised,
       ),
-      child: frosted && !contrast && style.filtersEnabled
+      child: frosted && !contrast && style.blurEnabled
           ? ClipRRect(
               borderRadius: corners,
               child: BackdropFilter(

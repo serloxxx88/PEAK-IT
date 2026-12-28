@@ -8,17 +8,63 @@ List<Exercise> get allExercises => [...catalog, ...diary.custom];
 Future<Exercise?> chooseExercise(BuildContext c) =>
     push<Exercise>(c, const Library(pick: true));
 
+String _spaces(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
+String _groupKey(String s) => _spaces(s).toLowerCase();
+String _term(String s) => _groupKey(s).replaceAll('ё', 'е');
+Map<String, String> _groups(Iterable<Exercise> list) {
+  final names = <String, String>{};
+  for (final e in list) {
+    names.putIfAbsent(_groupKey(e.muscle), () => _spaces(e.muscle));
+  }
+  return names;
+}
+
 class Library extends StatefulWidget {
-  final bool pick;
+  final bool pick, archive;
   final Future<bool> Function(Exercise)? configure;
-  const Library({super.key, this.pick = false, this.configure});
+  const Library({
+    super.key,
+    this.pick = false,
+    this.archive = false,
+    this.configure,
+  });
   @override
   State<Library> createState() => _LibraryState();
 }
 
 class _LibraryState extends State<Library> {
   String query = '', muscle = '', gear = '';
-  bool favorite = false, archive = false;
+  bool favorite = false;
+  bool get archive => widget.archive;
+  void openArchive() => push(context, const Library(archive: true));
+  void clearFilters() => setState(() {
+    search.clear();
+    query = muscle = gear = '';
+  });
+  Future<bool> toggleArchive(Exercise e) async {
+    final ok = await store.change((j) {
+      if (archive) {
+        j.archived.remove(e.id);
+      } else {
+        j.archived.add(e.id);
+      }
+    });
+    if (ok && mounted && !archive) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Упражнение в архиве'),
+            action: SnackBarAction(
+              label: 'Отменить',
+              onPressed: () => store.change((j) => j.archived.remove(e.id)),
+            ),
+          ),
+        );
+    }
+    return ok;
+  }
+
   final expanded = <String>{};
   final search = TextEditingController();
   @override
@@ -28,12 +74,13 @@ class _LibraryState extends State<Library> {
   }
 
   Future<void> select(Exercise e) async {
-    if (!widget.pick) {
+    if (!widget.pick || archive) {
       await push(
         context,
         WorkoutExerciseDetails(
           e,
           edit: diary.custom.contains(e) ? () => edit(e) : null,
+          onArchive: diary.custom.contains(e) ? () => toggleArchive(e) : null,
         ),
       );
     } else if (widget.configure == null) {
@@ -43,20 +90,60 @@ class _LibraryState extends State<Library> {
     }
   }
 
-  Future<void> edit([Exercise? old]) async {
-    final name = TextEditingController(text: old?.name),
+  Future<void> edit([Exercise? old, String? initial]) async {
+    final groups = _groups(allExercises);
+    final name = TextEditingController(text: old?.name ?? initial),
         group = TextEditingController(text: old?.muscle),
         equipment = TextEditingController(text: old?.gear),
         note = TextEditingController(text: old?.info);
     var kind = old?.kind ?? Format.weight;
     String? error;
+    final id = old?.id ?? uid();
+    final focus = FocusNode();
     final result = await sheet<Exercise>(
       context,
       old == null ? 'Новое упражнение' : 'Изменить упражнение',
       (c, update) => [
-        field(name, 'Название'),
+        TextField(
+          controller: name,
+          focusNode: focus,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: 'Название',
+            errorText: error,
+            errorMaxLines: 2,
+          ),
+          onChanged: (s) {
+            if (error != null && s.trim().isNotEmpty) {
+              error = null;
+              update();
+            }
+          },
+        ),
         gap(),
-        field(group, 'Группа мышц'),
+        label('Необязательно'),
+        gap(Space.small),
+        field(group, 'Группа мышц', onChange: (_) => update()),
+        if (group.text.trim().isNotEmpty)
+          Wrap(
+            children: [
+              for (final g
+                  in groups.values
+                      .where(
+                        (g) =>
+                            _groupKey(g).contains(_groupKey(group.text)) &&
+                            g != group.text,
+                      )
+                      .take(4))
+                TextButton(
+                  onPressed: () {
+                    group.text = g;
+                    update();
+                  },
+                  child: Text(g),
+                ),
+            ],
+          ),
         gap(),
         field(equipment, 'Оборудование'),
         gap(),
@@ -69,18 +156,21 @@ class _LibraryState extends State<Library> {
           })
         else
           label(kind.title),
-        if (error != null) label(error!, color: red),
+
         gap(),
         action('Сохранить', () async {
           if (name.text.trim().isEmpty) {
             error = 'Введите название';
+            focus.requestFocus();
             update();
             return;
           }
           final e = Exercise(
-            old?.id ?? uid(),
+            id,
             name.text.trim(),
-            group.text.trim().isEmpty ? 'Другое' : group.text.trim(),
+            group.text.trim().isEmpty
+                ? 'Другое'
+                : groups[_groupKey(group.text)] ?? _spaces(group.text),
             equipment.text.trim().isEmpty
                 ? 'Без снаряда'
                 : equipment.text.trim(),
@@ -95,7 +185,9 @@ class _LibraryState extends State<Library> {
         }),
       ],
     );
-    if (result != null && mounted && widget.pick) await select(result);
+    if (result != null && mounted && widget.pick && !archive) {
+      await select(result);
+    }
   }
 
   void details(Exercise e) {
@@ -105,7 +197,7 @@ class _LibraryState extends State<Library> {
       e.name,
       (c, update) => [
         ExercisePictures(e),
-        label('${e.muscle} · ${e.gear} · ${e.kind.title}'),
+        exerciseTraits(e),
         gap(),
         if (e.info.isNotEmpty) Text(e.info),
         item(
@@ -122,7 +214,7 @@ class _LibraryState extends State<Library> {
           iconColor: orange,
         ),
         gap(),
-        if (widget.pick)
+        if (widget.pick && !archive)
           action('Добавить', () {
             close(c);
             select(e);
@@ -137,18 +229,13 @@ class _LibraryState extends State<Library> {
             close(c);
             edit(e);
           }),
-          item(archive ? 'Вернуть в каталог' : 'В архив', () async {
-            if (await store.change((j) {
-                  if (archive) {
-                    j.archived.remove(e.id);
-                  } else {
-                    j.archived.add(e.id);
-                  }
-                }) &&
-                c.mounted) {
-              close(c);
-            }
-          }),
+          item(
+            archive ? 'Вернуть в каталог' : 'В архив',
+            () async {
+              if (await toggleArchive(e) && c.mounted) close(c);
+            },
+            sub: archive ? null : 'В готовых планах останется',
+          ),
         ],
       ],
     );
@@ -282,11 +369,11 @@ class _LibraryState extends State<Library> {
     );
   }
 
-  Widget rows(List<Exercise> results, bool grouped) {
+  Widget rows(List<Exercise> results, bool grouped, Map<String, String> names) {
     final groups = <String, List<Exercise>>{};
     if (grouped) {
       for (final e in results) {
-        (groups[e.muscle] ??= []).add(e);
+        (groups[names[_groupKey(e.muscle)]!] ??= []).add(e);
       }
     }
     // Flatten only expanded sections so long groups decode images on demand.
@@ -345,11 +432,12 @@ class _LibraryState extends State<Library> {
       if (favorite)
         ...legacyExercises.where((e) => diary.favorites.contains(e.id)),
     ];
+    final names = _groups(list);
     final terms = query.split(RegExp(r'\s+'));
     final results = list.where((e) {
       if (diary.archived.contains(e.id) != archive ||
           (favorite && !diary.favorites.contains(e.id)) ||
-          (muscle.isNotEmpty && e.muscle != muscle) ||
+          (muscle.isNotEmpty && _groupKey(e.muscle) != muscle) ||
           (gear.isNotEmpty && e.gear != gear)) {
         return false;
       }
@@ -362,6 +450,15 @@ class _LibraryState extends State<Library> {
     final grouped = query.isEmpty && muscle.isEmpty && !favorite && !archive;
 
     final filtered = muscle.isNotEmpty || gear.isNotEmpty;
+    final noStars =
+        favorite &&
+        !list.any(
+          (e) =>
+              diary.favorites.contains(e.id) && !diary.archived.contains(e.id),
+        );
+    final noArchive = archive && diary.archived.isEmpty;
+    final exact = list.where((e) => _term(e.name) == query);
+    final archivedMatch = exact.any((e) => diary.archived.contains(e.id));
     final large = MediaQuery.textScalerOf(context).scale(14) > 16;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final compact = MediaQuery.sizeOf(context).width < 350;
@@ -388,11 +485,25 @@ class _LibraryState extends State<Library> {
 
     return PeakScaffold(
       appBar: AppBar(
-        title: const FittedBox(
+        title: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text('Каталог упражнений'),
+          child: Text(archive ? 'Архив упражнений' : 'Каталог упражнений'),
         ),
-        actions: [toolbarButton('Новое упражнение', Icons.add, () => edit())],
+        actions: [
+          if (!archive)
+            toolbarButton('Новое упражнение', Icons.add, () => edit()),
+          if (widget.pick && !archive)
+            PopupMenuButton<String>(
+              tooltip: 'Действия каталога',
+              onSelected: (_) => openArchive(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'archive',
+                  child: Text('Архив упражнений'),
+                ),
+              ],
+            ),
+        ],
       ),
       body: SafeArea(
         child: Padding(
@@ -402,38 +513,48 @@ class _LibraryState extends State<Library> {
               gap(keyboard ? Space.inset : Space.top),
               TextField(
                 controller: search,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Очистить поиск',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() {
+                            search.clear();
+                            query = '';
+                          }),
+                        ),
+
                   hintText: 'Название или группа мышц',
                   hintMaxLines: 2,
-                  hintStyle: TextStyle(color: muted, fontSize: 16),
-                  contentPadding: EdgeInsets.symmetric(vertical: 16),
+                  hintStyle: const TextStyle(color: muted, fontSize: 16),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                onChanged: (s) => setState(
-                  () => query = s.trim().toLowerCase().replaceAll('ё', 'е'),
-                ),
+                onChanged: (s) => setState(() => query = _term(s)),
               ),
               gap(keyboard ? 4 : 10),
               if (!keyboard || !large)
                 filterBar([
-                  Tooltip(
-                    message: 'Избранное',
-                    child: TextButton.icon(
-                      style: filterStyle.copyWith(
-                        foregroundColor: WidgetStatePropertyAll(
-                          favorite ? orange : AppColors.text,
+                  if (!archive)
+                    Tooltip(
+                      message: 'Избранное',
+                      child: TextButton.icon(
+                        style: filterStyle.copyWith(
+                          foregroundColor: WidgetStatePropertyAll(
+                            favorite ? orange : AppColors.text,
+                          ),
                         ),
+                        onPressed: () => setState(() => favorite = !favorite),
+                        icon: Icon(
+                          favorite
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 21,
+                        ),
+                        label: const Text('Избранное'),
                       ),
-                      onPressed: () => setState(() => favorite = !favorite),
-                      icon: Icon(
-                        favorite
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        size: 21,
-                      ),
-                      label: const Text('Избранное'),
                     ),
-                  ),
                   TextButton.icon(
                     icon: const Icon(Icons.tune_rounded, size: 20),
                     style: filterStyle.copyWith(
@@ -446,14 +567,10 @@ class _LibraryState extends State<Library> {
                       'Фильтры',
                       (c, update) => [
                         label('Мышцы'),
-                        choices(
-                          {'': 'Все', for (final e in list) e.muscle: e.muscle},
-                          muscle,
-                          (s) {
-                            setState(() => muscle = s);
-                            update();
-                          },
-                        ),
+                        choices({'': 'Все', ...names}, muscle, (s) {
+                          setState(() => muscle = s);
+                          update();
+                        }),
                         gap(),
                         label('Оборудование'),
                         choices(
@@ -473,13 +590,16 @@ class _LibraryState extends State<Library> {
                   if (!widget.pick)
                     TextButton.icon(
                       style: filterStyle.copyWith(
-                        foregroundColor: WidgetStatePropertyAll(
-                          archive ? orange : AppColors.text,
+                        foregroundColor: const WidgetStatePropertyAll(
+                          AppColors.text,
                         ),
                       ),
-                      onPressed: () => setState(() => archive = !archive),
-                      icon: const Icon(Icons.inventory_2_outlined, size: 20),
-                      label: Text(archive ? 'Каталог' : 'Архив'),
+                      onPressed: archive ? () => close(context) : openArchive,
+                      icon: Icon(
+                        archive ? Icons.arrow_back : Icons.inventory_2_outlined,
+                        size: 20,
+                      ),
+                      label: Text(archive ? 'Вернуться в каталог' : 'Архив'),
                     ),
                 ]),
               if (!keyboard)
@@ -497,16 +617,39 @@ class _LibraryState extends State<Library> {
                     child: Column(
                       children: [
                         label(
-                          'Ничего не найдено. Измените фильтры или добавьте упражнение.',
+                          archive
+                              ? (noArchive
+                                    ? 'Архив пуст'
+                                    : 'В архиве нет совпадений')
+                              : favorite
+                              ? (noStars
+                                    ? 'Нажмите звезду в карточке упражнения'
+                                    : 'В избранном нет совпадений')
+                              : 'Ничего не найдено',
                         ),
-                        TextButton(
-                          onPressed: () => setState(() {
-                            search.clear();
-                            query = muscle = gear = '';
-                            favorite = archive = false;
-                          }),
-                          child: const Text('Сбросить фильтры'),
-                        ),
+                        if (noStars)
+                          TextButton(
+                            onPressed: () => setState(() => favorite = false),
+                            child: const Text('Открыть каталог'),
+                          )
+                        else if (!noArchive) ...[
+                          if (filtered || archive || favorite)
+                            TextButton(
+                              onPressed: clearFilters,
+                              child: const Text('Сбросить фильтры'),
+                            ),
+                          if (!archive && !favorite && query.isNotEmpty)
+                            if (archivedMatch)
+                              TextButton(
+                                onPressed: openArchive,
+                                child: const Text('Открыть архив'),
+                              )
+                            else if (exact.isEmpty)
+                              TextButton(
+                                onPressed: () => edit(null, search.text.trim()),
+                                child: Text('Создать «${search.text.trim()}»'),
+                              ),
+                        ],
                       ],
                     ),
                   ),
@@ -514,7 +657,7 @@ class _LibraryState extends State<Library> {
               else
                 Expanded(
                   child: box(
-                    rows(results, grouped),
+                    rows(results, grouped, names),
                     padding: 0,
                     colors: AppColors.calendarGradient,
                   ),

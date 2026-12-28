@@ -12,6 +12,7 @@ class _LevelFields extends StatelessWidget {
     required this.busy,
     required this.weight,
     required this.height,
+    required this.weightFocus,
     required this.heightFocus,
     required this.group,
     required this.adult,
@@ -24,7 +25,7 @@ class _LevelFields extends StatelessWidget {
   final bool busy, adult;
   final String group;
   final TextEditingController weight, height;
-  final FocusNode heightFocus;
+  final FocusNode weightFocus, heightFocus;
   final void Function(String, bool) onChange;
   final VoidCallback? submit;
   final Widget? error;
@@ -117,7 +118,7 @@ class _LevelFields extends StatelessWidget {
               isWeight ? 'registration-weight' : 'registration-height',
             ),
             controller: controller,
-            focusNode: isWeight ? null : heightFocus,
+            focusNode: isWeight ? weightFocus : heightFocus,
             autofillHints: null,
             keyboardType: TextInputType.numberWithOptions(decimal: isWeight),
             textInputAction: isWeight
@@ -128,7 +129,7 @@ class _LevelFields extends StatelessWidget {
             onChanged: (_) => onChange(group, adult),
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
             decoration: InputDecoration(
-              hintText: isWeight ? 'Введите вес' : 'Необязательно',
+              hintText: isWeight ? '78,5' : 'Необязательно',
               constraints: const BoxConstraints(minHeight: 56),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
@@ -188,62 +189,48 @@ class _LevelFields extends StatelessWidget {
     return _formWithActions(
       [
         if (!keyboard) ...[
-          const _Heading('Ваш уровень', form: true),
+          const _Heading('Данные для рейтинга', form: true),
           gap(14),
           Padding(
             padding: const EdgeInsets.only(left: 4),
             child: label(
-              'Масса тела определяет весовую категорию.\nПол нужен для сравнения результатов.',
+              'Вес определяет категорию. Пол нужен для сравнения результатов.',
               size: 16,
             ),
           ),
           gap(narrow ? 12 : 22),
         ],
         _measurement(context, isWeight: true, invalid: invalid),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            Space.inset,
-            narrow ? 8 : 12,
-            Space.inset,
-            0,
+        if (categoryLabel != null || invalid)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
+            child: Semantics(
+              liveRegion: true,
+              child: label(
+                invalid
+                    ? 'Проверьте массу тела. Пример — 78,5 кг'
+                    : 'Категория · $categoryLabel',
+                color: invalid ? red : orange,
+                size: 15,
+              ),
+            ),
           ),
-          child: Semantics(
-            liveRegion: true,
-            child: categoryLabel == null
-                ? label(
-                    invalid
-                        ? 'Проверьте массу тела'
-                        : 'По весу определим вашу категорию',
-                    size: 13,
-                    color: invalid ? red : muted,
-                  )
-                : Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: Space.inset,
-                    children: [
-                      label('Весовая категория', size: 14),
-                      Text(
-                        categoryLabel,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFFF9858),
-                        ),
-                      ),
-                    ],
-                  ),
+        if (!weightFocus.hasFocus && g != null && (g < 20000 || g > 500000))
+          label(
+            'Вы указали ${numText(g / 1000, 3)} кг. Проверьте запятую.',
+            color: orange,
           ),
-        ),
         gap(narrow ? 12 : 18),
         _measurement(context, isWeight: false, invalid: invalidHeight),
+        if (RegistrationLevel.parseHeight(height.text) case final cm?
+            when !heightFocus.hasFocus && (cm < 50 || cm > 270))
+          label('Проверьте рост · $cm см', color: orange),
         if (invalidHeight) ...[
           gap(Space.small),
           Semantics(
             liveRegion: true,
             child: label(
-              'Укажите рост в целых сантиметрах от 1 до 300',
+              'Укажите рост в целых сантиметрах от 1 до 300. Пример — 179 см',
               size: 13,
               color: red,
             ),

@@ -39,6 +39,7 @@ void main() {
               18.0,
               2.6,
               curl,
+              0.0,
             ].indexed) {
               shader.setFloat(i, v);
             }
@@ -53,6 +54,20 @@ void main() {
             expect(alpha(40, 224), greaterThan(150));
           }
         }
+        // At zero blur, list rows fade independently of the wallpaper.
+        // The edge stays sharp and the curl stays at the screen rim.
+        shader
+          ..setFloat(4, 0)
+          ..setFloat(5, 46)
+          ..setFloat(6, 1);
+        final sharp = await draw(bounds, Paint()..shader = shader);
+        final data = (await sharp.toByteData())!;
+        sharp.dispose();
+        int alpha(int x, int y) => data.getUint8(4 * (y * 160 + x) + 3);
+        expect(alpha(15, 188), 0);
+        expect(alpha(16, 188), inInclusiveRange(60, 75));
+        expect(alpha(16, 188), alpha(36, 188));
+        expect(alpha(18, 224), lessThan(25));
       } finally {
         shader.dispose();
         panel.dispose();

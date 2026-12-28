@@ -11,6 +11,7 @@ import 'domain/backup.dart';
 
 export 'accounts.dart' show local;
 
+final appNavigator = GlobalKey<NavigatorState>();
 final messages = GlobalKey<ScaffoldMessengerState>();
 void hint(String text) {
   messages.currentState
@@ -51,11 +52,10 @@ class DiaryStore extends ChangeNotifier {
   SportScore? sport;
   Day get scoreDay => _day;
   Map<int, Day> _awards(Journal journal, List<Score> old, SportScore? current) {
-    if (current == null) return badges(journal, old);
-    final result = badges(journal, const []);
+    final result = badges(journal, current == null ? old : const []);
     for (final entry in [
       ...?journal.priorAwards?.entries,
-      ...current.awards.entries,
+      ...?current?.awards.entries,
     ]) {
       if (entry.value < (result[entry.key] ?? 100001)) {
         result[entry.key] = entry.value;
@@ -196,7 +196,7 @@ class DiaryStore extends ChangeNotifier {
       if (copy == null) return false;
       validate(copy);
       replay(copy, groups, _scoreDay(copy));
-      if (copy.sportVersion == 3) sportReplay(copy, _scoreDay(copy));
+      if (copy.usesSport) sportReplay(copy, _scoreDay(copy));
       if (!await commit()) return false;
       try {
         await _write(copy, next, replace: true);
@@ -211,9 +211,7 @@ class DiaryStore extends ChangeNotifier {
     };
     final day = _scoreDay(journal);
     final newScores = replay(journal, groups, day);
-    final newSport = journal.sportVersion == 3
-        ? sportReplay(journal, day)
-        : null;
+    final newSport = journal.usesSport ? sportReplay(journal, day) : null;
     final newEarned = _awards(journal, newScores, newSport);
     if (commit != null && !await commit()) return false;
     pulse?.cancel();
@@ -245,9 +243,58 @@ class DiaryStore extends ChangeNotifier {
     _day = _scoreDay(data);
     _progressInputs = _inputs(data.meta());
     scores = replay(data, groups, _day);
-    sport = data.sportVersion == 3 ? sportReplay(data, _day) : null;
+    sport = data.usesSport ? sportReplay(data, _day) : null;
     earned = _awards(data, scores, sport);
     notifyListeners();
+  }
+
+  /// Reuse the normal replay and badge paths without writing or touching a live
+  /// draft. Completed sessions are immutable during replay.
+  ({
+    int? elo,
+    int? collected,
+    int? season,
+    int? personal,
+    int? streak,
+    Set<int> lost,
+  })
+  previewPause(Day from, Day through) {
+    final preview =
+        Journal.read(jsonDecode(jsonEncode({...data.meta(), 'history': []})))
+          ..history = data.history
+          ..breaks[from] = through;
+    final day = _scoreDay(preview);
+    final old = replay(preview, groups, day);
+    final next = preview.usesSport ? sportReplay(preview, day) : null;
+    final projected = _awards(preview, old, next);
+    return (
+      elo: next == null ? old.lastOrNull?.r : next.elo,
+      collected: next?.collected,
+      season: next?.days.season,
+      personal: next?.days.personal,
+      streak: next?.days.streak,
+      lost: earned.keys.toSet().difference(projected.keys.toSet()),
+    );
+  }
+
+  Set<int> lostForWorkout(Session session, {bool deleting = false}) {
+    if (earned.isEmpty) return {};
+    final preview =
+        Journal.read(jsonDecode(jsonEncode({...data.meta(), 'history': []})))
+          ..history = [
+            for (final saved in data.history)
+              if (saved.id != session.id) saved,
+            if (!deleting) session,
+          ]
+          ..sort();
+    _checkPriorAwards(preview);
+    final day = _scoreDay(preview);
+    final projected = _awards(
+      preview,
+      replay(preview, groups, day),
+      preview.usesSport ? sportReplay(preview, day) : null,
+    );
+    return earned.keys.toSet().difference(projected.keys.toSet());
   }
 
   void tick() {
@@ -264,6 +311,30 @@ class DiaryStore extends ChangeNotifier {
     }
   }
 
+  // A version switch preserves dates, but editing or deleting the workout
+  // that earned one must not leave an unsupported milestone in the snapshot.
+  void _checkPriorAwards(Journal journal) {
+    final saved = journal.priorAwards;
+    if (saved == null || saved.isEmpty) return;
+    final current = {for (final w in journal.history) w.id: w};
+    final changed = _completed.values.where(
+      (w) => !identical(current[w.id], w),
+    );
+    if (changed.isEmpty) return;
+    final until = _scoreDay(journal);
+    final sources = [
+      badges(journal, replay(journal, groups, until)),
+      for (final version in [3, 4])
+        if (sportReplay(journal, until, version: version) case final score?)
+          score.awards,
+    ];
+    saved.removeWhere(
+      (id, day) =>
+          changed.any((w) => w.day <= day) &&
+          !sources.any((dates) => dates.containsKey(id) && dates[id]! <= day),
+    );
+  }
+
   Future<({String meta, Map<String, String> updated, bool historyChanged})>
   _write(
     Journal data,
@@ -274,6 +345,7 @@ class DiaryStore extends ChangeNotifier {
     data.sort();
     if (!reset) data.lastClock = maxClock(data.lastClock);
     validate(data);
+    if (!replace) _checkPriorAwards(data);
     final meta = jsonEncode(data.meta());
     require(
       utf8.encode(meta).length < 1500000,
@@ -351,11 +423,55 @@ class DiaryStore extends ChangeNotifier {
       }
       refresh();
       if (replace == null) {
-        final newAwards = earned.keys.where((id) => !before.containsKey(id));
-        if (newAwards.isNotEmpty) {
-          hint('Получено: ${newAwards.map((id) => awards[id]).join(" · ")}');
-        } else if (before.length > earned.length) {
-          hint('После изменения истории часть достижений отозвана');
+        final gained = earned.keys.toSet().difference(before.keys.toSet());
+        final lost = before.keys.toSet().difference(earned.keys.toSet());
+        if (gained.isNotEmpty || lost.isNotEmpty) {
+          final text = [
+            if (gained.isNotEmpty)
+              gained.length == 1
+                  ? earnedTitle(gained.single)
+                  : 'Получено достижений · ${gained.length}',
+            if (lost.isNotEmpty) 'Отозвано достижений · ${lost.length}',
+          ].join('\n');
+          messages.currentState
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(text),
+                action: lost.isEmpty && gained.length == 1
+                    ? null
+                    : SnackBarAction(
+                        label: lost.isEmpty ? 'Посмотреть' : 'Подробнее',
+                        onPressed: () {
+                          final nav = appNavigator.currentState;
+                          final overlay = nav?.overlay?.context;
+                          if (overlay == null) return;
+                          showDialog<void>(
+                            context: overlay,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Достижения'),
+                              content: SingleChildScrollView(
+                                child: Text(
+                                  [
+                                    for (final id in gained)
+                                      'Получено · ${earnedTitle(id)}',
+                                    for (final id in lost)
+                                      'Отозвано · ${earnedTitle(id)}',
+                                  ].join('\n'),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Закрыть'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            );
         }
       }
       return true;

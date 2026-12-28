@@ -6,6 +6,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+import 'domain/journal.dart' show plural;
+
 const local = MethodChannel('peakit/local');
 
 class Profile {
@@ -26,17 +28,23 @@ class AccessFailure implements Exception {
 String? loginError(String login) {
   if (login.isEmpty) return 'Введите логин';
   if (login.contains(RegExp(r'\s'))) return 'Уберите пробел в логине';
-  if (!RegExp(r'^[A-Za-z0-9_]{3,24}$').hasMatch(login)) {
-    return '3–24 символа, латиница, цифры и _';
+  if (RegExp(r'[а-яА-ЯёЁ]').hasMatch(login)) return 'Переключитесь на латиницу';
+  if (!RegExp(r'^[A-Za-z0-9_]+$').hasMatch(login)) {
+    return 'Используйте латинские буквы, цифры и _';
   }
+  if (login.length < 3) return _remaining(3 - login.length);
+  if (login.length > 24) return _remaining(login.length - 24, shorten: true);
   return null;
 }
 
-const minimumPasswordLength = 8;
+String _remaining(int n, {bool shorten = false}) =>
+    '${shorten ? 'Сократите на' : 'Добавьте ещё'} $n ${plural(n, "символ", "символа", "символов")}';
 
-String? passwordError(String password) =>
-    password.characters.length < minimumPasswordLength
-    ? 'Слишком короткий пароль. Нужно от $minimumPasswordLength символов.'
+const minimumPasswordLength = 8;
+String? passwordError(String password) => password.isEmpty
+    ? 'Введите пароль'
+    : password.characters.length < minimumPasswordLength
+    ? _remaining(minimumPasswordLength - password.characters.length)
     : null;
 
 /// Authentication can finish after Back. Do not persist a session until
@@ -50,6 +58,7 @@ class PendingProfile {
 
 abstract interface class AccountRepository {
   Future<Profile?> restore();
+  Future<String?> suggestedLogin(String login);
   PendingProfile guest();
   Future<PendingProfile> authenticate(
     String login,
@@ -79,6 +88,10 @@ class LocalAccounts implements AccountRepository {
 
   Future<Uint8List?> _salt(String login) =>
       local.invokeMethod<Uint8List>('profileSalt', login);
+
+  @override
+  Future<String?> suggestedLogin(String login) async =>
+      await _salt(login) == null ? null : _suggest(login);
 
   Future<String> _suggest(String login) async {
     for (var n = 2; ; n++) {

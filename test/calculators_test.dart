@@ -115,11 +115,11 @@ void main() {
           ['70', '3'],
           ['74,1 кг', '76,9 кг', '75 кг', '75,4 кг'],
         ),
-        ('Тип телосложения', ['18'], ['Нормостенический']),
-        ('Пропорции тела', ['18'], ['117 см', '99,45 см', '33,93 см']),
+        ('Тип телосложения', ['18'], ['Нормостенический · Условная шкала']),
+        ('Пропорции тела', ['18'], ['Грудь · 117 см', '99,5 см', '33,9 см']),
         ('Процент жира в теле', ['30', '20', '10', '15', '15'], ['14,8 %']),
         ('Длина шага', ['187'], ['77,6 см', '≈ 1290']),
-        ('Пульс для сжигания жира', ['30', '60'], ['138–151 уд/мин']),
+        ('Диапазон пульса', ['30', '60'], ['138–151 уд/мин']),
         (
           'Базовый метаболизм',
           ['64', '187', '18'],
@@ -132,6 +132,26 @@ void main() {
         await tap(title);
         await tap('Читать дальше');
         await tap('Свернуть');
+        if (title == 'Килограммы и фунты') {
+          final f = find.byType(TextFormField);
+          expect(f, findsNWidgets(2));
+          await t.enterText(f.first, '1,5');
+          await t.pump();
+          expect(find.text('3,307'), findsOneWidget);
+          await t.enterText(f.last, '1,5');
+          await t.pump();
+          expect(find.text('0,68'), findsOneWidget);
+          await t.enterText(f.first, '1000001');
+          await t.pump();
+          expect(find.text('Максимум — 1 000 000 кг'), findsOneWidget);
+          expect(t.widget<TextFormField>(f.last).controller!.text, isEmpty);
+          await t.enterText(f.first, '1000000');
+          await t.pump();
+          expect(find.text('2 204 622,622'), findsOneWidget);
+          await t.tap(find.byType(BackButton));
+          await t.pumpAndSettle();
+          continue;
+        }
         expect(find.byType(TextFormField), findsNWidgets(inputs.length));
         for (final (i, n) in inputs.indexed) {
           await t.enterText(find.byType(TextFormField).at(i), n);
@@ -142,9 +162,12 @@ void main() {
         }
         if (title == 'Тип телосложения') {
           await tap('Женский');
-          expect(find.text('Нормостенический'), findsNothing);
+          expect(find.textContaining('Нормостенический'), findsNothing);
           await tap('Рассчитать');
-          expect(find.text('Гиперстенический'), findsOneWidget);
+          expect(
+            find.text('Гиперстенический · Условная шкала'),
+            findsOneWidget,
+          );
         }
         if (title == 'Базовый метаболизм') {
           await tap('Физическая активность');

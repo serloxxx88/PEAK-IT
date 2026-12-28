@@ -1,5 +1,7 @@
 import '../ui.dart';
 import '../widgets/glass_segments.dart';
+import '../widgets/workout_marker.dart';
+import 'profile_screen.dart' show Settings;
 import 'plans.dart';
 
 enum WorkoutMode { live, logged, planned }
@@ -31,6 +33,9 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
   late WorkoutMode mode;
   late Day day;
   int? minute, weekday;
+  final moments = <WorkoutMode, (Day, int?)>{};
+  final dateChoice = GlobalKey();
+  String? dateError;
   Plan? plan;
   bool useProgram = false, autoSelect = false, busy = false;
   String? error;
@@ -60,6 +65,9 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
       minute = null;
     }
     if (seed != null) {
+      if (seed.day >= now) {
+        moments[WorkoutMode.planned] = (seed.day, seed.minute);
+      }
       useProgram = seed.source != null;
       if (useProgram) {
         plan = [
@@ -102,9 +110,17 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
   void changeMode(WorkoutMode next) {
     if (busy || next == mode) return;
     setState(() {
+      moments[mode] = (day, minute);
       mode = next;
-      normalizeDay();
-      minute = mode == WorkoutMode.logged ? currentMinute : null;
+      final cached = moments[next];
+      day = cached?.$1 ?? widget.initial?.day ?? widget.day;
+      if (cached == null || next == WorkoutMode.live) normalizeDay();
+      minute = cached == null
+          ? (mode == WorkoutMode.logged ? currentMinute : null)
+          : cached.$2;
+      dateError = mode == WorkoutMode.planned && day < today()
+          ? 'Выберите сегодня или будущую дату'
+          : null;
       if (autoSelect) selectSlot();
       error = null;
     });
@@ -122,6 +138,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
     if (!mounted || chosen == null) return;
     setState(() {
       day = chosen;
+      dateError = null;
       if (autoSelect) selectSlot();
       error = null;
     });
@@ -135,16 +152,19 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
     );
     if (!mounted || time == null) return;
     setState(() {
+      dateError = null;
       minute = time.hour * 60 + time.minute;
       error = null;
     });
   }
 
   Future<void> choosePlan() async {
-    final selected = await push<Plan>(context, const _ChooseProgram());
+    FocusScope.of(context).unfocus();
+    final selected = await push<Plan>(context, const Programs(picking: true));
     if (selected == null || !mounted) return;
     setState(() {
       autoSelect = false;
+      useProgram = true;
       if (selected.id != plan?.id) {
         final slot = diary.slot(day);
         weekday = slot != null && slot.plan.id == selected.id
@@ -179,6 +199,78 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
     weekday: useProgram ? weekday : null,
   );
 
+  Widget ratingNotice() {
+    final booking = widget.initial?.day == day;
+    final canLink = mode != WorkoutMode.planned && (!booking || !diary.usesV4);
+    final slot = canLink && seed.countsForPlan(diary) ? diary.slot(day) : null;
+    final first = diary.periods.firstOrNull;
+    final rated = first != null && first.day <= day;
+    final previous = diary.history.where(
+      (w) =>
+          w.day == day &&
+          w.end != null &&
+          (w.day != first?.day || (w.completedAt ?? w.start) >= first!.at),
+    );
+    final done = previous.fold<int>(0, (n, w) => n + w.work.length);
+    const free = 'По шаблону · не засчитывается в план';
+    final condition = switch (slot) {
+      _ when diary.stopped(day) => 'Пауза · без очков и штрафов',
+      Slot() when !rated || !diary.usesV4 =>
+        'Для плана · ${slot.requiredSets} из ${slot.totalSets}',
+      Slot() => planThresholds(slot.totalSets),
+      null when mode == WorkoutMode.planned || !rated =>
+        useProgram ? free : null,
+      null when !diary.usesSport && day < trainingStart =>
+        'В этот день за свободную тренировку нет награды.',
+      null when done >= 3 || previous.any(diary.passedForRating) =>
+        'День уже зачтён',
+      null when done == 0 => 'Нужно 3 рабочих подхода за день',
+      null =>
+        'За день $done из 3 · ${done == 2 ? "остался 1 подход" : "осталось 2 подхода"}',
+    };
+    if (condition == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.field),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WorkoutTypeLabel(planned: slot != null, filled: false),
+          gap(Space.small),
+          if (useProgram && slot == null && condition != free) label(free),
+          label(condition, bold: true, color: AppColors.text),
+          if (rated && !diary.stopped(day) && mode != WorkoutMode.planned)
+            ExpansionTile(
+              key: ValueKey((day, plan?.id, weekday)),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: const Text('Как считается зачёт'),
+              children: [
+                label(
+                  !diary.usesSport
+                      ? 'Награда за день входит в ELO.'
+                      : !diary.usesV4
+                      ? 'Очки за день пополняют сезон и личный баланс.'
+                      : slot == null
+                      ? 'Очки пойдут только в сезон. Дисциплина не изменится.'
+                      : 'Зачтённый план пополняет сезон и личный баланс. Лишние подходы одного упражнения не заменяют другое.',
+                ),
+                if (diary.usesSport && useProgram && plan != null) ...[
+                  gap(),
+                  planCoverage(plan!),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  void invalidDate(String message) {
+    setState(() => dateError = message);
+    final target = dateChoice.currentContext;
+    if (target != null) Scrollable.ensureVisible(target, alignment: .25);
+  }
+
   Future<void> submit() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
@@ -192,20 +284,18 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
     }
     final now = today();
     if (mode == WorkoutMode.live && day != now) {
-      setState(() {
-        day = now;
-        if (autoSelect) selectSlot();
-        error = 'Наступил новый день. Проверьте дату и время.';
-      });
+      day = now;
+      if (autoSelect) selectSlot();
+      invalidDate('Наступил новый день. Проверьте дату и время.');
       return;
     }
     if (mode == WorkoutMode.planned && day < now) {
-      setState(() => error = 'Выберите сегодня или будущую дату');
+      invalidDate('Выберите сегодня или будущую дату');
       return;
     }
     if (mode != WorkoutMode.planned &&
         (day > now || (day == now && (minute ?? 0) > currentMinute))) {
-      setState(() => error = 'Время начала ещё не наступило');
+      invalidDate('Время начала ещё не наступило');
       return;
     }
     setState(() {
@@ -247,127 +337,134 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               accent: true,
               options: const {
                 WorkoutMode.logged: 'Внести',
-                WorkoutMode.live: 'Начать',
-                WorkoutMode.planned: 'Запланировать',
+                WorkoutMode.live: 'Сейчас',
+                WorkoutMode.planned: 'Позже',
+              },
+              semantics: const {
+                WorkoutMode.logged: 'Внести прошедшую тренировку',
+                WorkoutMode.live: 'Начать сейчас',
+                WorkoutMode.planned: 'Запланировать тренировку',
               },
               value: mode,
               onChanged: changeMode,
             ),
-            if (mode != WorkoutMode.live) ...[
+            if (mode == WorkoutMode.logged ||
+                mode == WorkoutMode.planned && !diary.usesV4) ...[
               gap(8),
               label(
                 mode == WorkoutMode.logged
                     ? 'Внесите результаты и укажите длительность при завершении.'
-                    : 'Разовая запись появится в календаре. Регулярное расписание и зачёт останутся прежними.',
+                    : 'Тренировка появится в календаре. Регулярное расписание и зачёт останутся прежними.',
               ),
             ],
             gap(12),
-            contentPanel(
-              padding: EdgeInsets.symmetric(
-                horizontal: 6,
-                vertical: compact ? 0 : 4,
-              ),
-              child: Wrap(
-                alignment: WrapAlignment.spaceEvenly,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                runSpacing: Space.small,
-                children: [
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      disabledForegroundColor: AppColors.text,
-                      foregroundColor: AppColors.text,
+            KeyedSubtree(
+              key: dateChoice,
+              child: contentPanel(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: compact ? 0 : 4,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceEvenly,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: Space.small,
+                  children: [
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        disabledForegroundColor: AppColors.text,
+                        foregroundColor: AppColors.text,
+                      ),
+                      onPressed: mode == WorkoutMode.live ? null : changeDay,
+                      icon: const Icon(
+                        Icons.calendar_month_outlined,
+                        size: 21,
+                        color: muted,
+                      ),
+                      label: Text(
+                        day == today() ? 'Сегодня' : stamp(day),
+                        style: const TextStyle(fontSize: 16),
+                      ),
                     ),
-                    onPressed: mode == WorkoutMode.live ? null : changeDay,
-                    icon: const Icon(
-                      Icons.calendar_month_outlined,
-                      size: 21,
-                      color: muted,
+                    if (minute == null &&
+                        MediaQuery.sizeOf(context).width >= 350 &&
+                        MediaQuery.textScalerOf(context).scale(16) <= 17)
+                      const SizedBox(
+                        height: 28,
+                        child: VerticalDivider(width: 1),
+                      ),
+                    TextButton.icon(
+                      onPressed: changeTime,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.text,
+                      ),
+                      icon: const Icon(
+                        Icons.timer_outlined,
+                        size: 21,
+                        color: muted,
+                      ),
+                      label: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: Space.inset,
+                        children: [
+                          Text(
+                            minute != null
+                                ? seed.time
+                                : mode == WorkoutMode.live
+                                ? 'Текущее время'
+                                : 'Без времени',
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                          if (minute == null)
+                            const Icon(
+                              Icons.expand_more,
+                              size: 19,
+                              color: muted,
+                            ),
+                        ],
+                      ),
                     ),
-                    label: Text(
-                      day == today() ? 'Сегодня' : stamp(day),
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                  ),
-                  if (minute == null &&
-                      MediaQuery.sizeOf(context).width >= 350 &&
-                      MediaQuery.textScalerOf(context).scale(16) <= 17)
-                    const SizedBox(
-                      height: 28,
-                      child: VerticalDivider(width: 1),
-                    ),
-                  TextButton.icon(
-                    onPressed: changeTime,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.text,
-                    ),
-                    icon: const Icon(
-                      Icons.timer_outlined,
-                      size: 21,
-                      color: muted,
-                    ),
-                    label: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      runSpacing: Space.inset,
-                      children: [
-                        Text(
-                          minute != null
-                              ? seed.time
-                              : mode == WorkoutMode.live
-                              ? 'Сейчас'
-                              : 'Без времени',
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                        if (minute == null)
-                          const Icon(Icons.expand_more, size: 19, color: muted),
-                      ],
-                    ),
-                  ),
-                  if (minute != null && mode != WorkoutMode.logged)
-                    IconButton(
-                      tooltip: 'Сбросить время',
-                      onPressed: () => setState(() {
-                        minute = null;
-                        error = null;
-                      }),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                ],
-              ),
-            ),
-            gap(compact ? 12 : 16),
-            if (externalLabel) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.inset),
-                child: ExcludeSemantics(child: label(nameLabel)),
-              ),
-              gap(Space.small),
-              Semantics(
-                label: nameLabel,
-                child: TextField(
-                  controller: name,
-                  textInputAction: TextInputAction.next,
+                    if (minute != null && mode != WorkoutMode.logged)
+                      IconButton(
+                        tooltip: 'Сбросить время',
+                        onPressed: () => setState(() {
+                          minute = null;
+                          dateError = null;
+                          error = null;
+                        }),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                  ],
                 ),
               ),
-            ] else
-              field(name, nameLabel),
-            InkWell(
-              onTap: () => setState(() {
-                autoSelect = false;
-                useProgram = true;
-                error = null;
-              }),
-              child: section('Программа', top: compact ? 18 : 28),
             ),
+            if (dateError != null)
+              Semantics(liveRegion: true, child: label(dateError!, color: red)),
+            gap(compact ? 12 : 16),
+            if (externalLabel) ...[
+              ExcludeSemantics(child: label(nameLabel)),
+              gap(Space.small),
+            ],
+            Semantics(
+              label: externalLabel ? nameLabel : null,
+              child: TextField(
+                key: const ValueKey('workout-name-input'),
+                controller: name,
+                maxLines: null,
+                minLines: 1,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: externalLabel ? null : nameLabel,
+                ),
+              ),
+            ),
+            section('Программа', top: compact ? 18 : 28),
             if (!useProgram)
               box(
                 actionRow(
                   'Без программы',
-                  () async {
-                    await choosePlan();
-                    if (mounted && plan != null) {
-                      setState(() => useProgram = true);
-                    }
-                  },
+                  choosePlan,
                   leading: const Icon(Icons.layers_outlined, color: muted),
                 ),
                 padding: 0,
@@ -376,10 +473,12 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
               TextButton(
                 onPressed: () => setState(() {
                   useProgram = false;
+                  plan = null;
+                  weekday = null;
                   autoSelect = false;
                   error = null;
                 }),
-                child: const Text('Отменить выбор программы'),
+                child: const Text('Без программы'),
               ),
               gap(8),
               contentPanel(
@@ -393,7 +492,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                         icon: Icons.assignment_outlined,
                         tail: selected == null
                             ? null
-                            : _infoButton(context, selected),
+                            : programInfoButton(context, selected),
                       ),
                     ),
                     if (selected != null) ...[
@@ -403,7 +502,7 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                         child: item(
                           dayKey == null
                               ? 'Тренировочный день'
-                              : _dayName(selected, dayKey),
+                              : selected.dayName(dayKey),
                           chooseWeekday,
                           icon: Icons.event_available_outlined,
                           sub: dayKey == null
@@ -411,78 +510,46 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
                               : _daySummary(selected, dayKey),
                           tail: dayKey == null
                               ? null
-                              : _infoButton(context, selected, dayKey),
+                              : programInfoButton(context, selected, dayKey),
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (selected != null &&
-                  dayKey != null &&
-                  mode != WorkoutMode.planned) ...[
-                gap(8),
-                label(
-                  seed.countsForPlan(diary)
-                      ? 'День совпадает с расписанием. Для зачёта выполните не менее 60 % рабочих подходов по плану.'
-                      : 'Занятие сохранится отдельно. Для зачёта нужен день по расписанию без паузы и другой привязанной записи.',
-                ),
-              ],
-              if (diary.usesSport && selected != null) ...[
-                gap(Space.small),
-                planCoverage(selected),
-              ],
             ],
+            if (!useProgram || selected != null && dayKey != null)
+              ratingNotice(),
             gap(compact ? 12 : 16),
             field(goal, 'Цель тренировки'),
-            gap(compact ? 12 : 18),
-            box(
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (MediaQuery.sizeOf(context).width >= 340) ...[
-                    const Icon(Icons.timer_outlined, color: muted, size: 21),
-                    gap(10),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          spacing: Space.small,
-                          runSpacing: Space.inset,
-                          children: [
-                            label(
-                              'Отдых между подходами',
-                              size: 16,
-                              bold: true,
-                              color: AppColors.text,
-                            ),
-                            metric(
-                              diary.rest < 3600
-                                  ? clock(diary.rest).substring(3)
-                                  : clock(diary.rest),
-                              size: 16,
-                              color: orange,
-                            ),
-                          ],
-                        ),
-                        gap(5),
-                        label(
-                          diary.auto
-                              ? 'По умолчанию после рабочего подхода'
-                              : 'Автозапуск выключен',
-                          size: compact ? 13 : 14,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            if (mode != WorkoutMode.logged) ...[
+              gap(compact ? 12 : 18),
+              label(
+                [
+                  diary.auto
+                      ? 'Автоотдых · ${durationText(diary.rest)}${diary.rest >= 60 && diary.rest % 60 != 0 ? " ${diary.rest % 60} с" : ""}'
+                      : 'Автоотдых выключен',
+                  if (selected?.days[dayKey]?.any(
+                        (m) =>
+                            m.settings.work != null ||
+                            m.settings.finish != null ||
+                            m.settings.warm != null,
+                      ) ==
+                      true)
+                    'По умолчанию',
+                ].join(' · '),
               ),
-              padding: compact ? 12 : 16,
-            ),
-            if (!compact) gap(15),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () async {
+                    await push(context, const Settings(showRest: true));
+                    if (mounted) setState(() {});
+                  },
+                  child: const Text('Настройки отдыха'),
+                ),
+              ),
+            ],
             markerPicker(marker, (v) => setState(() => marker = v)),
           ],
           bottom: Column(
@@ -509,73 +576,11 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
   }
 }
 
-String _dayName(Plan p, int day) => p.dayName(day);
 String _daySummary(Plan p, int day) => [
   if (diary.hasSchedule(p))
     if (p.cycle == null) week[day - 1] else scheduleLabel(p),
   'Упражнений · ${p.days[day]?.length ?? 0}',
 ].join(' · ');
-
-Widget _infoButton(BuildContext context, Plan plan, [int? day]) => IconButton(
-  tooltip: day == null ? 'Состав программы' : 'Состав дня',
-  icon: const Icon(Icons.info_outline, color: muted, size: 22),
-  onPressed: () => sheet<void>(
-    context,
-    day == null ? plan.name : _dayName(plan, day),
-    (_, _) {
-      final info = day == null ? plan.info : plan.dayInfo[day];
-      return [
-        if (plan.goal != null) label(plan.goal!.title),
-        if (info != null && info.description.isNotEmpty) Text(info.description),
-        if (info != null && info.comment.isNotEmpty) label(info.comment),
-        for (final d
-            in day == null ? (plan.days.keys.toList()..sort()) : [day]) ...[
-          if (day == null) section(_dayName(plan, d)),
-          for (final move in plan.days[d]!)
-            stat(move.ex.name, move.prescription),
-        ],
-      ];
-    },
-  ),
-);
-
-class _ChooseProgram extends StatelessWidget {
-  const _ChooseProgram();
-
-  @override
-  Widget build(BuildContext context) => live(() {
-    final visible = diary.visiblePlans;
-    Widget row(Plan p) => item(
-      p.name,
-      () => close(context, p),
-      icon: Icons.assignment_outlined,
-      iconColor: markerColor(p.info.marker),
-      sub: [
-        if (visible.contains(p)) '№${visible.indexOf(p) + 1}',
-        if (p.createdAt != null)
-          stamp(civil(DateTime.fromMillisecondsSinceEpoch(p.createdAt!))),
-        if (diary.hasSchedule(p)) scheduleLabel(p),
-      ].join(' · '),
-      tail: _infoButton(context, p),
-    );
-    return page(
-      'Программы',
-      [
-        if (visible.isNotEmpty) ...[
-          section('Мои версии'),
-          ...visible.reversed.map(row),
-        ],
-        section('Готовые программы'),
-        ...templates.map(row),
-      ],
-      floating: FloatingActionButton(
-        tooltip: 'Добавить программу',
-        onPressed: () => const Programs().create(context),
-        child: const Icon(Icons.add),
-      ),
-    );
-  });
-}
 
 typedef _DayChoice = ({Plan plan, int weekday});
 
@@ -599,39 +604,46 @@ class _ChooseDayState extends State<_ChooseDay> {
   }
 
   @override
-  Widget build(BuildContext context) => page(
-    'Программа',
-    [
-      box(
-        item(
-          plan.name,
-          null,
-          icon: Icons.assignment_outlined,
-          tail: _infoButton(context, plan),
-        ),
-        padding: 5,
+  Widget build(BuildContext context) {
+    final days = plan.days.keys.toList()..sort();
+    return page('Выбор дня', [
+      Row(
+        children: [
+          Expanded(child: title(plan.name)),
+          programInfoButton(context, plan),
+        ],
       ),
-      section('Тренировочные дни'),
-      for (final day in plan.days.keys.toList()..sort())
-        item(
-          _dayName(plan, day),
-          () => close(context, (plan: plan, weekday: day)),
-          sub: _daySummary(plan, day),
-          icon: Icons.event_available_outlined,
-          iconColor: markerColor(plan.dayInfo[day]?.marker ?? Marker.none),
-          tail: _infoButton(context, plan, day),
+      section('Тренировочные дни', top: Space.section, bottom: Space.field),
+      groupRows(
+        [
+          for (final (i, day) in days.indexed)
+            programDayRow(
+              plan,
+              day,
+              i,
+              onTap: () => close(context, (plan: plan, weekday: day)),
+              subtitle: diary.hasSchedule(plan) ? _daySummary(plan, day) : null,
+              trailing: programInfoButton(context, plan, day),
+            ),
+        ],
+        indent: 14 + Space.touch + Space.page,
+        colors: AppColors.calendarGradient,
+      ),
+      if (days.length < 7) ...[
+        gap(12),
+        action(
+          'Добавить день в новой версии',
+          editCopy,
+          icon: Icons.add,
+          primary: false,
+          background: AppColors.panel,
+          height: 52,
         ),
+      ],
       if (plan.info.comment.isNotEmpty) ...[
         section('Комментарий'),
         Text(plan.info.comment),
       ],
-    ],
-    floating: plan.days.length == 7
-        ? null
-        : FloatingActionButton(
-            tooltip: 'Добавить день в новой версии',
-            onPressed: editCopy,
-            child: const Icon(Icons.add),
-          ),
-  );
+    ], topPadding: Space.top);
+  }
 }

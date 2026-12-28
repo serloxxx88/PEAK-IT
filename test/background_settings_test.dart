@@ -4,11 +4,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/domain/backup.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/screens/glass_settings.dart';
+import 'package:peakit/screens/profile_screen.dart';
 import 'package:peakit/ui.dart';
+import 'package:peakit/widgets/liquid_dock.dart';
 
 void main() {
   const glass = (brightness: 69, transparency: 51, blur: 0);
   final wallpaper = find.byKey(const ValueKey('mountain-wallpaper'));
+
+  test('Card outlines default to off and survive storage and ZIP restore', () {
+    final journal = Journal();
+    expect(journal.cardOutlines, isFalse);
+    final old = journal.meta()..remove('cardOutlines');
+    expect(store.decode(jsonEncode(old), []).cardOutlines, isFalse);
+    for (final enabled in [true, false]) {
+      journal.cardOutlines = enabled;
+      final reopened = store.decode(jsonEncode(journal.meta()), []);
+      expect(reopened.cardOutlines, enabled);
+      expect(restore(backup(reopened)).cardOutlines, enabled);
+    }
+  });
 
   test(
     'Graphite keeps the legacy black key. Storage and ZIP preserve the wallpaper',
@@ -42,6 +57,28 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'High contrast overrides outlines without changing the preference',
+    (t) async {
+      store.data = Journal();
+      store.refresh();
+      await t.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(highContrast: true),
+            child: Settings(),
+          ),
+        ),
+      );
+      final toggle = t.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Обводка карточек'),
+      );
+      expect(toggle.value, isTrue);
+      expect(toggle.onChanged, isNull);
+      expect(diary.cardOutlines, isFalse);
+    },
+  );
 
   testWidgets(
     'Graphite continues under status, header and content across routes',
@@ -124,6 +161,7 @@ void main() {
           expect(t.getBottomLeft(field).dy, lessThan(size.height - 220));
           expect(field.hitTestable(), findsOneWidget);
           await t.enterText(field, 'тест');
+          expect(t.widget<TextField>(field).controller!.text, 'тест');
           await t.pumpAndSettle();
           expect(t.getRect(wallpaper), backdrop);
           FocusManager.instance.primaryFocus?.unfocus();
@@ -141,7 +179,8 @@ void main() {
         await back(t);
         await tap(t, find.text('Начать тренировку'));
         expect(find.text('Название тренировки'), findsOneWidget);
-        final name = find.bySemanticsLabel('Название тренировки');
+        expect(find.bySemanticsLabel('Название тренировки'), findsOneWidget);
+        final name = find.byKey(const ValueKey('workout-name-input'));
         await t.ensureVisible(name);
         await t.pumpAndSettle();
         await checkKeyboard(name);
@@ -171,7 +210,12 @@ void main() {
         await t.pumpAndSettle();
         await tap(t, find.text('Настройки'));
         expect(find.text('Графит'), findsOneWidget);
+        final outlines = find.text('Обводка карточек');
+        await tap(t, outlines);
+        expect(diary.cardOutlines, isTrue);
         await tap(t, find.text('Фон'));
+        expect(find.text('Предпросмотр'), findsNothing);
+        expect(find.byType(LiquidDock), findsNothing);
         await tap(t, find.text('Скала'));
         expect(wallpaper, findsOneWidget);
         expect(diary.background, AppBackground.black);
@@ -182,6 +226,9 @@ void main() {
         await tap(t, find.text('Готово'));
         expect(diary.background, AppBackground.mountain);
         expect(diary.glass, glass);
+        expect(diary.cardOutlines, isTrue);
+        await tap(t, outlines);
+        expect(diary.cardOutlines, isFalse);
         expect(wallpaper, findsOneWidget);
         await back(t);
         expect(wallpaper, findsOneWidget);

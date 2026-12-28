@@ -40,13 +40,53 @@ class ExercisePhoto extends StatelessWidget {
   }
 }
 
-class ExerciseHero extends StatelessWidget {
+class ExerciseHero extends StatefulWidget {
   const ExerciseHero(this.exercise, {super.key});
   final Exercise exercise;
   @override
+  State<ExerciseHero> createState() => _ExerciseHeroState();
+}
+
+class _ExerciseHeroState extends State<ExerciseHero> {
+  final pages = PageController(keepPage: false);
+  int phase = 0;
+  @override
+  void didUpdateWidget(ExerciseHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.exercise.id != oldWidget.exercise.id) {
+      phase = 0;
+      if (pages.hasClients) pages.jumpToPage(0);
+    }
+  }
+
+  @override
+  void dispose() {
+    pages.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final exercise = widget.exercise;
     final images = exercise.images;
     final height = MediaQuery.sizeOf(context).height < 820 ? 216.0 : 244.0;
+    void go(int index) {
+      if (pages.hasClients) pages.jumpToPage(index);
+    }
+
+    Future<void> zoom() async {
+      var selected = phase;
+      final route = MaterialPageRoute<void>(
+        builder: (_) =>
+            _Gallery(exercise, phase, onChanged: (value) => selected = value),
+      );
+      await Navigator.push(context, route);
+      await route.completed;
+      if (mounted && widget.exercise.id == exercise.id && selected != phase) {
+        go(selected);
+      }
+    }
+
     return box(
       SizedBox(
         height: height,
@@ -61,26 +101,76 @@ class ExerciseHero extends StatelessWidget {
             : Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    images.first,
-                    fit: BoxFit.contain,
-                    semanticLabel: exercise.name,
-                    cacheHeight:
-                        (height * MediaQuery.devicePixelRatioOf(context))
-                            .round(),
+                  GestureDetector(
+                    onTap: zoom,
+                    child: PageView.builder(
+                      controller: pages,
+                      itemCount: images.length,
+                      onPageChanged: (i) => setState(() => phase = i),
+                      itemBuilder: (_, i) => Image.asset(
+                        images[i],
+                        fit: BoxFit.contain,
+                        semanticLabel: exercise.name,
+                        cacheHeight:
+                            (height * MediaQuery.devicePixelRatioOf(context))
+                                .round(),
+                      ),
+                    ),
                   ),
                   Positioned(
-                    bottom: 12,
-                    right: 12,
-                    child: IconButton.filledTonal(
-                      tooltip: 'Увеличить изображение',
-                      style: IconButton.styleFrom(
-                        minimumSize: const Size.square(48),
-                        side: const BorderSide(color: Colors.white38),
-                        backgroundColor: AppColors.card,
-                      ),
-                      icon: const Icon(Icons.fullscreen),
-                      onPressed: () => push(context, _Gallery(exercise, 0)),
+                    bottom: 10,
+                    left: 8,
+                    right: 8,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (images.length > 1)
+                          Flexible(
+                            child: box(
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Предыдущая фаза',
+                                    onPressed: phase == 0
+                                        ? null
+                                        : () => go(phase - 1),
+                                    icon: const Icon(Icons.chevron_left),
+                                  ),
+                                  Flexible(
+                                    child: Semantics(
+                                      liveRegion: true,
+                                      child: Text(
+                                        '${phase + 1} из ${images.length}',
+                                        semanticsLabel:
+                                            'Фаза ${phase + 1} из ${images.length}',
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Следующая фаза',
+                                    onPressed: phase + 1 == images.length
+                                        ? null
+                                        : () => go(phase + 1),
+                                    icon: const Icon(Icons.chevron_right),
+                                  ),
+                                ],
+                              ),
+                              padding: 0,
+                            ),
+                          ),
+                        gap(Space.small),
+                        IconButton.filledTonal(
+                          tooltip: 'Увеличить изображение',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(48),
+                            side: const BorderSide(color: Colors.white38),
+                            backgroundColor: AppColors.card,
+                          ),
+                          icon: const Icon(Icons.fullscreen),
+                          onPressed: zoom,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -149,7 +239,8 @@ class ExercisePictures extends StatelessWidget {
 }
 
 class _Gallery extends StatefulWidget {
-  const _Gallery(this.exercise, this.index);
+  const _Gallery(this.exercise, this.index, {this.onChanged});
+  final ValueChanged<int>? onChanged;
   final Exercise exercise;
   final int index;
   @override
@@ -170,10 +261,31 @@ class _GalleryState extends State<_Gallery> {
     final images = widget.exercise.images;
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          if (images.length > 1) ...[
+            IconButton(
+              tooltip: 'Предыдущая фаза',
+              onPressed: _index == 0
+                  ? null
+                  : () => _pages.jumpToPage(_index - 1),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            IconButton(
+              tooltip: 'Следующая фаза',
+              onPressed: _index + 1 == images.length
+                  ? null
+                  : () => _pages.jumpToPage(_index + 1),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ],
         title: Text(
           images.length == 1
               ? 'Упражнение'
               : '${_index + 1} / ${images.length}',
+          semanticsLabel: images.length == 1
+              ? null
+              : 'Фаза ${_index + 1} из ${images.length}',
         ),
       ),
       body: SafeArea(
@@ -182,7 +294,10 @@ class _GalleryState extends State<_Gallery> {
             Expanded(
               child: PageView.builder(
                 controller: _pages,
-                onPageChanged: (i) => setState(() => _index = i),
+                onPageChanged: (i) {
+                  setState(() => _index = i);
+                  widget.onChanged?.call(i);
+                },
                 itemCount: images.length,
                 itemBuilder: (_, i) => InteractiveViewer(
                   maxScale: 4,

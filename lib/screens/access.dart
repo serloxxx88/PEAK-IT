@@ -208,7 +208,7 @@ class _AccessScreenState extends State<AccessScreen>
     const _Heading('Дневник тренировок'),
     gap(24 * factor),
     const Text(
-      'Записи хранятся на этом телефоне.\nДля отдельного дневника создайте аккаунт.',
+      'Дневники хранятся на телефоне. У гостя вход без пароля, у каждого аккаунта свой дневник.',
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 16, height: 1.55, color: muted),
     ),
@@ -248,32 +248,8 @@ class _AccessScreenState extends State<AccessScreen>
 
   List<Widget> _result(double factor) => [
     gap(9),
-    const _Heading('С возвращением!'),
-    gap(27 * factor),
-    const Text(
-      'Вы вошли как',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: muted, fontSize: 16, height: 19 / 16),
-    ),
-    gap(10),
-    Text(
-      widget.login!,
-      textAlign: TextAlign.center,
-      style: const TextStyle(
-        fontWeight: FontWeight.w700,
-        fontSize: 21,
-        height: 25 / 21,
-      ),
-    ),
+    _Heading('С возвращением, ${widget.login}!'),
     gap(100 * factor),
-    const Padding(
-      padding: EdgeInsets.only(top: 16),
-      child: Text(
-        'Открываем дневник…',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: muted, fontSize: 15),
-      ),
-    ),
   ];
 
   @override

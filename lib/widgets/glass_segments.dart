@@ -9,6 +9,7 @@ class GlassSegments<T extends Object> extends StatefulWidget {
     required this.onChanged,
     this.disabled = const <Never>{},
     this.accent = false,
+    this.semantics,
   });
 
   final Map<T, String> options;
@@ -16,6 +17,7 @@ class GlassSegments<T extends Object> extends StatefulWidget {
   final ValueChanged<T> onChanged;
   final Set<T> disabled;
   final bool accent;
+  final Map<T, String>? semantics;
 
   @override
   State<GlassSegments<T>> createState() => _GlassSegmentsState<T>();
@@ -33,9 +35,27 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
   @override
   Widget build(BuildContext context) {
     final scaled = MediaQuery.textScalerOf(context).scale(14);
-    if (scaled > 17 &&
-        widget.options.values.any((label) => label.length > 6) &&
-        scaled * 22 > MediaQuery.sizeOf(context).width) {
+    final largeLabels =
+        widget.semantics != null &&
+        (scaled > 17 ||
+            widget.options.values.any(
+              (label) =>
+                  textWidth(
+                        context,
+                        label,
+                        const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ) +
+                      43 >
+                  (MediaQuery.sizeOf(context).width - 2 * Space.page) /
+                      widget.options.length,
+            ));
+    if (largeLabels ||
+        scaled > 17 &&
+            widget.options.values.any((label) => label.length > 6) &&
+            scaled * 22 > MediaQuery.sizeOf(context).width) {
       return box(
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -68,7 +88,12 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
                             ? const Icon(Icons.check_rounded, size: 18)
                             : null,
                       ),
-                      Expanded(child: Text(option.value)),
+                      Expanded(
+                        child: Text(
+                          option.value,
+                          semanticsLabel: widget.semantics?[option.key],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -264,7 +289,9 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
             inMutuallyExclusiveGroup: true,
             child: TextButton(
               style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.semantics == null ? 4 : 11,
+                ),
                 splashFactory: NoSplash.splashFactory,
                 minimumSize: Size(
                   0,
@@ -296,6 +323,7 @@ class _GlassSegmentsState<T extends Object> extends State<GlassSegments<T>> {
                     ],
                     Text(
                       option.value,
+                      semanticsLabel: widget.semantics?[option.key],
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ],

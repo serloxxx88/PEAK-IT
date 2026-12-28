@@ -96,7 +96,10 @@ void main() {
       await t.enterText(find.byType(TextField).last, '2');
       await tap(t, save);
       expect(attempts, isEmpty);
-      expect(find.textContaining('Цель каждого подхода'), findsOneWidget);
+      expect(
+        find.textContaining('В каждом подходе от 1 до 86 400 секунд'),
+        findsOneWidget,
+      );
       await t.enterText(find.byType(TextField).last, '30');
       await tap(t, save);
       expect(find.byType(WorkoutOptions), findsOneWidget);
@@ -172,6 +175,53 @@ void main() {
       final graph = t.widget<StatisticsScreen>(find.byType(StatisticsScreen));
       expect(graph.exercise, e);
       expect(graph.standalone, isTrue);
+    },
+  );
+
+  testWidgets(
+    '115, 116 · ошибка отдыха исчезает при вводе, клавиатура не возвращается к цели',
+    (t) async {
+      Move? result;
+      await open(t, Move(catalog.first, target: 2, goal: 5), (edited) async {
+        result = edited;
+        return true;
+      });
+      final count = find.byType(TextField).last;
+      await t.enterText(count, '5');
+      final stage = find.text('Рабочий подход');
+      await tap(t, stage);
+      final input = find.widgetWithText(TextField, 'Отдых, с');
+      Future<void> invalid(String text, String warning) async {
+        await t.enterText(input, text);
+        await tap(t, find.text('Применить'));
+        expect(find.text(warning), findsOneWidget);
+        expect(t.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+        await t.enterText(input, '60');
+        await t.pumpAndSettle();
+        expect(find.text(warning), findsNothing);
+      }
+
+      await invalid('0', 'Чтобы отключить таймер, выберите „Без отдыха“');
+      await invalid('', 'Укажите время в секундах');
+      await invalid('4', 'Введите от 5 до 3 600 секунд');
+      await invalid('3601', 'Введите от 5 до 3 600 секунд');
+      await tap(t, find.text('Применить'));
+      expect(t.testTextInput.isVisible, isFalse);
+      expect(
+        t
+            .widget<ListTile>(find.widgetWithText(ListTile, 'Рабочий подход'))
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+      await tap(t, stage);
+      expect(t.widget<TextField>(input).controller!.text, '60');
+      await t.enterText(input, '89');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(t.testTextInput.isVisible, isFalse);
+      await tap(t, save);
+      expect((result!.goal, result!.settings.work), (5, 60));
     },
   );
 }

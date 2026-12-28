@@ -59,6 +59,33 @@ void close(BuildContext c, [dynamic result]) {
   if (c.mounted) Navigator.pop(c, result);
 }
 
+Future<DateTimeRange?> pickJournalPeriod(
+  BuildContext context,
+  DateTimeRange? applied,
+) => showDateRangePicker(
+  context: context,
+  initialDateRange: applied,
+  firstDate: DateTime(1970),
+  lastDate: DateTime.now(),
+  fieldStartLabelText: 'С',
+  fieldEndLabelText: 'По',
+  fieldStartHintText: 'Начало периода',
+  fieldEndHintText: 'Конец периода',
+  errorInvalidRangeText: 'Конец раньше начала',
+  errorInvalidText: 'Укажите дату не позднее сегодняшней',
+  builder: (context, picker) {
+    // Both dates share the header with the input-mode switch.
+    final style = Theme.of(context).textTheme.titleSmall;
+    return DatePickerTheme(
+      data: DatePickerTheme.of(context).copyWith(
+        headerHeadlineStyle: style,
+        rangePickerHeaderHeadlineStyle: style,
+      ),
+      child: picker!,
+    );
+  },
+);
+
 Widget live(Widget Function() builder) =>
     ListenableBuilder(listenable: store, builder: (_, _) => builder());
 
@@ -156,8 +183,41 @@ String grouped(int value) => value.toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),
   (m) => '${m[1]} ',
 );
+
+/// Compact weight summaries. Input and stored values always use full precision.
+String overviewWeight(num grams, {bool target = false}) {
+  if (!diary.lb) return diary.weight(grams.round());
+  final exact = grams / pound;
+  final value = (target ? (exact * 10).ceil() : (exact * 10).round()) / 10;
+  final prefix = value == exact
+      ? ''
+      : target
+      ? 'от '
+      : '≈ ';
+  final unit = value % 1 == 0
+      ? plural(value.toInt(), 'фунт', 'фунта', 'фунтов')
+      : 'фунта';
+  return '$prefix${numText(value, 1)}\u00a0$unit';
+}
+
+String strengthPoints(num points) {
+  final n = points.floor();
+  final value = grouped(n).replaceAll(' ', '\u00a0');
+  return '$value\u00a0${plural(n, 'балл', 'балла', 'баллов')} силы';
+}
+
 String sessionsText(int n) =>
     '$n ${plural(n, 'занятие', 'занятия', 'занятий')}';
+String elapsedText(int seconds) {
+  final n = seconds.abs();
+  final parts = [
+    if (n >= 3600) '${n ~/ 3600} ч',
+    if (n ~/ 60 % 60 != 0) '${n ~/ 60 % 60} мин',
+    if (n % 60 != 0 || n == 0) '${n % 60} с',
+  ];
+  return '${seconds < 0 ? '−' : ''}${parts.join(' ')}';
+}
+
 String durationText(int seconds) {
   final h = seconds ~/ 3600, m = seconds ~/ 60 % 60;
   return [
@@ -205,6 +265,21 @@ Widget gauge(double progress, {double height = 6, Color? color}) => ClipRRect(
     ),
   ),
 );
+
+/// Update mounted cards, including inactive tabs, when the preference changes.
+class CardOutlines extends InheritedWidget {
+  const CardOutlines({super.key, required this.enabled, required super.child});
+  final bool enabled;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CardOutlines>()?.enabled ??
+      diary.cardOutlines;
+
+  @override
+  bool updateShouldNotify(CardOutlines oldWidget) =>
+      enabled != oldWidget.enabled;
+}
+
 Widget box(
   Widget child, {
   Key? key,
@@ -213,32 +288,38 @@ Widget box(
   double padding = Space.page,
   double radius = 15,
   List<Color>? colors,
+  Gradient? gradient,
 }) => Builder(
   key: key,
   builder: (c) {
     final contrast = MediaQuery.highContrastOf(c);
     final shape = BorderRadius.circular(radius);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: shape,
-        color: contrast ? AppColors.background : color ?? AppColors.card,
-        gradient: contrast || colors == null || color != null
+    final background =
+        gradient ??
+        (colors == null
             ? null
             : LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: colors,
-              ),
+              ));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        color: contrast ? AppColors.background : color ?? AppColors.card,
+        gradient: contrast || color != null ? null : background,
       ),
       position: DecorationPosition.background,
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: shape,
-          border: Border.all(
-            width: .7,
-            color: contrast ? Colors.white70 : const Color(0x42CCCCD5),
-          ),
+          border: contrast || CardOutlines.of(c)
+              ? Border.all(
+                  width: .7,
+                  color: contrast ? Colors.white70 : AppColors.cardOutline,
+                )
+              : null,
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -274,14 +355,19 @@ Widget contentPanel({
 Widget groupRows(
   List<Widget> rows, {
   double indent = Space.page,
-  double radius = 15,
+  double radius = 17,
   List<Color>? colors,
 }) => box(
   Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final (i, row) in rows.indexed) ...[
-        if (i > 0) Divider(indent: indent, endIndent: Space.page),
+        if (i > 0)
+          Divider(
+            indent: indent,
+            endIndent: Space.page,
+            color: AppColors.cardDivider,
+          ),
         row,
       ],
     ],
@@ -561,7 +647,12 @@ Widget toolbarButton(
   ),
 );
 
-Widget divisions(int total, int done, {double width = 130}) => SizedBox(
+Widget divisions(
+  int total,
+  int done, {
+  double width = 130,
+  bool Function(int)? filled,
+}) => SizedBox(
   width: width,
   height: 4,
   child: Row(
@@ -570,7 +661,11 @@ Widget divisions(int total, int done, {double width = 130}) => SizedBox(
         Expanded(
           child: Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: gauge(((done / total) * total.clamp(1, 16) - i).clamp(0, 1)),
+            child: gauge(
+              filled != null
+                  ? (filled(i) ? 1 : 0)
+                  : ((done / total) * total.clamp(1, 16) - i).clamp(0, 1),
+            ),
           ),
         ),
     ],
@@ -739,8 +834,10 @@ Widget tab(
   List<Widget> children, {
   Key? key,
   Widget? footer,
+  ScrollController? controller,
 }) => Builder(
   builder: (context) => ListView(
+    controller: controller,
     key: key,
     padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 18),
     children: [
@@ -757,10 +854,14 @@ Widget tab(
 Future<bool> confirm(
   BuildContext c,
   String text, {
+  Widget? detail,
   String yes = 'Подтвердить',
+  String no = 'Отмена',
+  bool danger = false,
 }) async =>
     await showDialog<bool>(
       context: c,
+      barrierColor: GlassStyle.of(c).barrier(),
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -785,25 +886,32 @@ Future<bool> confirm(
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                ?detail,
                 gap(12),
-                OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  spacing: Space.small,
-                  overflowSpacing: Space.small,
-                  children: [
-                    TextButton(
-                      onPressed: () => close(ctx, false),
-                      child: const Text(
-                        'Отмена',
-                        style: TextStyle(color: muted),
+                if (danger) ...[
+                  action(no, () => close(ctx, false)),
+                  gap(Space.small),
+                  action(
+                    yes,
+                    () => close(ctx, true),
+                    background: const Color(0xff9a2427),
+                  ),
+                ] else
+                  OverflowBar(
+                    alignment: MainAxisAlignment.end,
+                    spacing: Space.small,
+                    overflowSpacing: Space.small,
+                    children: [
+                      TextButton(
+                        onPressed: () => close(ctx, false),
+                        child: Text(no, style: const TextStyle(color: muted)),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: () => close(ctx, true),
-                      child: Text(yes),
-                    ),
-                  ],
-                ),
+                      TextButton(
+                        onPressed: () => close(ctx, true),
+                        child: Text(yes),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -825,7 +933,7 @@ Future<T?> sheet<T>(
   useSafeArea: true,
   backgroundColor: Colors.transparent,
   elevation: 0,
-  barrierColor: const Color(0x94000000),
+  barrierColor: GlassStyle.of(c).barrier(const Color(0x94000000)),
   builder: (ctx) => StatefulBuilder(
     builder: (s, update) {
       final content = Padding(
@@ -880,7 +988,13 @@ Future<T?> sheet<T>(
     },
   ),
 );
-Future<int?> pickDay(BuildContext c, int day, {int? min, int? max}) async {
+Future<int?> pickDay(
+  BuildContext c,
+  int day, {
+  int? min,
+  int? max,
+  String? prompt,
+}) async {
   DateTime localDay(int d) {
     final t = date(d);
     return DateTime(t.year, t.month, t.day);
@@ -889,6 +1003,7 @@ Future<int?> pickDay(BuildContext c, int day, {int? min, int? max}) async {
   final selected = await showDatePicker(
     context: c,
     initialDate: localDay(day),
+    helpText: prompt,
     firstDate: localDay(min ?? civil(DateTime(1970))),
     lastDate: localDay(max ?? today()),
   );

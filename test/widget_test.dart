@@ -9,6 +9,7 @@ import 'package:peakit/widgets/glass.dart';
 import 'package:peakit/screens/navigation_shell.dart';
 import 'package:peakit/screens/splash_screen.dart';
 import 'package:peakit/widgets/peak_bottom_navigation.dart';
+import 'package:peakit/widgets/workout_marker.dart';
 
 void main() {
   final pages = find.byKey(const ValueKey('navigation-pages'));
@@ -254,7 +255,18 @@ void main() {
         expect(tabs.page, 1);
         expect(months.page, startMonth - direction);
         expect(find.byType(BottomSheet), findsNothing);
-        await t.tap(find.textContaining(RegExp(r'\d{4}$')));
+        final scroller = Scrollable.of(
+          t.element(calendar),
+          axis: Axis.vertical,
+        ).position;
+        final before = scroller.pixels;
+        if (find.text('Сегодня').hitTestable().evaluate().isEmpty) {
+          scroller.jumpTo(before + 180);
+          await t.pumpAndSettle();
+        }
+        await t.tap(find.text('Сегодня'));
+        await t.pumpAndSettle();
+        scroller.jumpTo(before);
         await t.pumpAndSettle();
         expect(months.page, startMonth);
       }
@@ -315,13 +327,9 @@ void main() {
           final label = find.textContaining(RegExp(r'\d{4}$'));
           expect(label, findsOneWidget);
           expect(t.getCenter(label), offsetMoreOrLessEquals(monthCenter));
-          // Straight borders follow the real cell bounds on both pages.
+          // Both pages use the same unruled grid and keep full cell targets.
           for (final table in t.widgetList<Table>(grids)) {
-            final border = table.border;
-            expect(border, isNotNull);
-            expect(border!.borderRadius, BorderRadius.zero);
-            expect(border.horizontalInside.style, BorderStyle.solid);
-            expect(border.verticalInside, BorderSide.none);
+            expect(table.border, isNull);
             final bounds = t.getRect(find.byWidget(table));
             for (final (row, cells) in table.children.indexed) {
               for (final (column, cell) in cells.children.indexed) {
@@ -375,6 +383,23 @@ void main() {
         await t.pumpAndSettle();
         expect(caption(-1).hitTestable(), findsOneWidget);
         await t.tap(caption(-1));
+        await t.pumpAndSettle();
+        expect(find.text('Выбрать дату'), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(caption(-1).hitTestable(), findsOneWidget);
+        final scroller = Scrollable.of(
+          t.element(calendar),
+          axis: Axis.vertical,
+        ).position;
+        final before = scroller.pixels;
+        if (find.text('Сегодня').hitTestable().evaluate().isEmpty) {
+          scroller.jumpTo(before + 180);
+          await t.pumpAndSettle();
+        }
+        await t.tap(find.text('Сегодня'));
+        await t.pumpAndSettle();
+        scroller.jumpTo(before);
         await t.pumpAndSettle();
         expect(caption(0).hitTestable(), findsOneWidget);
         await t.tap(find.byTooltip('Следующий месяц'));
@@ -434,7 +459,8 @@ void main() {
     final originalRating = t.element(rating);
     expect(find.text('Сегодня'), findsOneWidget);
     expect(find.text('По плану'), findsOneWidget);
-    expect(find.text('Выполнено'), findsOneWidget);
+    expect(find.text('Свободная'), findsOneWidget);
+    expect(find.text('Выполнено'), findsNothing);
     final table = find.descendant(of: calendar, matching: find.byType(Table));
     final rows = t.widget<Table>(table).children;
     expect(rows, hasLength(6));
@@ -481,7 +507,22 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(t.getRect(grid), rect);
+    final legend = find.byType(WorkoutTypeLabel);
     expect(find.text('Сегодня'), findsOneWidget);
+    expect(find.text('По плану'), findsOneWidget);
+    expect(find.text('Свободная'), findsOneWidget);
+    expect(
+      t.widgetList<WorkoutTypeLabel>(legend).map((w) => (w.planned, w.filled)),
+      [(true, true), (false, true)],
+    );
+    final bars = find.descendant(
+      of: legend,
+      matching: find.byType(WorkoutMarker),
+    );
+    expect(bars, findsNWidgets(2));
+    for (final bar in [bars.first, bars.last]) {
+      expect(t.getSize(bar), const Size(16, 4));
+    }
     expect(find.byType(BackdropFilter), findsNothing);
   });
   testWidgets('Compact home keeps the start action above the fixed bar', (

@@ -4,9 +4,7 @@ import 'package:peakit/ui.dart';
 
 void main() {
   for (final width in [320.0, 402.0]) {
-    testWidgets('Exercise clocks stay in a single bottom row at $width', (
-      t,
-    ) async {
+    testWidgets('Exercise clocks stay visible together at $width', (t) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = Size(width, width * 2.15);
       addTearDown(t.view.reset);
@@ -35,28 +33,33 @@ void main() {
 
       expect(inside(find.text('59:58')), findsOneWidget);
       expect(inside(find.text('01:30')), findsOneWidget);
-      await tap(find.byTooltip('Запустить отдых'));
+      await tap(find.byTooltip('Начать отдых'));
       await t.pump(const Duration(seconds: 3));
       expect(inside(find.text('01:00:01')), findsOneWidget);
       expect(inside(find.text('01:27')), findsOneWidget);
-      await tap(find.byTooltip('Пауза или продолжение'));
+      await tap(find.byTooltip('Пауза отдыха'));
       await tap(find.text('+15 с'));
       await t.pump(const Duration(seconds: 3));
       expect(inside(find.text('01:42')), findsOneWidget);
       await tap(find.byTooltip('Пауза занятия'));
-      await tap(find.byTooltip('Пауза или продолжение'));
+      await tap(find.byTooltip('Продолжить отдых'));
       await t.pump(const Duration(seconds: 3));
       expect(inside(find.text('01:00:04')), findsOneWidget);
       expect(inside(find.text('01:39')), findsOneWidget);
-      expect(t.getRect(timer), bounds);
-      await tap(find.byTooltip('Сброс'));
+      final after = t.getRect(timer);
+      expect(after.bottom, bounds.bottom);
+      expect(
+        after.height,
+        width < 360 ? greaterThan(bounds.height) : bounds.height,
+      );
+      await tap(find.byTooltip('Сбросить отдых'));
       expect(diary.draft!.restEnd, isNull);
       expect(diary.draft!.restLeft, isNull);
       expect(inside(find.text('01:30')), findsOneWidget);
-      await tap(find.byTooltip('Возобновить занятие'));
+      await tap(find.byTooltip('Продолжить занятие'));
       await t.pump(const Duration(seconds: 2));
       expect(inside(find.text('01:00:06')), findsOneWidget);
-      expect(t.getRect(timer), bounds);
+      expect(t.getRect(timer), after);
       await t.pumpWidget(const SizedBox.shrink());
     });
   }
@@ -85,11 +88,10 @@ void main() {
         expect(find.text(rest), findsOneWidget);
       }
 
-      final toggleRest = find.byTooltip('Пауза или продолжение');
       final toggleWorkout = find.byTooltip('Пауза занятия');
       await show(true);
       expectClocks(0, 0);
-      await tap(find.byTooltip('Запустить отдых'));
+      await tap(find.byTooltip('Начать отдых'));
       expectClocks(0, 30);
       final exercise = find.text(catalog.first.name);
       final beforeTick = t.widget<Text>(exercise);
@@ -99,18 +101,18 @@ void main() {
 
       await tap(find.text('+15 с'));
       expectClocks(3, 42);
-      await tap(toggleRest);
+      await tap(find.byTooltip('Пауза отдыха'));
       await t.pump(const Duration(seconds: 4));
       expectClocks(7, 42);
       await tap(find.text('+15 с'));
       expectClocks(7, 57);
-      await tap(toggleRest);
+      await tap(find.byTooltip('Продолжить отдых'));
 
       await tap(toggleWorkout);
       expect(find.text('На паузе'), findsOneWidget);
       await t.pump(const Duration(seconds: 5));
       expectClocks(7, 52);
-      await tap(find.byTooltip('Возобновить занятие'));
+      await tap(find.byTooltip('Продолжить занятие'));
       expect(find.text('На паузе'), findsNothing);
       await t.pump(const Duration(seconds: 2));
       expectClocks(9, 50);
@@ -122,8 +124,64 @@ void main() {
       expectClocks(14, 45);
       await t.pump(const Duration(seconds: 45));
       expectClocks(59, 0);
-      expect(find.byTooltip('Запустить отдых'), findsOneWidget);
+      expect(find.byTooltip('Начать отдых'), findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final slim in [false, true]) {
+    testWidgets(
+      '009, 109, 110 · раздельные часы, короткий запуск, добавка на паузе · B${slim ? 3 : 2}',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(360, 780);
+        addTearDown(t.view.reset);
+        int now() => t.binding.clock.now().millisecondsSinceEpoch;
+        final w = Session(today(), [Move(catalog.first)], start: now());
+        store.data = Journal()
+          ..rest = 90
+          ..draft = w;
+        await t.pumpWidget(MaterialApp(home: Workout(now: now)));
+        if (slim) {
+          await t.tap(find.text(catalog.first.name));
+          await t.pumpAndSettle();
+          expect(find.text('Занятие'), findsOneWidget);
+        }
+        expect(find.text('Отдых'), findsOneWidget);
+        Future<void> press(String label) async {
+          final command = find.bySemanticsLabel(label);
+          expect(command, findsOneWidget);
+          expect(t.getSize(command).shortestSide, greaterThanOrEqualTo(48));
+          await t.tap(command);
+          await t.pump();
+        }
+
+        for (int i = 0; i < 3; i++) {
+          await press('Начать отдых на 15 секунд');
+          expect(w.restEnd, now() + 15000);
+          await press('Сбросить отдых');
+        }
+        await press('Начать отдых');
+        expect(w.restEnd, now() + 90000);
+        await t.pump(const Duration(seconds: 10));
+        expect(
+          t.getSemantics(find.bySemanticsLabel('Пауза отдыха')).value,
+          '01:20',
+        );
+        await press('Пауза отдыха');
+        expect(w.restLeft, 80);
+        await press('Добавить 15 секунд отдыха');
+        expect(w.restLeft, 95);
+        expect(w.restEnd, isNull);
+        expect(w.paused, isNull);
+        await press('Пауза занятия');
+        await press('Продолжить отдых');
+        final end = w.restEnd!;
+        await press('Добавить 15 секунд отдыха');
+        expect(w.restEnd, end + 15000);
+        expect(w.paused, isNotNull);
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 }

@@ -164,16 +164,18 @@ class ScrollEdge extends SingleChildRenderObjectWidget {
 
   _EdgeStyle _style(BuildContext context) {
     final glass = GlassStyle.of(context);
-    final contrast = MediaQuery.highContrastOf(context);
+    final opaque =
+        MediaQuery.highContrastOf(context) || glass.transparency == 0;
+    final diffusion = opaque ? 0.0 : glass.blur / defaultGlass.blur;
     return (
       inset: inset,
       base: background,
-      contrast: contrast,
+      opaque: opaque,
+      // Only the list fades under the controls. The wallpaper is a separate layer.
+      fade: (1 - diffusion).clamp(0.0, 1.0),
       lead: shortFade ? 14.0 : 18.0,
       ratio: MediaQuery.devicePixelRatioOf(context),
-      blur: glass.filtersEnabled && !contrast
-          ? 2.6 * glass.blur / defaultGlass.blur
-          : 0.0,
+      blur: 2.6 * diffusion,
       curl:
           !MediaQuery.disableAnimationsOf(context) &&
           View.of(context).viewInsets.bottom == 0,
@@ -193,7 +195,8 @@ class ScrollEdge extends SingleChildRenderObjectWidget {
 typedef _EdgeStyle = ({
   double inset,
   Color? base,
-  bool contrast,
+  bool opaque,
+  double fade,
   double lead,
   double ratio,
   double blur,
@@ -264,7 +267,7 @@ class _RenderScrollEdge extends RenderProxyBox {
       return;
     }
     final program = _effect;
-    if (program != null && _style.blur > 0) {
+    if (program != null && !_style.opaque) {
       final filter = layer is ImageFilterLayer
           ? layer! as ImageFilterLayer
           : ImageFilterLayer();
@@ -276,7 +279,8 @@ class _RenderScrollEdge extends RenderProxyBox {
           ..setFloat(2, _style.inset * ratio)
           ..setFloat(3, _style.lead * ratio)
           ..setFloat(4, _style.blur * ratio)
-          ..setFloat(5, _style.curl ? 46.0 * ratio : 0);
+          ..setFloat(5, _style.curl ? 46.0 * ratio : 0)
+          ..setFloat(6, _style.fade);
         filter.imageFilter = ui.ImageFilter.shader(shader);
       }
       layer = filter;
@@ -298,12 +302,16 @@ class _RenderScrollEdge extends RenderProxyBox {
     final ink = _style.base ?? Colors.white;
     final edge = _style.lead / band.height;
     final rim = (1 - 10.0 / band.height).clamp(edge, 1.0);
-    final dense = _style.contrast || _style.blur == 0;
     final ramp = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        for (final a in [0.0, dense ? .72 : .18, dense ? .88 : .28, 1.0])
+        for (final a in [
+          0.0,
+          .18 + .54 * _style.fade,
+          .28 + .54 * _style.fade,
+          1.0,
+        ])
           ink.withValues(alpha: maskContent ? 1 - a : a),
       ],
       stops: [0, edge, rim, 1],
@@ -402,10 +410,11 @@ class MountainScene extends StatelessWidget {
               end: Alignment.bottomCenter,
               colors: [
                 AppColors.background,
+                Color(0xAA090A0D),
                 Colors.transparent,
                 Color(0x30000000),
               ],
-              stops: [0, .45, 1],
+              stops: [0, .52, .78, 1],
             ),
           ),
         ),

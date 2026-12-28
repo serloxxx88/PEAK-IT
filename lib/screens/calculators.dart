@@ -18,7 +18,8 @@ enum _Input {
   pulse('Средний пульс', 'уд/мин', 59, 250, integer: true),
   total('Общий вес', 'кг', 0, 2000),
   bar('Вес грифа', 'кг', 0, 2000),
-  mass('Масса', '', 0, 1000000);
+  kilograms('Килограммы', 'кг', 0, 1000000),
+  pounds('Фунты', 'фунт.', 0, 1000000);
 
   const _Input(
     this.title,
@@ -32,6 +33,22 @@ enum _Input {
   final bool integer;
   bool get useProfileUnit => this == load || this == weight;
 
+  String? bounds(bool lb) {
+    if (!useProfileUnit && this != total && this != bar) return null;
+    final limit = grouped(max).replaceAll(' ', ' ');
+    final base = 'Больше $min, до $limit кг включительно';
+    if (!lb || !useProfileUnit) {
+      return this == weight ? 'От $min до $limit кг' : base;
+    }
+    String fixed(int cents) =>
+        '${grouped(cents ~/ 100).replaceAll(" ", " ")},${two(cents % 100)}';
+    final low = fixed((min * 100000 / pound).ceil()),
+        high = fixed((max * 100000 / pound).floor());
+    return this == weight
+        ? '$min–$limit кг · при двух знаках $low–$high фунта'
+        : '$base · до $high фунта при двух знаках';
+  }
+
   String? validate(String? text, bool pounds) {
     final raw = text?.trim() ?? '';
     if (raw.isEmpty) return 'Заполните поле';
@@ -43,11 +60,11 @@ enum _Input {
     final scale = pounds && useProfileUnit ? 1000 / pound : 1.0;
     final from = min * scale;
     final to = max * scale;
-    if (min == 0 && this != mass && value == 0) {
+    if (min == 0 && value == 0) {
       return 'Введите число больше нуля';
     }
     if (value < from || value > to) {
-      return 'Допустимо от ${from.ceil()} до ${to.floor()}';
+      return bounds(pounds) ?? 'Допустимо от ${from.ceil()} до ${to.floor()}';
     }
     return null;
   }
@@ -93,11 +110,11 @@ enum _Tool {
     sex: true,
   ),
   pulse(
-    'Пульс для сжигания жира',
+    'Диапазон пульса',
     Icons.monitor_heart_outlined,
     [_Input.age, _Input.resting],
-    'Диапазон пульса по методу Карвонена для 60–70 % резерва ЧСС.',
-    'Измерьте пульс в покое. Из 220 вычитаются возраст и пульс в покое. К 60 % и 70 % полученного резерва прибавляется пульс в покое.\n\nЕдиной оптимальной зоны для снижения веса нет. При заболеваниях сердца или приёме препаратов, влияющих на пульс, обсудите интенсивность с врачом.',
+    'Оценка по возрасту и пульсу в покое.',
+    'Метод Карвонена. Измерьте пульс в покое. Из 220 вычитаются возраст и пульс в покое. К 60 % и 70 % полученного резерва прибавляется пульс в покое.',
   ),
   metabolism(
     'Базовый метаболизм',
@@ -124,9 +141,9 @@ enum _Tool {
   units(
     'Килограммы и фунты',
     Icons.swap_horiz,
-    [_Input.mass],
+    [_Input.kilograms, _Input.pounds],
     'Перевод массы в обе стороны.',
-    'Один фунт равен 0,45359237 кг. Введите число, чтобы увидеть оба варианта пересчёта.',
+    'Один фунт равен 0,45359237 кг. Введите значение в любом из полей.',
   );
 
   const _Tool(
@@ -142,6 +159,8 @@ enum _Tool {
   final List<_Input> inputs;
   final bool sex;
 }
+
+Widget pulseCalculator() => const _Calculator(_Tool.pulse);
 
 class Calculators extends StatelessWidget {
   const Calculators({super.key});
@@ -199,7 +218,8 @@ class Calculators extends StatelessWidget {
 }
 
 class _Result {
-  const _Result(this.title, this.value, [this.rows = const {}]);
+  const _Result(this.title, this.value, [this.rows = const {}, this.spoken]);
+  final String? spoken;
   final String title, value;
   final Map<String, String> rows;
 }
@@ -252,15 +272,20 @@ class _CalculatorState extends State<_Calculator> {
         });
       case _Tool.frame:
         final wrist = number(_Input.wrist);
-        return _Result('Тип телосложения', bodyFrame(wrist, sex), {
-          'Индекс Соловьёва': '${numText(wrist)} см',
-        });
+        return _Result(
+          'Оценка по обхвату запястья',
+          '${bodyFrame(wrist, sex)} · Условная шкала',
+        );
       case _Tool.proportions:
         final sizes = proportions(number(_Input.wrist));
-        return _Result('Грудь', '${numText(sizes['Грудь']!)} см', {
-          for (final e in sizes.entries.skip(1))
-            e.key: '${numText(e.value)} см',
-        });
+        return _Result(
+          'Расчётные обхваты',
+          'Грудь · ${numText(sizes['Грудь']!, 1)} см',
+          {
+            for (final e in sizes.entries.skip(1))
+              e.key: '${numText(e.value, 1)} см',
+          },
+        );
       case _Tool.fat:
         final fat = bodyFat(
           age: age,
@@ -279,12 +304,10 @@ class _CalculatorState extends State<_Calculator> {
       case _Tool.pulse:
         final zone = pulseZone(age, number(_Input.resting).toInt());
         return _Result(
-          '60–70 % резерва ЧСС',
-          '${zone.low}–${zone.high} уд/мин',
-          {
-            'Нижняя граница': '${zone.low} уд/мин',
-            'Верхняя граница': '${zone.high} уд/мин',
-          },
+          '60–70 % резерва ЧСС',
+          '${zone.low}–${zone.high} уд/мин',
+          const {},
+          'от ${zone.low} до ${zone.high} ударов в минуту',
         );
       case _Tool.metabolism:
         final energy = metabolism(
@@ -330,13 +353,42 @@ class _CalculatorState extends State<_Calculator> {
           },
         );
       case _Tool.units:
-        final n = number(_Input.mass);
-        return _Result(
-          '${numText(n, 3)} кг',
-          '${numText(n * 1000 / pound, 3)} фунт.',
-          {'${numText(n, 3)} фунт.': '${numText(n * pound / 1000, 3)} кг'},
-        );
+        throw StateError('Unit conversion updates on input');
     }
+  }
+
+  _Input? source;
+  void convert(_Input input) {
+    final raw = fields[input]!.text.trim().replaceAll(
+      RegExp(r'(?<=\d)[   ](?=\d{3}(?:[   .,]|$))'),
+      '',
+    );
+    final other =
+        fields[input == _Input.pounds ? _Input.kilograms : _Input.pounds]!;
+    final n = double.tryParse(raw.replaceAll(',', '.'));
+    setState(() {
+      source = input;
+      error = raw.isEmpty
+          ? 'Заполните поле'
+          : n == null || !RegExp(r'^-?\d+([.,]\d+)?$').hasMatch(raw)
+          ? 'Введите число'
+          : n < 0
+          ? 'Введите 0 или больше'
+          : n > input.max
+          ? 'Максимум — 1 000 000 ${input.unit}'
+          : null;
+      if (error != null) {
+        other.clear();
+        return;
+      }
+      final value = input == _Input.pounds
+          ? n! * pound / 1000
+          : n! * 1000 / pound;
+      other.text = numText(value, 3).replaceFirstMapped(
+        RegExp(r'^\d+'),
+        (m) => grouped(int.parse(m[0]!)).replaceAll(' ', ' '),
+      );
+    });
   }
 
   void clearResult() {
@@ -401,7 +453,10 @@ class _CalculatorState extends State<_Calculator> {
   }
 
   Widget inputField(_Input input, {required bool largeText}) {
-    final last = input == tool.inputs.last;
+    final units = tool == _Tool.units;
+    final last = units && diary.lb
+        ? input == _Input.kilograms
+        : input == tool.inputs.last;
     final unit = input.useProfileUnit ? diary.unit : input.unit;
     return Padding(
       padding: EdgeInsets.only(bottom: largeText ? Space.page : Space.field),
@@ -414,6 +469,8 @@ class _CalculatorState extends State<_Calculator> {
             child: TextFormField(
               key: ValueKey(input.name),
               controller: fields[input],
+              maxLines: units && largeText ? 3 : 1,
+              minLines: 1,
               keyboardType: TextInputType.numberWithOptions(
                 decimal: !input.integer,
               ),
@@ -424,7 +481,10 @@ class _CalculatorState extends State<_Calculator> {
                 labelText: largeText ? null : input.title,
                 suffixText: unit.isEmpty ? null : unit,
                 hintText: input == _Input.reps ? '1–10' : null,
-                errorMaxLines: 2,
+                helperText: input.bounds(diary.lb),
+                helperMaxLines: 5,
+                errorText: units && source == input ? error : null,
+                errorMaxLines: 5,
                 floatingLabelBehavior: FloatingLabelBehavior.always,
               ),
               onTap: () {
@@ -435,11 +495,17 @@ class _CalculatorState extends State<_Calculator> {
                 );
               },
               onChanged: (_) {
+                if (units) {
+                  convert(input);
+                  return;
+                }
                 if (result != null || error != null) setState(clearResult);
               },
-              validator: (value) => input.validate(value, diary.lb),
+              validator: units
+                  ? null
+                  : (value) => input.validate(value, diary.lb),
               autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-              onFieldSubmitted: last ? (_) => calculate() : null,
+              onFieldSubmitted: last && !units ? (_) => calculate() : null,
             ),
           ),
         ],
@@ -510,7 +576,10 @@ class _CalculatorState extends State<_Calculator> {
                 ),
                 const Divider(),
                 gap(Space.page),
-                for (final input in tool.inputs)
+                for (final input
+                    in tool == _Tool.units && diary.lb
+                        ? tool.inputs.reversed
+                        : tool.inputs)
                   inputField(input, largeText: largeText),
                 if (tool == _Tool.metabolism) ...[
                   box(
@@ -525,8 +594,9 @@ class _CalculatorState extends State<_Calculator> {
                   gap(Space.field),
                 ],
                 if (tool.sex) sexPicker,
-                action('Рассчитать', calculate),
-                if (error != null || result != null) ...[
+                if (tool != _Tool.units) action('Рассчитать', calculate),
+                if (tool != _Tool.units &&
+                    (error != null || result != null)) ...[
                   gap(Space.page),
                   Semantics(
                     key: output,
@@ -534,6 +604,12 @@ class _CalculatorState extends State<_Calculator> {
                     child: error != null
                         ? label(error!, color: red)
                         : _ResultCard(result!),
+                  ),
+                ],
+                if (tool == _Tool.pulse) ...[
+                  gap(),
+                  label(
+                    'Единой оптимальной зоны для снижения веса нет. При заболеваниях сердца или приёме препаратов, влияющих на пульс, обсудите интенсивность с врачом.',
                   ),
                 ],
               ],
@@ -557,7 +633,20 @@ class _ResultCard extends StatelessWidget {
       children: [
         label(result.title, bold: true),
         gap(4),
-        label(result.value, size: 24, color: orange, bold: true),
+        if (result.spoken != null)
+          Semantics(
+            label: result.spoken,
+            excludeSemantics: true,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: label(result.value, size: 21, color: orange, bold: true),
+              ),
+            ),
+          )
+        else
+          label(result.value, size: 24, color: orange, bold: true),
         if (result.rows.isNotEmpty) ...[
           gap(),
           const Divider(),

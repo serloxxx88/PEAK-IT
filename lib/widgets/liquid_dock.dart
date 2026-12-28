@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart'
+    show ImageFilterConfig, ImageFilterContext;
 import '../ui.dart';
-import '../screens/workout.dart';
+import '../screens/workout_day_sheet.dart';
+import '../domain/workout_markers.dart';
 import 'peak_bottom_navigation.dart';
 
 /// One sampler for three moving surfaces. Labels and icons are composited
@@ -43,7 +46,7 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
   ui.FragmentProgram? _program;
   ui.FragmentShader? _shader;
   ui.ImageFilter? _filter;
-  (_DockClip, double, double, Size)? _geometry;
+  (_DockClip, double, Offset, double)? _geometry;
 
   @override
   void initState() {
@@ -66,52 +69,47 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     ui.FragmentProgram program,
     _DockClip clip,
     double ratio,
-    double bottom,
-    Size viewport,
+    Offset origin,
+    double clarity,
   ) {
     final old = _geometry;
     if (old != null &&
         !clip.shouldReclip(old.$1) &&
         old.$2 == ratio &&
-        old.$3 == bottom &&
-        old.$4 == viewport) {
+        old.$3 == origin &&
+        old.$4 == clarity) {
       return _filter!;
     }
-    final bounds = clip.open == 1
-        ? clip.search
-        : clip.tabs.expandToInclude(clip.workout).expandToInclude(clip.search);
     final previous = _shader;
     final shader = program.fragmentShader();
     int index = 2; // The engine supplies the first two floats (texture size).
-    for (final value in [bounds.width, bounds.height, bottom, 1.0]) {
-      shader.setFloat(index++, value * ratio);
-    }
-    shader.setFloat(index++, viewport.width);
-    shader.setFloat(index++, viewport.height);
+    shader.setFloat(index++, ratio);
     for (final rect in [clip.tabs, clip.workout, clip.search]) {
       final r = clip.open == 1 ? clip.search : rect;
       for (final value in [
-        r.center.dx - bounds.left,
-        r.center.dy - bounds.top,
+        r.center.dx + origin.dx,
+        r.center.dy + origin.dy,
         r.width / 2,
         r.height / 2,
       ]) {
         shader.setFloat(index++, value * ratio);
       }
     }
-    _geometry = (clip, ratio, bottom, viewport);
+    shader.setFloat(index, clarity);
+    _geometry = (clip, ratio, origin, clarity);
     _shader = shader;
-    _filter = ui.ImageFilter.compose(
-      outer: ui.ImageFilter.shader(shader),
-      inner: blur,
-    );
+    final lens = ui.ImageFilter.shader(shader);
+    final diffusion = blur;
+    _filter = diffusion == null
+        ? lens
+        : ui.ImageFilter.compose(outer: lens, inner: diffusion);
     if (previous != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     }
     return _filter!;
   }
 
-  late ui.ImageFilter blur;
+  ui.ImageFilter? blur;
   int? _blurPercent;
 
   @override
@@ -129,11 +127,13 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     if (_blurPercent != percent) {
       _blurPercent = percent;
       final sigma = 12.0 * percent / defaultGlass.blur;
-      blur = ui.ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.clamp,
-      );
+      blur = percent == 0
+          ? null
+          : ui.ImageFilter.blur(
+              sigmaX: sigma,
+              sigmaY: sigma,
+              tileMode: TileMode.clamp,
+            );
       _geometry = null;
     }
     _sync();
@@ -169,27 +169,20 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
     child: LayoutBuilder(
       builder: (context, bounds) {
         final style = GlassStyle.of(context);
+        final program = _program;
         final filtered =
-            !MediaQuery.highContrastOf(context) && style.filtersEnabled;
-        final program = MediaQuery.disableAnimationsOf(context)
-            ? null
-            : _program;
-        final extra =
-            ((style.transparency - defaultGlass.transparency) /
-                    (100 - defaultGlass.transparency))
-                .clamp(0.0, 1.0);
-        final view = View.of(context);
+            !MediaQuery.highContrastOf(context) &&
+            style.transparency > 0 &&
+            (program != null || blur != null);
         final ratio = MediaQuery.devicePixelRatioOf(context);
-        // Scaffold already resizes the body when the keyboard opens.
-        final bottom =
-            MediaQuery.paddingOf(context).bottom +
-            8 +
-            view.viewInsets.bottom / ratio;
+        final scroll = widget.preview
+            ? Scrollable.maybeOf(context)?.position
+            : null;
         final w = bounds.maxWidth;
         final h = LiquidDock.extent(context);
         const gap = 8.0;
         return AnimatedBuilder(
-          animation: motion,
+          animation: scroll ?? motion,
           builder: (context, _) {
             // The tab group contracts first. The accessory then settles between
             // the two round controls without changing the scrollable's height.
@@ -234,24 +227,21 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                       clipper: clip,
                       child: BackdropFilter(
                         key: const ValueKey('dock-backdrop'),
-                        filter: program == null
-                            ? blur
-                            : _backdrop(
-                                program,
-                                clip,
-                                ratio,
-                                bottom,
-                                view.physicalSize,
-                              ),
-                        // Without the shader's luminance compression, even
-                        // maximum transparency must protect the tab captions.
-                        child: program == null
-                            ? ColoredBox(
-                                color: Colors.black.withValues(
-                                  alpha: .44 + .30 * extra,
-                                ),
-                              )
-                            : const SizedBox.expand(),
+                        filter: program == null ? blur : null,
+                        filterConfig: program == null
+                            ? null
+                            : _LensFilter(() {
+                                final box =
+                                    context.findRenderObject()! as RenderBox;
+                                return _backdrop(
+                                  program,
+                                  clip,
+                                  ratio,
+                                  box.localToGlobal(Offset.zero),
+                                  style.clarity,
+                                );
+                              }),
+                        child: const SizedBox.expand(),
                       ),
                     ),
                   ),
@@ -311,8 +301,9 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
                                       child: IconButton(
                                         tooltip: 'Поиск',
                                         onPressed: widget.onSearch,
-                                        icon: const Icon(
+                                        icon: Icon(
                                           Icons.search_rounded,
+                                          shadows: style.textShadows,
                                           color: Colors.white,
                                           size: 28,
                                         ),
@@ -344,6 +335,19 @@ class _LiquidDockState extends State<LiquidDock> with TickerProviderStateMixin {
   );
 }
 
+// The preview scrolls. Its final position in the backdrop texture is only
+// available after layout, when Flutter resolves the filter for painting.
+class _LensFilter implements ImageFilterConfig {
+  const _LensFilter(this.create);
+  final ui.ImageFilter Function() create;
+  @override
+  ui.ImageFilter resolve(ImageFilterContext context) => create();
+  @override
+  ui.ImageFilter? get filter => null;
+  @override
+  String get debugShortDescription => 'Dock lens';
+}
+
 class _DockClip extends CustomClipper<Path> {
   const _DockClip(this.tabs, this.workout, this.search, this.open);
   final Rect tabs, workout, search;
@@ -373,7 +377,11 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextField(
     key: const ValueKey('quick-search-input'),
-    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+    style: TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w500,
+      shadows: GlassStyle.of(context).textShadows,
+    ),
     autofocus: autofocus,
     controller: controller,
     textAlignVertical: TextAlignVertical.center,
@@ -405,7 +413,10 @@ class _SearchField extends StatelessWidget {
       enabledBorder: InputBorder.none,
       focusedBorder: InputBorder.none,
       hintText: 'Поиск',
-      hintStyle: const TextStyle(color: GlassPanel.label),
+      hintStyle: TextStyle(
+        color: GlassPanel.label,
+        shadows: GlassStyle.of(context).textShadows,
+      ),
     ),
   );
 }
@@ -417,27 +428,15 @@ class _WorkoutStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => live(() {
     final draft = preview ? null : diary.draft;
-    final day = today();
-    final planned =
-        draft == null &&
-        diary.slot(day) != null &&
-        diary.linked(day) == null &&
-        !diary.stopped(day);
-    final booking = diary.bookings[day];
-    final name = draft != null
-        ? draft.logged
-              ? 'Продолжить запись'
-              : 'Продолжить тренировку'
-        : !preview && booking == null && planned
-        ? 'Начать по плану'
-        : 'Начать тренировку';
+    final day = WorkoutDay(diary, today(), today: today());
+    final name = preview ? 'Начать тренировку' : day.startLabel;
     final paused = draft?.paused != null;
     return WorkoutButton(
       label: name,
       overGlass:
-          GlassStyle.of(context).filtersEnabled &&
+          GlassStyle.of(context).transparency > 0 &&
           !MediaQuery.highContrastOf(context),
-      onPressed: () => start(context, day, planned: planned, initial: booking),
+      onPressed: () => openWorkoutChoice(context, day),
       compact: compact,
       paused: paused,
       onPause: draft != null && !draft.logged

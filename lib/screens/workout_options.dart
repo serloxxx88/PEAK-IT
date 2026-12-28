@@ -44,8 +44,24 @@ class WorkoutOptions extends StatelessWidget {
   );
 }
 
+Widget exerciseTraits(Exercise exercise) => Wrap(
+  spacing: 12,
+  runSpacing: Space.small,
+  children: [
+    label(exercise.muscle),
+    label(exercise.gear),
+    label(exercise.kind.title.replaceAll(' ', '\u00a0')),
+  ],
+);
+
 class WorkoutExerciseDetails extends StatelessWidget {
-  const WorkoutExerciseDetails(this.exercise, {this.edit, super.key});
+  const WorkoutExerciseDetails(
+    this.exercise, {
+    this.edit,
+    this.onArchive,
+    super.key,
+  });
+  final Future<bool> Function()? onArchive;
   final VoidCallback? edit;
   final Exercise exercise;
 
@@ -80,7 +96,7 @@ class WorkoutExerciseDetails extends StatelessWidget {
         gap(compact ? 8 : 13),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: label('${e.muscle}   ·   ${e.gear}   ·   ${e.kind.title}'),
+          child: exerciseTraits(e),
         ),
         gap(compact ? 20 : 36),
         action(
@@ -150,17 +166,16 @@ class WorkoutExerciseDetails extends StatelessWidget {
             close(context);
             edit!();
           }),
-          item(
-            diary.archived.contains(e.id) ? 'Вернуть в каталог' : 'В архив',
-            () async {
-              if (await store.change((j) {
-                    if (!j.archived.remove(e.id)) j.archived.add(e.id);
-                  }) &&
-                  context.mounted) {
-                close(context);
-              }
-            },
-          ),
+          if (onArchive != null)
+            item(
+              diary.archived.contains(e.id) ? 'Вернуть в каталог' : 'В архив',
+              () async {
+                if (await onArchive!() && context.mounted) close(context);
+              },
+              sub: diary.archived.contains(e.id)
+                  ? null
+                  : 'В готовых планах останется',
+            ),
         ],
       ],
       topPadding: Space.field,
@@ -199,6 +214,10 @@ Iterable<({String numbers, Entry entry})> setRanges(List<Entry> sets) sync* {
     s.cable,
     s.bothSides,
     s.equipment,
+    s.loadVariant,
+    s.stackMax,
+    s.inputWeight,
+    s.inputLb,
   );
   for (int first = 0; first < sets.length;) {
     int end = first + 1;
