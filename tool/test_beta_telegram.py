@@ -47,7 +47,7 @@ class BetaPublicationTest(unittest.TestCase):
 
         release_env = {
             "GITHUB_OUTPUT": str(self.output_file), "GITHUB_RUN_NUMBER": "1",
-            "TELEGRAM_BETA_PREVIOUS_REF": "manual-beta-26", "TELEGRAM_BETA_BUILD_OFFSET": "26",
+            "TELEGRAM_BETA_PREVIOUS_REF": "manual-beta-26", "ANDROID_LAST_VERSION_CODE": "26",
             "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1",
         }
         self.enterContext(patch.object(os, "environ", dict(os.environ, **release_env)))
@@ -126,11 +126,45 @@ class BetaPublicationTest(unittest.TestCase):
             beta.publish(args)
         return sum(call.args[2] == "logOut" for call in cloud.call_args_list)
 
+    def test_channels_share_reservations_including_failed_builds(self):
+        os.environ["ANDROID_LAST_VERSION_CODE"] = "80"
+        for code, channel in enumerate(["rustore", "telegram", "rustore"], 81):
+            beta.prepare(channel)
+            beta.verify_reservation(code, channel)
+            with self.assertRaises(beta.ReleaseError):
+                beta.verify_reservation(code, "telegram" if channel == "rustore" else "rustore")
+            with patch.dict(os.environ, GITHUB_RUN_ID="other"), self.assertRaises(beta.ReleaseError):
+                beta.verify_reservation(code, channel)
+            self.assertIn(f"refs/tags/android-version/{code}", self.tags())
+            with self.assertRaises(beta.ReleaseError):
+                beta.verify_reservation(code - 1, channel)
+        self.assertEqual(beta.published_builds(), [])
+
+    def test_same_commit_cannot_overwrite_another_channels_reservation(self):
+        beta.prepare("rustore")
+        self.git("tag", "-d", "android-version/27")
+        with self.assertRaises(subprocess.CalledProcessError):
+            beta.prepare("telegram")
+        self.git("tag", "-d", "android-version/27")
+        self.git("fetch", "--tags", "origin")
+        beta.verify_reservation(27, "rustore")
+
+    def test_floor_limit_and_pending_stop_both_channels(self):
+        for channel in ["telegram", "rustore"]:
+            with patch.dict(os.environ, ANDROID_LAST_VERSION_CODE=str(beta.MAX_VERSION_CODE)):
+                with self.assertRaises(beta.ReleaseError):
+                    beta.prepare(channel)
+        self.git("tag", beta.PENDING)
+        for channel in ["telegram", "rustore"]:
+            with self.assertRaises(beta.ReleaseError):
+                beta.prepare(channel)
+        self.assertFalse(self.tags())
+
     def test_real_git_records_delivery_once_and_uses_last_published_commit(self):
         beta.prepare()
         self.assertIn("number=27", self.output_file.read_text())
         self.assertEqual(self.publish(), 1)
-        self.assertEqual(self.tags(), {"refs/tags/telegram-beta/published/27"})
+        self.assertEqual(self.tags(), {"refs/tags/telegram-beta/published/27", "refs/tags/android-version/27"})
         self.assertIn("message_id=84", self.git("cat-file", "-p", "refs/tags/telegram-beta/published/27"))
         self.assertEqual(self.calls[0]["document"], self.apk.as_uri())
         self.assertEqual(self.calls[0]["message_thread_id"], "42")

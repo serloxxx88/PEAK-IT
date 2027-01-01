@@ -69,6 +69,12 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  licenses:
+    - licenses/material_icons.txt
+    - licenses/apache-2.0.txt
+    - licenses/android.txt
+    - licenses/dart.txt
+
   shaders:
     - shaders/liquid_glass.frag
     - shaders/scroll_edge.frag

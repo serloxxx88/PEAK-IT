@@ -66,6 +66,7 @@ abstract interface class AccountRepository {
     required bool create,
   });
   Future<void> signOut(Profile profile);
+  Future<void> deleteAccount(Profile profile, String password);
 }
 
 class LocalAccounts implements AccountRepository {
@@ -145,6 +146,21 @@ class LocalAccounts implements AccountRepository {
   @override
   Future<void> signOut(Profile profile) =>
       local.invokeMethod<void>('signOut', profile.id);
+
+  @override
+  Future<void> deleteAccount(Profile profile, String password) async {
+    final login = profile.login;
+    if (login == null || password.isEmpty) {
+      throw const AccessFailure(AccessProblem.denied);
+    }
+    final salt = await _salt(login);
+    if (salt == null) throw const AccessFailure(AccessProblem.denied);
+    final deleted = await local.invokeMethod<bool>('deleteAccount', {
+      'id': profile.id,
+      'verifier': await _derive(password, salt),
+    });
+    if (deleted != true) throw const AccessFailure(AccessProblem.denied);
+  }
 
   static Uint8List _randomBytes() {
     final rng = Random.secure();

@@ -10,6 +10,7 @@ import '../ui.dart';
 import '../widgets/glass_segments.dart';
 import '../widgets/start_transition.dart';
 import '../widgets/sunrise.dart';
+import 'about_app.dart';
 import 'navigation_shell.dart';
 import 'restore_diary.dart';
 
@@ -39,6 +40,9 @@ void _root(BuildContext context, Widget page, int ms) {
   ).pushAndRemoveUntil(_fade(context, page, ms), (_) => false);
 }
 
+void showAccessScreen(BuildContext context) =>
+    _root(context, const AccessScreen(), 140);
+
 Future<void> switchProfile(BuildContext context) async {
   final current = store.profile;
   if (current == null) return;
@@ -56,7 +60,7 @@ Future<void> switchProfile(BuildContext context) async {
       hint('Дождитесь сохранения и повторите попытку.');
       return;
     }
-    if (context.mounted) _root(context, const AccessScreen(), 140);
+    if (context.mounted) showAccessScreen(context);
   } catch (_) {
     hint('Не удалось выйти. Попробуйте ещё раз.');
   }
@@ -213,7 +217,10 @@ class _AccessScreenState extends State<AccessScreen>
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: 16, height: 1.55, color: muted),
     ),
-    gap(100 * factor),
+    ConstrainedBox(
+      constraints: BoxConstraints(minHeight: 100 * factor),
+      child: Center(child: PrivacyLink(enabled: !_busy)),
+    ),
     action(
       'Создать аккаунт',
       _busy ? null : () => _form(true),

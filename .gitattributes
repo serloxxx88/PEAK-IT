@@ -1,0 +1,2 @@
+# Flutter parses license headers and separators using literal LF line breaks.
+/licenses/*.txt text eol=lf

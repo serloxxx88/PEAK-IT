@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'restore_diary.dart';
+import '../accounts.dart' show AccessFailure;
 import '../domain/backup.dart';
 import '../ui.dart';
 import '../widgets/glass_segments.dart';
+import 'about_app.dart';
 import 'plans.dart';
 import 'workout.dart';
 import 'athlete.dart';
@@ -518,6 +520,129 @@ Future<void> _togglePause(BuildContext context) async {
 class Settings extends StatelessWidget {
   const Settings({super.key, this.showRest = false, this.showPause = false});
   final bool showRest, showPause;
+
+  Future<void> _confirmRemoval(
+    BuildContext context, {
+    required bool account,
+  }) async {
+    final owner = store.profile;
+    final active = diary;
+    if (owner == null || store.saving || (account && owner.login == null)) {
+      return;
+    }
+    final login = owner.login;
+    var password = '';
+    var busy = false;
+    String? error;
+    Future<void> submit(BuildContext c, VoidCallback update) async {
+      if (busy ||
+          ModalRoute.of(c)?.isCurrent != true ||
+          store.profile != owner ||
+          diary != active) {
+        return;
+      }
+      if (!account) {
+        close(c);
+        if (await store.change((_) {}, replace: Journal(), reset: true)) {
+          hint('Дневник очищен');
+        }
+        return;
+      }
+      FocusScope.of(c).unfocus();
+      busy = true;
+      error = null;
+      update();
+      bool deleted = false;
+      try {
+        deleted = await store.deleteAccount(owner, password);
+        if (!deleted) error = 'Дождитесь сохранения и повторите попытку.';
+      } on AccessFailure {
+        error = 'Неверный пароль';
+      } catch (_) {
+        error = 'Не удалось удалить аккаунт. Попробуйте ещё раз.';
+      }
+      if (!c.mounted) return;
+      if (deleted) {
+        showAccessScreen(c);
+      } else {
+        busy = false;
+        update();
+      }
+    }
+
+    final export = await sheet<bool>(
+      context,
+      account
+          ? 'Удалить аккаунт $login?'
+          : login == null
+          ? 'Очистить дневник гостя?'
+          : 'Очистить дневник $login?',
+      (c, update) => [
+        label(
+          account
+              ? 'С устройства будут удалены аккаунт, все его тренировки, черновики, программы, замеры, рейтинг, достижения, силовые рекорды и внутренняя копия.'
+              : 'Будут удалены все данные дневника, включая тренировки, черновики, программы, замеры, рейтинг, достижения, настройки и внутреннюю копию.',
+        ),
+        if (!account && login != null) ...[
+          gap(Space.small),
+          label('Логин и пароль сохранятся.', color: Colors.white, bold: true),
+        ],
+        gap(Space.small),
+        label(
+          'Сохранённые файлы ZIP и CSV останутся на месте. Восстановить дневник можно только из резервной копии в ZIP.',
+        ),
+        gap(),
+        action('Создать резервную копию', () {
+          if (!busy) close(c, true);
+        }, icon: Icons.save_outlined),
+        if (account) ...[
+          gap(16),
+          TextField(
+            obscureText: true,
+            readOnly: busy,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.visiblePassword,
+            // Leave both confirmation actions above the keyboard.
+            scrollPadding: const EdgeInsets.only(bottom: 176),
+            decoration: const InputDecoration(labelText: 'Пароль аккаунта'),
+            onChanged: (value) {
+              final refresh =
+                  error != null || password.isEmpty != value.isEmpty;
+              password = value;
+              error = null;
+              if (refresh) update();
+            },
+          ),
+        ],
+        if (error != null) ...[
+          gap(Space.small),
+          Semantics(liveRegion: true, child: label(error!, color: red)),
+        ],
+        gap(16),
+        action('Отмена', () {
+          if (!busy) close(c);
+        }),
+        gap(Space.small),
+        action(
+          account ? 'Удалить аккаунт' : 'Очистить',
+          busy || (account && password.isEmpty)
+              ? null
+              : () => submit(c, update),
+          busy: busy,
+          background: const Color(0xff9a2427),
+        ),
+      ],
+      locked: () => busy,
+    );
+    if (export == true &&
+        context.mounted &&
+        owner == store.profile &&
+        active == diary) {
+      await file(context, 'backup');
+    }
+  }
+
   Future<void> file(BuildContext context, String kind) async {
     final owner = store.profile;
     final active = diary;
@@ -786,69 +911,38 @@ class Settings extends StatelessWidget {
             horizontalPadding: Space.page,
           ),
         ], indent: 56),
-        gap(18),
-        _rowGroup([
-          item(
-            'Удалить все данные',
-            () async {
-              final owner = store.profile;
-              final active = diary;
-              if (owner == null || store.saving) return;
-              final name = owner.login == null ? 'гостя' : '„${owner.login}“';
-              final selected = await sheet<String>(
-                context,
-                'Удалить данные дневника $name?',
-                (c, _) => [
-                  label(
-                    'Будут удалены профиль дневника, история, замеры, программы, черновики и внутренняя защитная копия.',
-                  ),
-                  gap(Space.small),
-                  label(
-                    'Восстановить без внешней копии не получится',
-                    color: red,
-                    bold: true,
-                  ),
-                  gap(),
-                  action('Создать резервную копию', () => close(c, 'backup')),
-                  gap(Space.small),
-                  action('Отмена', () => close(c)),
-                  gap(Space.small),
-                  action(
-                    'Удалить всё',
-                    () => close(c, 'delete'),
-                    background: const Color(0xff9a2427),
-                  ),
-                ],
-              );
-              if (owner != store.profile ||
-                  active != diary ||
-                  !context.mounted) {
-                return;
-              }
-              if (selected == 'backup') {
-                await file(context, 'backup');
-                return;
-              }
-              if (selected == 'delete' &&
-                  await store.change((_) {}, replace: Journal(), reset: true)) {
-                hint('Локальные данные удалены');
-              }
-            },
-            color: red,
-            icon: Icons.delete_outline,
-            horizontalPadding: Space.page,
+        if (store.profile case final owner?) ...[
+          section(
+            owner.login == null ? 'Гостевой дневник' : 'Управление аккаунтом',
           ),
-        ], indent: 56),
-        gap(),
-        item(
-          ['PEAK-IT', ?store.appVersion].join(' '),
-          () => showLicensePage(
-            context: context,
-            applicationName: 'PEAK-IT',
-            applicationVersion: store.appVersion,
-          ),
-          sub: 'Лицензии компонентов',
-        ),
+          _rowGroup([
+            if (owner.login != null)
+              item(
+                'Выйти из аккаунта',
+                () => switchProfile(context),
+                sub: owner.login,
+                icon: Icons.logout,
+                horizontalPadding: Space.page,
+              ),
+            item(
+              'Очистить дневник',
+              () => _confirmRemoval(context, account: false),
+              sub: owner.login == null ? null : 'Логин и пароль сохранятся',
+              icon: Icons.delete_outline,
+              horizontalPadding: Space.page,
+            ),
+            if (owner.login != null)
+              item(
+                'Удалить аккаунт',
+                () => _confirmRemoval(context, account: true),
+                color: red,
+                icon: Icons.person_remove_outlined,
+                horizontalPadding: Space.page,
+              ),
+          ], indent: 56),
+        ],
+        section('О приложении'),
+        const AboutApp(),
       ],
     ], topPadding: compact ? 6 : Space.top);
   });

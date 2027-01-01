@@ -234,13 +234,15 @@ class _LevelFields extends StatelessWidget {
         if (!keyboard) gap(20),
       ],
       [
-        if (!keyboard)
+        if (!keyboard) ...[
           action(
             'Создать аккаунт',
             submit,
             accent: submit != null,
             fontSize: 17,
           ),
+          const PrivacyLink(),
+        ],
       ],
     );
   }

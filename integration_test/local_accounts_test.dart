@@ -159,12 +159,61 @@ void main() {
             .id,
         workout.id,
       );
-      await leave();
+      final owner = db.profile!;
+      expect(await db.deleteAccount(bob.profile, shortPassword), isFalse);
+      await expectLater(
+        db.deleteAccount(owner, password.trim()),
+        throwsA(isA<AccessFailure>()),
+      );
+      await db.open();
+      expect(db.profile!.id, owner.id);
+      expect(db.data.draft!.id, workout.id);
+      expect(await local.invokeMethod('previous', owner.id), isNotNull);
+      expect(await db.deleteAccount(db.profile!, password), isTrue);
+      await db.open();
+      expect(db.profile, isNull);
+      expect(db.data.draft, isNull);
+      expect(await accounts.suggestedLogin(a), isNull);
+      await expectLater(
+        accounts.authenticate(a, password, create: false),
+        throwsA(isA<AccessFailure>()),
+      );
+      await expectLater(
+        local.invokeMethod('previous', owner.id),
+        throwsA(isA<PlatformException>()),
+      );
+      await expectLater(
+        local.invokeMethod('save', {
+          'owner': owner.id,
+          'meta': '{}',
+          'changed': [],
+          'removed': [],
+          'replace': false,
+          'reset': false,
+        }),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(await local.invokeMethod('open', owner.id), isNull);
+      final fresh = await accounts.authenticate(a, shortPassword, create: true);
+      await enter(fresh);
+      expect(db.profile!.id, isNot(owner.id));
+      expect(db.data.name, isEmpty);
+      expect(db.data.body, isEmpty);
+      expect(db.data.draft, isNull);
+      expect(await local.invokeMethod('previous', fresh.profile.id), isNull);
+      expect(restore(archive).draft!.id, workout.id);
+      expect(await db.deleteAccount(fresh.profile, shortPassword), isTrue);
       await enter(await accounts.authenticate(b, shortPassword, create: false));
       expect(db.data.name, 'Борис');
       expect(db.data.periods.single.key, 'M90');
+      expect(await db.change((_) {}, replace: Journal(), reset: true), isTrue);
       await leave();
+      await enter(await accounts.authenticate(b, shortPassword, create: false));
+      expect(db.data.name, isEmpty);
+      expect(db.data.periods, isEmpty);
+      expect(await db.deleteAccount(db.profile!, shortPassword), isTrue);
       await enter(accounts.guest());
+      expect(await db.deleteAccount(Profile.guest, password), isFalse);
       expect(jsonEncode(db.data), original);
       await leave();
     },

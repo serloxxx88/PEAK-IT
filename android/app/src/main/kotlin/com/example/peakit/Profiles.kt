@@ -68,25 +68,29 @@ internal class Profiles(private val context: Context) : SQLiteOpenHelper(context
             commit(db, id, login, salt, verifier, null)
             return
         }
-        // The diary schema was prepared by open(). Both files participate in
-        // one SQLite rollback-journal transaction. Never replace existing state.
         require(id != GUEST && login != null)
+        withDiary(db, id) { commit(db, id, login, salt, verifier, initialMeta) }
+    }
+
+    // Close the standalone diary first. Registration and deletion must each
+    // commit the account and its journal together, including after a crash.
+    private fun <T> withDiary(db: SQLiteDatabase, id: String, block: () -> T): T {
         val path = context.getDatabasePath(file(id)).absolutePath
-        db.execSQL("ATTACH DATABASE ? AS fresh", arrayOf(path))
+        db.execSQL("ATTACH DATABASE ? AS diary", arrayOf(path))
         try {
             // ATTACH disables Android's WAL pool, but a database file can
             // retain WAL mode. Require rollback journals on both files so
             // SQLite can recover the pair together after a power loss.
-            for (name in listOf("main", "fresh")) {
+            for (name in listOf("main", "diary")) {
                 db.rawQuery("PRAGMA $name.journal_mode=DELETE", null).use {
                     check(it.moveToFirst() && it.getString(0).equals("delete", ignoreCase = true))
                 }
             }
-            commit(db, id, login, salt, verifier, initialMeta)
+            return block()
         } finally {
-            // A cleanup error after COMMIT must not invite duplicate signup.
+            // A cleanup error after COMMIT must not invite a second attempt.
             try {
-                db.execSQL("DETACH DATABASE fresh")
+                db.execSQL("DETACH DATABASE diary")
             } catch (_: android.database.SQLException) {
                 close()
             }
@@ -103,7 +107,7 @@ internal class Profiles(private val context: Context) : SQLiteOpenHelper(context
                 require(salt?.size == 16 && verifier?.size == 32)
                 db.execSQL("INSERT INTO profiles VALUES(?,?,?,?,1)", arrayOf(id, login, salt, verifier))
                 if (initialMeta != null) {
-                    db.execSQL("INSERT INTO fresh.state(id, payload) VALUES(1, ?)", arrayOf(initialMeta))
+                    db.execSQL("INSERT INTO diary.state(id, payload) VALUES(1, ?)", arrayOf(initialMeta))
                 }
             } else if (id != GUEST) {
                 check(verified == id)
@@ -119,6 +123,39 @@ internal class Profiles(private val context: Context) : SQLiteOpenHelper(context
     fun signOut(id: String) {
         check(writableDatabase.delete("active", "id=?", arrayOf(id)) == 1)
         verified = null
+    }
+
+    fun deleteAccount(id: String, verifier: ByteArray): Boolean {
+        require(id != GUEST && verifier.size == 32)
+        verified = null
+        val db = writableDatabase
+        val deleted = withDiary(db, id) {
+            // Overwrite deleted records in both files, including the login index.
+            db.rawQuery("PRAGMA secure_delete=ON", null).use {
+                check(it.moveToFirst() && it.getInt(0) == 1)
+            }
+            db.beginTransaction()
+            try {
+                check(current()?.get("id") == id)
+                val matches = db.rawQuery(
+                    "SELECT verifier FROM profiles WHERE id=? AND kdf=1", arrayOf(id)
+                ).use { it.moveToFirst() && MessageDigest.isEqual(it.getBlob(0), verifier) }
+                if (!matches) return@withDiary false
+                db.execSQL("DROP TABLE IF EXISTS diary.previous_sessions")
+                db.execSQL("DROP TABLE IF EXISTS diary.previous_state")
+                db.execSQL("DELETE FROM diary.sessions")
+                db.execSQL("DELETE FROM diary.state")
+                signOut(id)
+                check(db.delete("profiles", "id=?", arrayOf(id)) == 1)
+                db.setTransactionSuccessful()
+                true
+            } finally {
+                db.endTransaction()
+            }
+        }
+        // Only the empty schema remains. Never unlink the diary before COMMIT.
+        if (deleted) runCatching { context.deleteDatabase(file(id)) }
+        return deleted
     }
 
     companion object {

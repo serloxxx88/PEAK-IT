@@ -353,6 +353,14 @@ Uint8List backup(Journal data) {
 
 Journal restore(Uint8List bytes) => readBackup(bytes).journal;
 ({Journal journal, DateTime? created}) readBackup(Uint8List bytes) {
+  final payload = backupPayload(bytes);
+  final data = Journal.read(payload.raw);
+  validate(data);
+  return (journal: data, created: payload.created);
+}
+
+// Keep the original fields for migration checks before Journal.read normalises them.
+({Json raw, DateTime? created}) backupPayload(Uint8List bytes) {
   require(bytes.length <= maxBackup && bytes.length > 100);
   // Only accept our two stored entries. Never inflate an untrusted stream.
   final header = ByteData.sublistView(bytes);
@@ -413,11 +421,9 @@ Journal restore(Uint8List bytes) => readBackup(bytes).journal;
     Journal.storedRatingVersion(raw) ==
         (meta['rules'] == 1 ? 2 : meta['rules']),
   );
-  final data = Journal.read(raw);
-  validate(data);
   final created = meta['created'];
   return (
-    journal: data,
+    raw: raw,
     created: created is String ? DateTime.tryParse(created)?.toLocal() : null,
   );
 }

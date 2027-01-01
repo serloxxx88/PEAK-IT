@@ -151,12 +151,26 @@ class DiaryStore extends ChangeNotifier {
     }
   }
 
-  Future<bool> signOut() async {
-    final current = backupOwner;
+  Future<bool> signOut() => _leave(backupOwner, accounts.signOut);
+
+  Future<bool> deleteAccount(Profile owner, String password) {
+    if (owner != profile || owner.login == null || password.isEmpty) {
+      return Future.value(false);
+    }
+    return _leave(
+      owner,
+      (current) => accounts.deleteAccount(current, password),
+    );
+  }
+
+  Future<bool> _leave(
+    Profile? current,
+    Future<void> Function(Profile) finish,
+  ) async {
     if (current == null || saving || _switching) return false;
     _switching = true;
     try {
-      await accounts.signOut(current);
+      await finish(current);
       messages.currentState?.clearSnackBars();
       await _load(null);
       return true;

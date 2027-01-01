@@ -1,5 +1,8 @@
 name: Проверка Android
-on: [push, pull_request]
+on:
+  push:
+    tags-ignore: ['android-version/**']
+  pull_request:
 permissions:
   contents: read
 jobs:

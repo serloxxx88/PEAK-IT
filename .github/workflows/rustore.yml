@@ -1,0 +1,115 @@
+name: PEAK-IT RuStore Release
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: peakit-android-release
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  reserve:
+    if: github.ref == 'refs/heads/beta' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      number: ${{ steps.version.outputs.number }}
+      public_name: ${{ steps.version.outputs.public_name }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - id: version
+        env:
+          ANDROID_LAST_VERSION_CODE: ${{ vars.ANDROID_LAST_VERSION_CODE }}
+        run: python3 tool/beta_telegram.py reserve rustore
+
+  rustore:
+    needs: reserve
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    environment: beta-signing
+    timeout-minutes: 45
+    env:
+      PUBLIC_NAME: ${{ needs.reserve.outputs.public_name }}
+      BUILD_NUMBER: ${{ needs.reserve.outputs.number }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Проверить код и тесты
+        run: |
+          python3 -m unittest discover -s tool -p 'test_*.py'
+          flutter pub get --enforce-lockfile
+          dart format --output=none --set-exit-if-changed lib test integration_test tool
+          flutter analyze --no-pub
+          flutter test --no-pub
+
+      - name: Собрать release APK и проверить подпись и версию
+        id: apk
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PEAKIT_RUSTORE: "true"
+        run: |
+          python3 tool/beta_telegram.py verify-reservation rustore
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Не задан GitHub Secret $name" >&2
+              exit 1
+            fi
+          done
+          umask 077
+          export PEAKIT_ANDROID_KEYSTORE
+          PEAKIT_ANDROID_KEYSTORE="$(mktemp --tmpdir="$RUNNER_TEMP" peakit-keystore.XXXXXXXX)"
+          trap 'rm -f -- "$PEAKIT_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PEAKIT_ANDROID_KEYSTORE"
+          unset ANDROID_KEYSTORE_BASE64
+          python3 tool/check_release_signer.py --keystore
+
+          # Flutter регенерирует список плагинов для release во время pub get.
+          flutter build apk --release --flavor rustore --build-name "$PUBLIC_NAME" --build-number "$BUILD_NUMBER"
+          git diff --exit-code -- pubspec.lock
+
+          apk="build/app/outputs/flutter-apk/app-rustore-release.apk"
+          python3 tool/check_apk_licenses.py "$apk"
+          android_tools="$ANDROID_HOME/build-tools/36.0.0"
+          python3 tool/check_release_signer.py --apk "$apk"
+          badging="$("$android_tools/aapt" dump badging "$apk")"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo 'Debug APK rejected' >&2
+            exit 1
+          fi
+          package="$(cat android/application-id.txt)"
+          if ! grep -Fq "package: name='$package' versionCode='$BUILD_NUMBER' versionName='$PUBLIC_NAME'" <<< "$badging"; then
+            echo 'Версия в манифесте APK отличается от рассчитанной.' >&2
+            exit 1
+          fi
+
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: artifact
+        with:
+          name: PEAK-IT-RuStore-${{ needs.reserve.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/app/outputs/flutter-apk/app-rustore-release.apk
+          if-no-files-found: error
+          compression-level: 0

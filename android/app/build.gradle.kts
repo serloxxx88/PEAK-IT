@@ -23,8 +23,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.peakit"
+        applicationId = rootProject.file("application-id.txt").readText().trim()
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -34,8 +33,10 @@ android {
         versionName = flutter.versionName.replace(Regex("""^(\d+\.\d+)\.0-beta$"""), "$1-beta")
     }
 
-    // Only the local QA command opts in. Keep the public APK name and CI unchanged.
+    // Keep unflavoured Telegram builds unchanged.
     val qa = providers.environmentVariable("PEAKIT_LOCAL_QA").orNull == "true"
+    val rustore = providers.environmentVariable("PEAKIT_RUSTORE").orNull == "true"
+    require(!qa || !rustore) { "QA and RuStore cannot be combined" }
     defaultConfig.buildConfigField("boolean", "LOCAL_QA", qa.toString())
     if (qa) {
         flavorDimensions += "distribution"
@@ -44,7 +45,20 @@ android {
             versionName = "сборка QA-WIP"
         }
     }
+    if (rustore) {
+        flavorDimensions += "distribution"
+        productFlavors.create("rustore") {
+            dimension = "distribution"
+            versionName = flutter.versionName.removeSuffix("-beta")
+        }
+        androidComponents.beforeVariants { variant ->
+            if (variant.buildType != "release") variant.enable = false
+        }
+    }
     val betaKeystore = if (qa) null else providers.environmentVariable("PEAKIT_ANDROID_KEYSTORE").orNull
+    require(!rustore || !betaKeystore.isNullOrBlank()) {
+        "RuStore requires PEAKIT_ANDROID_KEYSTORE. Debug signing is disabled."
+    }
     val betaSigning = betaKeystore?.let { path ->
         signingConfigs.create("beta") {
             storeFile = file(path)

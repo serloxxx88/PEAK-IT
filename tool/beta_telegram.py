@@ -90,22 +90,53 @@ def delivery_transport():
     return transport
 
 
-def prepare():
+RESERVED = "android-version/"
+
+
+def latest_reservation():
+    names = git("tag", "--list", RESERVED + "*").splitlines()
+    return max((int(name.removeprefix(RESERVED)) for name in names), default=0)
+
+
+def verify_reservation(number, channel):
+    name = f"{RESERVED}{number}"
+    if (number != latest_reservation() or
+            git("rev-parse", f"refs/tags/{name}^{{commit}}") != git("rev-parse", "HEAD")):
+        raise ReleaseError("Устаревший резерв versionCode. Повторите весь запуск.")
+    details = git("tag", "--list", "--format=%(contents)", name).splitlines()
+    # Failed jobs can be retried within the same Actions run.
+    if (f"channel={channel}" not in details or
+            not any(line.startswith(f"run={os.environ['GITHUB_RUN_ID']}/") for line in details)):
+        raise ReleaseError("Резерв принадлежит другому каналу или запуску.")
+
+
+def prepare(channel="telegram"):
+    if channel not in ("telegram", "rustore"):
+        raise ReleaseError("Неизвестный канал.")
     sha = git("rev-parse", "HEAD")
     builds = published_builds()
-    if any(commit == sha for _, commit in builds):
+    if channel == "telegram" and any(commit == sha for _, commit in builds):
         print("Этот коммит уже опубликован в Telegram.")
         output(skip="true")
         return
     previous_number, _ = previous_build(builds)
     name, declared_number = version_at(sha)
-    # 26 — последний номер ручной сборки на момент подключения автоматизации.
-    offset = int(os.environ.get("TELEGRAM_BETA_BUILD_OFFSET") or "26")
-    number = max(declared_number, previous_number + 1, offset + int(os.environ["GITHUB_RUN_NUMBER"]))
-    if offset < 0 or not 1 <= number <= MAX_VERSION_CODE:
-        raise ReleaseError("Проверьте TELEGRAM_BETA_BUILD_OFFSET и номер версии в pubspec.yaml.")
+    if git("tag", "--list", PENDING):
+        raise ReleaseError("Сначала сверьте telegram-beta/pending с группой.")
+    floor = int(os.environ.get("ANDROID_LAST_VERSION_CODE") or "26")
+    number = max(declared_number, max(previous_number, latest_reservation(), floor) + 1)
+    if floor < 0 or not 1 <= number <= MAX_VERSION_CODE:
+        raise ReleaseError("Проверьте ANDROID_LAST_VERSION_CODE и pubspec.yaml.")
+    transport = delivery_transport() if channel == "telegram" else ""
+    ref = tag(f"{RESERVED}{number}", sha,
+              f"channel={channel}\nrun={os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}")
+    # Creation only. A concurrent writer must never replace a reservation.
+    git("push", f"--force-with-lease={ref}:", "origin", f"{ref}:{ref}")
+    if channel == "rustore":
+        output(number=number, public_name=name.removesuffix("-beta"))
+        return
     public_name = re.sub(r"^([0-9]+\.[0-9]+)\.0-beta$", r"\1-beta", name)
-    output(skip="false", version=name, public_name=public_name, number=number, transport=delivery_transport(),
+    output(skip="false", version=name, public_name=public_name, number=number, transport=transport,
            apk=f"PEAK-IT-{public_name}-{number}-{sha[:8]}.apk")
 
 
@@ -386,7 +417,9 @@ def publish(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("prepare")
+    reserve = commands.add_parser("reserve")
+    reserve.add_argument("channel", choices=["telegram", "rustore"])
+    commands.add_parser("verify-reservation").add_argument("channel", choices=["telegram", "rustore"])
     check = commands.add_parser("check")
     check.add_argument("--number", type=int, required=True)
     send = commands.add_parser("publish")
@@ -396,8 +429,10 @@ def main():
     send.add_argument("--sha256", required=True)
     send.add_argument("--server", type=Path, required=True)
     args = parser.parse_args()
-    if args.command == "prepare":
-        prepare()
+    if args.command == "reserve":
+        prepare(args.channel)
+    elif args.command == "verify-reservation":
+        verify_reservation(int(os.environ["BUILD_NUMBER"]), args.channel)
     elif args.command == "check":
         state = check_publication(git("rev-parse", "HEAD"), args.number)
         if state is not None:

@@ -33,6 +33,15 @@ void main() {
               return null;
             }
             return {'id': row['id'], 'login': row['login']};
+          case 'deleteAccount':
+            final row = users['mike']!;
+            expect(args.keys, unorderedEquals(['id', 'verifier']));
+            if (args['id'] != row['id'] ||
+                !listEquals<int>(row['verifier'], args['verifier'])) {
+              return false;
+            }
+            users.remove('mike');
+            return true;
         }
         fail(call.method);
       });
@@ -73,6 +82,16 @@ void main() {
       final login = await accounts.authenticate('mike', pass, create: false);
       expect(login.profile.id, first.profile.id);
       expect(login.profile.login, 'Mike');
+      await expectLater(
+        accounts.deleteAccount(login.profile, pass.trim()),
+        throwsA(isA<AccessFailure>()),
+      );
+      expect(users, hasLength(2));
+      await accounts.deleteAccount(login.profile, pass);
+      expect(users.keys, ['mike_2']);
+      expect(await accounts.suggestedLogin('MIKE'), isNull);
+      final fresh = await accounts.authenticate('Mike', pass, create: true);
+      expect(fresh.profile.id, isNot(first.profile.id));
     },
   );
 

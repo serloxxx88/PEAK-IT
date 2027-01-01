@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
@@ -68,6 +69,23 @@ private class Diary(context: Context, val owner: String) :
                     if (row["draft"] == true) put("draft", 1)
                     if (row["planned"] == true) put("slot", row["day"] as Int)
                 })
+            }
+            // A restore commits only if the stored rows reproduce the full input.
+            if (replace) {
+                val expected = changed.associateBy { it["id"] as String }
+                check(expected.size == changed.size)
+                db.rawQuery("SELECT payload FROM state WHERE id=1", null).use {
+                    check(it.moveToFirst() && it.getString(0) == meta)
+                }
+                db.rawQuery("SELECT id,day,payload,draft,slot FROM sessions", null).use {
+                    check(it.count == expected.size)
+                    while (it.moveToNext()) {
+                        val row = expected.getValue(it.getString(0))
+                        check(it.getInt(1) == row["day"] && it.getString(2) == row["payload"])
+                        check((if (it.isNull(3)) null else it.getInt(3)) == (if (row["draft"] == true) 1 else null))
+                        check((if (it.isNull(4)) null else it.getInt(4)) == (if (row["planned"] == true) row["day"] else null))
+                    }
+                }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -143,6 +161,13 @@ class MainActivity : FlutterActivity() {
                     opened = null
                     true
                 }
+                "deleteAccount" -> async(result) {
+                    val id = call.argument<String>("id")!!
+                    profiles.checkAccess(id, opening = false)
+                    opened?.close()
+                    opened = null
+                    profiles.deleteAccount(id, call.argument<ByteArray>("verifier")!!)
+                }
                 "open" -> async(result) { diary(call.arguments as String, opening = true).read() }
                 "previous" -> async(result) { diary(call.arguments as String).read(true) }
                 "save" -> async(result) {
@@ -180,6 +205,22 @@ class MainActivity : FlutterActivity() {
                         Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 500)
                     }
                     result.success(null)
+                }
+                "openContact", "openDocument" -> {
+                    val target = call.arguments as String
+                    val intent = if (call.method == "openContact") {
+                        Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", target, null))
+                    } else {
+                        Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                    }
+                    try {
+                        startActivity(intent)
+                        result.success(null)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.error(call.method, null, null)
+                    } catch (_: SecurityException) {
+                        result.error(call.method, null, null)
+                    }
                 }
                 "file" -> {
                     if (pending != null) {

@@ -11,7 +11,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = "com.example.peakit.debug"
+APP = (ROOT / "android/application-id.txt").read_text(encoding="utf-8").strip()
+if APP not in {"com.example.peakit", "com.peakit.app"}:
+    raise RuntimeError("Unknown PEAK-IT application ID.")
+PACKAGE = APP + ".debug"
 
 
 def run(*args):
@@ -26,7 +29,7 @@ def inspect(apk, tools, java):
     info = run(tools / "aapt.exe", "dump", "badging", apk)
     match = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", info)
     if not match or match[1] != PACKAGE:
-        raise RuntimeError("Unexpected APK package. Only com.example.peakit.debug is allowed.")
+        raise RuntimeError(f"Unexpected APK package. Only {PACKAGE} is allowed.")
     certs = run(java, "-jar", tools / "lib/apksigner.jar", "verify", "--print-certs", apk)
     signatures = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", certs, re.M)
     if len(signatures) != 1:

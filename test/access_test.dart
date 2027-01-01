@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:peakit/widgets/start_transition.dart';
 import 'package:peakit/domain/registration.dart';
+import 'package:peakit/legal.dart';
 import 'package:peakit/accounts.dart';
 import 'package:peakit/main.dart';
 import 'package:peakit/screens/navigation_shell.dart';
@@ -43,6 +44,16 @@ class _Accounts implements AccountRepository {
 
   @override
   Future<void> signOut(Profile profile) async => active = null;
+
+  @override
+  Future<void> deleteAccount(Profile profile, String password) async {
+    expect(profile, same(active));
+    attempts++;
+    await wait?.future;
+    if (failSave) throw PlatformException(code: 'disk-full');
+    if (password != _pass) throw const AccessFailure(AccessProblem.denied);
+    active = null;
+  }
 
   @override
   Future<PendingProfile> authenticate(
@@ -184,6 +195,38 @@ void main() {
   setUpAll(() async {
     await StartArt.load();
   });
+
+  testWidgets(
+    'Privacy is available before guest access and preserves signup input',
+    (t) async {
+      final auth = await _start(t, width: 360, height: 780);
+      await _tap(t, privacyPolicy.title);
+      expect(find.text(privacyPolicy.summary), findsOneWidget);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await _fill(t);
+      await _level(t);
+      expect(
+        t.getTopLeft(find.text(privacyPolicy.title)).dy,
+        greaterThan(t.getBottomLeft(find.text('Создать аккаунт')).dy),
+      );
+      await _tap(t, privacyPolicy.title);
+      expect(find.text(privacyPolicy.summary), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(_weight).controller!.text, '78,5');
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Создать аккаунт'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(auth.attempts, 0);
+      expect(store.profile, isNull);
+    },
+  );
 
   testWidgets(
     '229, 177 · занятый логин и проверка необычных значений до создания',
@@ -706,6 +749,89 @@ void main() {
       expect(auth.active, isNull);
       expect(diary.name, isEmpty);
       expect(find.byType(NavigationShell, skipOffstage: false), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Deleting an account requires an explicit, successful password check',
+    (t) async {
+      final auth = await _start(t, width: 320, height: 600, reduced: true);
+      await _fill(t, create: false);
+      await _tap(t, 'Войти');
+      final current = auth.active!;
+      final original = diary..name = 'Дневник';
+      await t.tap(find.byKey(const ValueKey('profile-navigation-button')));
+      await t.pumpAndSettle();
+      await t.drag(
+        find.byType(ListView).hitTestable().first,
+        const Offset(0, -950),
+      );
+      await t.pumpAndSettle();
+      await _tap(t, 'Настройки');
+      await t.scrollUntilVisible(
+        find.text('Управление аккаунтом'),
+        230,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Управление аккаунтом'), findsOneWidget);
+      await _tap(t, 'Удалить аккаунт');
+      expect(find.text('Удалить аккаунт Climber?'), findsOneWidget);
+      final confirm = find.widgetWithText(FilledButton, 'Удалить аккаунт');
+      expect(t.widget<FilledButton>(confirm).onPressed, isNull);
+      await _tap(t, 'Отмена');
+      expect(auth.active, same(current));
+      expect(auth.attempts, 1);
+      await _tap(t, 'Удалить аккаунт');
+      await _tap(t, 'Создать резервную копию');
+      await _tap(t, 'Отмена');
+      expect(auth.attempts, 1);
+      expect(diary, same(original));
+      await _tap(t, 'Удалить аккаунт');
+      final field = find.byType(TextField);
+      expect(t.widget<TextField>(field).obscureText, isTrue);
+      t.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await t.enterText(field, _pass.trim());
+      await t.pumpAndSettle();
+      expect(t.getBottomLeft(confirm).dy, lessThanOrEqualTo(340));
+      await t.tap(confirm);
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      expect(find.text('Неверный пароль'), findsOneWidget);
+      expect(auth.active, same(current));
+      expect(diary, same(original));
+      auth.failSave = true;
+      await t.enterText(field, _pass);
+      await t.pumpAndSettle();
+      await t.ensureVisible(confirm);
+      await t.pumpAndSettle();
+      await t.tap(confirm);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Не удалось удалить аккаунт'), findsOneWidget);
+      expect(store.profile, same(current));
+      expect(diary, same(original));
+      expect(auth.attempts, 3);
+      auth.failSave = false;
+      auth.wait = Completer<void>();
+      await t.ensureVisible(confirm);
+      await t.pumpAndSettle();
+      await t.tap(confirm);
+      await t.tap(confirm);
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await t.pump();
+      expect(auth.attempts, 4);
+      expect(await store.signOut(), isFalse);
+      expect(await store.change((j) => j.name = 'stale'), isFalse);
+      expect(diary.name, 'Дневник');
+      auth.wait!.complete();
+      await t.pumpAndSettle();
+      expect(auth.active, isNull);
+      expect(store.profile, isNull);
+      expect(diary.name, isEmpty);
+      expect(store.pulse?.isActive, isNot(true));
+      expect(find.byType(NavigationShell, skipOffstage: false), findsNothing);
+      expect(find.text('Создать аккаунт'), findsOneWidget);
     },
   );
 

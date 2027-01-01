@@ -393,13 +393,29 @@ void main() {
       expect(archive.created, isNotNull);
       expect(archive.journal.periods.single.credits.single.points, 10);
       await t.pumpWidget(const MaterialApp(home: Settings()));
-      await tap(t, 'Удалить все данные');
-      expect(find.text('Удалить данные дневника гостя?'), findsOneWidget);
+      await tap(t, 'Очистить дневник');
+      expect(find.text('Очистить дневник гостя?'), findsOneWidget);
       await tap(t, 'Создать резервную копию');
       await tap(t, 'Отмена');
-      expect(find.text('Удалить всё'), findsNothing);
+      expect(find.text('Очистить'), findsNothing);
+      await t.scrollUntilVisible(
+        find.text('Выгрузить таблицы'),
+        -160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
       expect(find.text('Выгрузить таблицы'), findsOneWidget);
       expect(jsonEncode(diary), original);
+      expect(find.text('Гостевой дневник'), findsOneWidget);
+      expect(find.text('Выйти из аккаунта'), findsNothing);
+      expect(find.text('Удалить аккаунт'), findsNothing);
+      await tap(t, 'Очистить дневник');
+      expect(find.byType(TextField), findsNothing);
+      await tap(t, 'Очистить');
+      expect(diary.history, isEmpty);
+      expect(diary.body, isEmpty);
+      expect(diary.periods, isEmpty);
+      expect(store.profile?.id, 'guest');
     },
   );
   testWidgets(
