@@ -43,45 +43,31 @@ class _WorkoutClockState extends State<_WorkoutClock> {
     final session = diary.draft;
     if (session == null) return const SizedBox.shrink();
     final now = widget.now();
-    final left = (session.restEnd ?? now) - now;
-    final rest = session.restLeft ?? (left > 0 ? (left / 1000).ceil() : 0);
+    final rest = session.restSeconds(now);
     final paused = session.paused != null;
-    final running = rest > 0 && session.restEnd != null;
+    final running = session.restEnd != null;
+    final play = rest == null;
     final workoutHint = paused ? 'Продолжить занятие' : 'Пауза занятия';
-    final restHint = rest <= 0
+    final restHint = play
         ? 'Начать отдых'
         : running
         ? 'Пауза отдыха'
         : 'Продолжить отдых';
     void toggleWorkout() => change((s) => s.togglePause(widget.now()));
-    void toggleRest() => change((s) {
-      final time = widget.now();
-      final remaining = (s.restEnd ?? time) - time;
-      if (remaining > 0) {
-        s.restLeft = (remaining / 1000).ceil();
-        s.restEnd = null;
-      } else {
-        s.restEnd = time + (s.restLeft ?? diary.rest) * 1000;
-        s.restLeft = null;
-      }
-    });
-    void extendRest() => change((s) {
-      if (s.restLeft != null) {
-        s.restLeft = s.restLeft! + 15;
-      } else {
-        final time = widget.now();
-        s.restEnd = max(s.restEnd ?? time, time) + 15000;
-      }
-    });
-    void resetRest() => change((s) => s.restEnd = s.restLeft = null);
+    void toggleRest() => change((s) => s.toggleRest(widget.now(), diary.rest));
+    void extendRest() => change((s) => s.extendRest(widget.now()));
+    void resetRest() => change((s) => s.startRest(0, widget.now()));
 
-    String stampClock(int seconds) =>
-        seconds < 3600 ? clock(seconds).substring(3) : clock(seconds);
+    String stampClock(int seconds) {
+      final time = clock(seconds.abs());
+      final value = seconds.abs() < 3600 ? time.substring(3) : time;
+      return seconds < 0 ? '−$value' : value;
+    }
+
     final elapsed = stampClock(session.seconds(now));
-    final remaining = stampClock(rest == 0 ? diary.rest : rest);
+    final remaining = stampClock(rest ?? diary.rest);
     final slim = widget.slim;
     final size = slim ? 16.0 : 24.0;
-    final play = rest <= 0;
 
     Widget button(
       String hint,
@@ -182,7 +168,11 @@ class _WorkoutClockState extends State<_WorkoutClock> {
       restHint,
       toggleRest,
       running,
-      play ? AppColors.text : green,
+      rest == null
+          ? AppColors.text
+          : rest <= 0
+          ? red
+          : green,
     );
     final restGroup = Row(
       children: [
@@ -229,7 +219,7 @@ class _WorkoutClockState extends State<_WorkoutClock> {
     final panel = LayoutBuilder(
       builder: (context, bounds) {
         final wide = MediaQuery.textScalerOf(context).scale(16) > 20;
-        final long = elapsed.length > 5 || remaining.length > 5;
+        final long = elapsed.length > 5 || remaining.length > 6;
         final stacked =
             wide ||
             bounds.maxWidth < (slim ? (long ? 314 : 280) : (long ? 380 : 326));

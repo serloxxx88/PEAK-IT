@@ -295,8 +295,10 @@ class DiaryStore extends ChangeNotifier {
     if (saving || _switching || profile == null) return;
     if (_day != _scoreDay(data)) refresh();
     final w = data.draft;
-    if (w?.restEnd != null && w!.restEnd! <= nowMs()) {
-      change((_) => w.restEnd = null).then((ok) {
+    if (w == null || w.restAlerted) return;
+    final remaining = w.restSeconds(nowMs());
+    if (remaining != null && remaining <= 0) {
+      change((_) => w.restAlerted = true).then((ok) {
         if (!ok) return;
         if (data.sound && persistent) local.invokeMethod('tone');
         if (data.vibrate) HapticFeedback.vibrate();

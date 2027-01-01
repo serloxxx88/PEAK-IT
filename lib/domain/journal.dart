@@ -188,6 +188,24 @@ class Entry {
     this.note = '',
     int? at,
   }) : at = at ?? nowMs();
+
+  // Repeat the load exactly, even when the displayed unit has changed.
+  // Effort, notes and rating confirmations belong to the original attempt.
+  Entry repeat(String id) => Entry(
+    g: g,
+    reps: reps,
+    seconds: seconds,
+    warm: warm,
+    assisted: assisted,
+    equipment: equipment,
+    cable: cable,
+    loadVariant: loadVariant,
+    stackMax: stackMax,
+    inputWeight: inputWeight,
+    inputLb: inputLb,
+    suggestionId: id,
+  );
+
   String? get plateLabel =>
       loadVariant == 'plateNumber' ? 'Плита №$inputWeight' : null;
   Iterable<String> get conditions sync* {
@@ -694,6 +712,7 @@ class Session {
   final List<Move> moves;
   String note;
   int? end, paused, restEnd, restLeft, completedAt;
+  bool restAlerted;
   int pausedMs;
   Session(
     this.day,
@@ -709,6 +728,7 @@ class Session {
     this.pausedMs = 0,
     this.restEnd,
     this.restLeft,
+    this.restAlerted = false,
     String? id,
     int? start,
     int? offset,
@@ -747,6 +767,37 @@ class Session {
     }
   }
 
+  // Null means stopped. A running or paused timer can be zero or overdue.
+  int? restSeconds(int now) =>
+      restEnd == null ? restLeft : ((restEnd! - now) / 1000).ceil();
+
+  void startRest(int seconds, int now) {
+    restAlerted = false;
+    restLeft = null;
+    restEnd = seconds == 0 ? null : now + seconds * 1000;
+  }
+
+  void toggleRest(int now, int duration) {
+    if (restEnd != null) {
+      restLeft = restSeconds(now);
+      restEnd = null;
+    } else if (restLeft != null) {
+      restEnd = now + restLeft! * 1000;
+      restLeft = null;
+    } else {
+      startRest(duration, now);
+    }
+  }
+
+  void extendRest(int now) {
+    if (restLeft != null) {
+      restLeft = restLeft! + 15;
+    } else {
+      restEnd = (restEnd ?? now) + 15000;
+    }
+    if (restSeconds(now)! > 0) restAlerted = false;
+  }
+
   Json toJson() => {
     'id': id,
     'day': day,
@@ -765,6 +816,7 @@ class Session {
     'pausedMs': pausedMs,
     'restEnd': restEnd,
     'restLeft': restLeft,
+    if (restAlerted && end == null) 'restAlerted': true,
   };
   factory Session.read(Json j) => Session(
     j['day'],
@@ -783,6 +835,7 @@ class Session {
     pausedMs: j['pausedMs'],
     restEnd: j['restEnd'],
     restLeft: j['restLeft'],
+    restAlerted: j['restAlerted'] ?? false,
   );
   Session clone() => Session.read(jsonDecode(jsonEncode(this)));
 }

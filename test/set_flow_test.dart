@@ -97,6 +97,8 @@ void main() {
             bench,
             sets: [
               Entry(g: 20000, reps: 10, warm: true),
+              Entry(g: 45000, reps: 8),
+              Entry(g: 47500, reps: 6),
               Entry(g: 50000, reps: 4, effort: Effort.high),
             ],
           ),
@@ -124,13 +126,113 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       expect(warm, findsOneWidget);
-      await tap(t, find.byKey(const ValueKey('suggest-2')));
+      expect(find.byKey(const ValueKey('suggest-2')), findsNothing);
+      expect(find.byKey(const ValueKey('suggest-3')), findsNothing);
+      await tap(t, find.byKey(const ValueKey('suggest-4')));
       await tap(t, find.text('Добавить подход'));
       expect(move.work.last.effort, isNull);
       expect(move.work.last.suggestionId, isNotNull);
       expect(warm, findsOneWidget);
     },
   );
+
+  for (final size in [const Size(320, 692), const Size(402, 874)]) {
+    testWidgets(
+      'Прошлые подходы в общей таблице, одно касание галочки при $size',
+      (t) async {
+        final press = knownExercises['dbpress']!;
+        final start = nowMs() - 7 * millis;
+        final prior = Session(
+          today() - 7,
+          [
+            Move(
+              press,
+              sets: [
+                Entry(g: 28000, reps: 8),
+                Entry(g: 32000, reps: 6),
+                Entry(g: 28000, reps: 5),
+              ],
+            ),
+          ],
+          start: start,
+          end: start + 300000,
+        );
+        final current = Move(press);
+        await show(
+          t,
+          Session(today(), [current]),
+          history: [prior],
+          size: size,
+        );
+        await tap(t, find.text(press.name));
+        final previousFirst = find.byKey(const ValueKey('suggest-1'));
+        expect(previousFirst, findsOneWidget);
+        await tap(t, find.text('Добавить подход'));
+        await t.enterText(fields.first, '28');
+        await t.enterText(fields.at(1), '8');
+        await tap(t, find.text('Добавить подход'));
+        await t.pump(const Duration(milliseconds: 350));
+        final first = find.byKey(const ValueKey('entry-1'));
+        final second = find.byKey(const ValueKey('suggest-2'));
+        final third = find.byKey(const ValueKey('suggest-3'));
+        expect(previousFirst, findsNothing);
+        expect(find.text('2*'), findsOneWidget);
+        expect(find.text('3*'), findsOneWidget);
+        Element table(Finder row) => t.element(
+          find.ancestor(of: row, matching: find.byType(Column)).first,
+        );
+        expect(table(second), same(table(first)));
+        expect(table(third), same(table(first)));
+        expect(t.getTopLeft(second).dy, greaterThan(t.getBottomLeft(first).dy));
+        expect(t.getTopLeft(third).dy, greaterThan(t.getBottomLeft(second).dy));
+        expect(current.sets, hasLength(1));
+        final check = find.byKey(const ValueKey('repeat-2'));
+        expect(
+          find.descendant(
+            of: check,
+            matching: find.byIcon(Icons.check_circle_outline_rounded),
+          ),
+          findsOneWidget,
+        );
+        await t.ensureVisible(check);
+        await t.pumpAndSettle();
+        final point = t.getCenter(check);
+        expect(point.dx, greaterThan(size.width * .75));
+        await t.tapAt(point);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
+        await t.tapAt(point);
+        await t.pumpAndSettle();
+        expect(find.byType(WorkoutEntry), findsNothing);
+        expect(current.sets, hasLength(2));
+        expect((current.sets.last.g, current.sets.last.reps), (32000, 6));
+        expect(current.sets.last.suggestionId, isNotNull);
+        expect(diary.draft!.restEnd, isNotNull);
+        expect(second, findsNothing);
+        expect(find.byKey(const ValueKey('entry-2')), findsOneWidget);
+        expect(third, findsOneWidget);
+        expect(find.text('3*'), findsOneWidget);
+        await t.pump(const Duration(milliseconds: 350));
+        for (final number in [2, 1]) {
+          final row = find.byKey(ValueKey('entry-$number'));
+          await tap(
+            t,
+            find.descendant(
+              of: row,
+              matching: find.byIcon(Icons.edit_outlined),
+            ),
+          );
+          await tap(t, find.text('Удалить подход'));
+          await tap(t, find.text('Удалить'));
+          expect(find.byKey(ValueKey('suggest-$number')), findsOneWidget);
+        }
+        expect(current.sets, isEmpty);
+        expect(second, findsOneWidget);
+        expect(third, findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     '171 · повтор в зоне галочки и нижней кнопки не открывает меню или новый подход',
@@ -369,14 +471,21 @@ void main() {
   }
 
   testWidgets(
-    '170, 219, 218 · дата сравнения, открытие по строке и значку без автозаписи',
+    '170, 219, 218 · дата сравнения, редактирование строки и быстрый повтор',
     (t) async {
       final day = today();
       final start = nowMs();
       Session previous(int days, int g) => Session(
         day - days,
         [
-          Move(bench, sets: [Entry(g: g, reps: 5)]),
+          Move(
+            bench,
+            sets: [
+              Entry(g: 45000, reps: 8),
+              if (days == 7) Entry(g: 65000, reps: 6),
+              Entry(g: g, reps: 5),
+            ],
+          ),
         ],
         start: start - days * millis,
         end: start - days * millis + 300000,
@@ -388,14 +497,14 @@ void main() {
         history: [previous(14, 60000), previous(7, 70000)],
       );
       await tap(t, find.text(m.ex.name));
-      expect(find.text('Повторить из истории'), findsOneWidget);
+      expect(find.text('Повторить из истории'), findsNothing);
       await tap(t, find.text(stamp(day - 7)));
       await tap(t, find.textContaining(stamp(day - 14)).first);
       expect(
         find.bySemanticsLabel('Повторить 60 килограммов, 5 раз'),
         findsOneWidget,
       );
-      await tap(t, find.byKey(const ValueKey('suggest-1')));
+      await tap(t, find.byKey(const ValueKey('suggest-2')));
       expect((value(t, 0), value(t, 1)), ('60', '5'));
       await t.pageBack();
       await t.pumpAndSettle();
@@ -403,18 +512,16 @@ void main() {
       expect((value(t, 0), value(t, 1)), ('95', '8'));
       await t.pageBack();
       await t.pumpAndSettle();
-      final plus = find.descendant(
-        of: find.byKey(const ValueKey('suggest-1')),
-        matching: find.byIcon(Icons.add_rounded),
-      );
-      await tap(t, plus);
       expect(m.sets.length, 1);
-      await tap(t, find.text('Добавить подход'));
+      await tap(t, find.byKey(const ValueKey('repeat-2')));
       expect(m.sets.length, 2);
-      expect(find.text('История'), findsOneWidget);
+      expect((m.sets.last.g, m.sets.last.reps), (60000, 5));
+      expect(diary.draft!.restEnd, isNotNull);
+      expect(find.byType(WorkoutEntry), findsNothing);
+      expect(find.byKey(const ValueKey('suggest-2')), findsNothing);
       await tap(t, find.text(stamp(day - 14)));
       await tap(t, find.textContaining(stamp(day - 7)).first);
-      await t.ensureVisible(find.byKey(const ValueKey('suggest-1')));
+      await t.ensureVisible(find.byKey(const ValueKey('suggest-3')));
       await t.pumpAndSettle();
       expect(
         find.bySemanticsLabel('Повторить 70 килограммов, 5 раз'),
