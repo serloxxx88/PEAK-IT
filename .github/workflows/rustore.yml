@@ -1,6 +1,11 @@
 name: PEAK-IT RuStore Release
 on:
   workflow_dispatch:
+    inputs:
+      package_check:
+        description: Только для проверки com.peakit.app в RuStore, без публикации
+        type: boolean
+        default: false
 
 concurrency:
   group: peakit-android-release
@@ -61,6 +66,12 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub
 
+      - name: Подставить проверочный ID только в копии runner
+        if: inputs.package_check
+        run: |
+          test "$(cat android/application-id.txt)" = com.example.peakit
+          printf '%s\n' com.peakit.app > android/application-id.txt
+
       - name: Собрать release APK и проверить подпись и версию
         id: apk
         shell: bash
@@ -99,7 +110,10 @@ jobs:
             echo 'Debug APK rejected' >&2
             exit 1
           fi
-          package="$(cat android/application-id.txt)"
+          package="$(git show HEAD:android/application-id.txt)"
+          if [[ "${{ inputs.package_check }}" == true ]]; then
+            package=com.peakit.app
+          fi
           if ! grep -Fq "package: name='$package' versionCode='$BUILD_NUMBER' versionName='$PUBLIC_NAME'" <<< "$badging"; then
             echo 'Версия в манифесте APK отличается от рассчитанной.' >&2
             exit 1
@@ -109,7 +123,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: artifact
         with:
-          name: PEAK-IT-RuStore-${{ needs.reserve.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: PEAK-IT-RuStore-${{ inputs.package_check && 'CHECK-com.peakit.app-' || '' }}${{ needs.reserve.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/app/outputs/flutter-apk/app-rustore-release.apk
           if-no-files-found: error
           compression-level: 0
