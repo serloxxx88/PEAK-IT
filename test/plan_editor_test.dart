@@ -13,6 +13,13 @@ Finder get selectedWeekdays => find.descendant(
   matching: find.byKey(const ValueKey('segment-lens')),
 );
 
+Future<void> _tap(WidgetTester t, Finder target) async {
+  await t.ensureVisible(target);
+  await t.pumpAndSettle();
+  await t.tap(target);
+  await t.pumpAndSettle();
+}
+
 void main() {
   test('182 · the completed plan is counted only in the status row', () {
     expect(planThresholds(2, done: 2), 'Дисциплина не учитывается');
@@ -53,12 +60,7 @@ void main() {
       store.refresh();
       await t.pumpWidget(MaterialApp(home: PlanEditor(plan)));
       await t.pumpAndSettle();
-      Future<void> tap(Finder f) async {
-        await t.ensureVisible(f);
-        await t.pumpAndSettle();
-        await t.tap(f);
-        await t.pumpAndSettle();
-      }
+      Future<void> tap(Finder f) => _tap(t, f);
 
       await tap(find.text('День №1'));
       expect(find.text('Для плана · 2 из 2'), findsOneWidget);
@@ -76,7 +78,7 @@ void main() {
       await tap(find.text('Указать дату'));
       await tap(find.text('OK'));
       await tap(find.text('Сохранить'));
-      expect(find.text('Новая версия'), findsOneWidget);
+      expect(find.text('Есть изменения'), findsOneWidget);
       expect(find.textContaining('№0'), findsNothing);
       expect(diary.active(d)!.id, retired.id);
       expect(plan.createdAt, isNull);
@@ -188,13 +190,7 @@ void main() {
       store.data = Journal()..savePlanDraft(p);
       store.refresh();
       await t.pumpWidget(const MaterialApp(home: Programs()));
-      Future<void> tap(String text) async {
-        final f = find.text(text).last;
-        await t.ensureVisible(f);
-        await t.pumpAndSettle();
-        await t.tap(f);
-        await t.pumpAndSettle();
-      }
+      Future<void> tap(String text) => _tap(t, find.text(text).last);
 
       await tap('Тест');
       await tap('День А');
@@ -285,12 +281,7 @@ void main() {
       store.data = Journal()..savePlanDraft(p);
       store.refresh();
       await t.pumpWidget(const MaterialApp(home: Programs()));
-      Future<void> tap(Finder f) async {
-        await t.ensureVisible(f);
-        await t.pumpAndSettle();
-        await t.tap(f);
-        await t.pumpAndSettle();
-      }
+      Future<void> tap(Finder f) => _tap(t, f);
 
       await tap(find.text('Цикл'));
       await t.dragUntilVisible(
@@ -361,7 +352,121 @@ void main() {
     },
   );
 
+  testWidgets('Only an incompatible transfer requires consent', (t) async {
+    final d = today();
+    final src = d + 1, dst = d + 2;
+    final plan = Plan('Переносы', {
+      date(src).weekday: [Move(catalog.first)],
+      date(d).weekday: [Move(catalog.last)],
+    });
+    final edit = plan.editDraft()..removeDay(date(src).weekday);
+    store.data = Journal()
+      ..activate(plan, d - 7)
+      ..transfers[src] = dst
+      ..transfers[d + 7] = d + 10
+      ..savePlanDraft(edit);
+    store.refresh();
+    await t.pumpWidget(const MaterialApp(home: Programs()));
+    Future<void> tap(String text) => _tap(t, find.text(text));
+    await tap(plan.name);
+    await tap('Сохранить изменения');
+    expect(find.textContaining(stamp(dst)), findsOneWidget);
+    expect(find.textContaining(stamp(d + 10)), findsNothing);
+    await tap('Отмена');
+    expect(diary.slot(dst)?.source, src);
+    expect(diary.editFor(plan), isNotNull);
+    await tap('Сохранить изменения');
+    await tap('Сохранить');
+    final saved = restore(backup(diary));
+    expect(saved.transfers, {d + 7: d + 10});
+    expect(saved.visiblePlans.single.days, hasLength(1));
+    expect(saved.planDrafts, isEmpty);
+  });
+
+  testWidgets('Rescheduling also saves edits to the same program', (t) async {
+    final d = today();
+    final plan = Plan('Утро', {
+      1: [Move(catalog.first)],
+    });
+    store.data = Journal()..activate(plan, d - 7);
+    store.refresh();
+    await t.pumpWidget(const MaterialApp(home: Programs()));
+    Future<void> tap(String text) => _tap(t, find.text(text));
+
+    await tap(plan.name);
+    await t.enterText(find.byType(TextField), 'Вечер');
+    await t.pumpAndSettle();
+    await tap('Изменить расписание');
+    await tap('Пт');
+    await tap('Подтвердить');
+    expect(find.text('Вечер'), findsOneWidget);
+    expect(find.text('Утро'), findsNothing);
+    final saved = restore(backup(diary));
+    expect(saved.planDrafts, isEmpty);
+    expect(saved.active(d + 1), saved.visiblePlans.single);
+    expect(saved.active(d + 1)!.name, 'Вечер');
+    expect(saved.active(d + 1)!.days.keys, [5]);
+    expect(saved.active(d - 1)!.name, 'Утро');
+    expect(saved.active(d - 1)!.days.keys, [1]);
+  });
+
   for (final width in [320.0, 402.0]) {
+    testWidgets('Edit and extend an active program at $width', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, width * 2.15);
+      addTearDown(t.view.reset);
+      final d = today();
+      final monday = d + 8 - date(d).weekday;
+      final plan = Plan('Мой зал', {
+        1: [Move(catalog.first, target: 3, goal: 8)],
+      });
+      store.data = Journal()..activate(plan, d - 14);
+      store.refresh();
+      await t.pumpWidget(const MaterialApp(home: Programs()));
+      Future<void> tap(Finder target) => _tap(t, target);
+      Future<void> text(String name) => tap(find.text(name));
+      await tap(find.byTooltip('Действия · Мой зал'));
+      await text('Изменить');
+      await text('День №1');
+      await text(catalog.first.name);
+      await t.enterText(find.byType(TextField).last, '12');
+      await text('Сохранить');
+      await tap(find.byTooltip('К программе'));
+      await tap(find.byTooltip('Добавить день'));
+      await t.enterText(find.byType(TextField).first, 'Второй день');
+      await text('Ср');
+      await text('Добавить в программу');
+      await tap(find.byTooltip('К программе'));
+      await tap(find.byType(BackButton));
+
+      store.data = restore(backup(diary));
+      store.refresh();
+      await t.pumpAndSettle();
+      expect(find.text(plan.name), findsOneWidget);
+      expect(diary.planDrafts, hasLength(1));
+      await text(plan.name);
+      await text('Второй день');
+      await text('Добавить упражнение');
+      await text(catalog.first.muscle);
+      await text(catalog.first.name);
+      await text('Добавить в день');
+      await tap(find.byTooltip('К программе'));
+      expect(diary.slot(monday)!.moves.single.goal, 8);
+      expect(diary.slot(monday + 2), isNull);
+      await text('Сохранить изменения');
+      expect(find.text(plan.name), findsOneWidget);
+      expect(find.textContaining('Активна'), findsOneWidget);
+      final saved = restore(backup(diary));
+      expect(saved.planDrafts, isEmpty);
+      expect(saved.active(monday), saved.visiblePlans.single);
+      expect(saved.slot(monday - 14)!.moves.single.goal, 8);
+      expect(saved.slot(monday)!.moves.single.goal, 12);
+      expect(saved.slot(monday + 1), isNull);
+      expect(saved.slot(monday + 2)!.moves.single.ex.id, catalog.first.id);
+      expect(saved.visiblePlans.single.dayName(3), 'Второй день');
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('Program → day → muscle → exercise → calendar at $width', (
       t,
     ) async {
@@ -370,13 +475,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = Size(width, width * 2.15);
       addTearDown(t.view.reset);
-      Future<void> tap(Finder target) async {
-        await t.ensureVisible(target);
-        await t.pumpAndSettle();
-        await t.tap(target);
-        await t.pumpAndSettle();
-      }
-
+      Future<void> tap(Finder target) => _tap(t, target);
       Future<void> text(String name) => tap(find.text(name).last);
       await t.pumpWidget(const PeakItApp());
       await t.pump(const Duration(seconds: 2));

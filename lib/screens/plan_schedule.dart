@@ -152,10 +152,16 @@ class _DayCount extends StatelessWidget {
 }
 
 class _Activation extends StatefulWidget {
-  const _Activation(this.plan, {required this.savedId, required this.prefill});
+  const _Activation(
+    this.plan, {
+    required this.savedId,
+    required this.edited,
+    required this.prefill,
+  });
 
   final Plan plan;
   final String? savedId;
+  final bool edited;
   final Set<int> prefill;
 
   @override
@@ -320,7 +326,14 @@ class _ActivationState extends State<_Activation> {
         final plan = widget.plan.scheduled(weekdays, cycle: pattern);
         j.finishPlan(plan, day, select: true, start: start);
       } else {
-        j.activateSavedPlan(id, weekdays, day, cycle: pattern, start: start);
+        j.activateSavedPlan(
+          id,
+          weekdays,
+          day,
+          cycle: pattern,
+          start: start,
+          edited: widget.edited ? widget.plan : null,
+        );
       }
     });
     if (!mounted) return;

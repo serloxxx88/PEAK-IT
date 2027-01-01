@@ -84,8 +84,34 @@ void validate(Journal data) {
         drafts.length == data.planDrafts.length &&
         drafts.intersection(ids).isEmpty,
   );
+  final programsSeen = <String>{};
+  for (final p in data.plans) {
+    if (p.id == p.programId) programsSeen.add(p.id);
+    require(
+      programsSeen.contains(p.programId) &&
+          data.deletedPlans.contains(p.id) ==
+              data.deletedPlans.contains(p.programId),
+    );
+  }
+  final edits = <String>{};
+  for (final d in data.planDrafts) {
+    if (d.id == d.programId) continue;
+    require(
+      programsSeen.contains(d.programId) &&
+          !data.deletedPlans.contains(d.programId) &&
+          edits.add(d.programId),
+    );
+  }
   for (final e in data.schedule.entries) {
     require(day(e.key) && (e.value.isEmpty || ids.contains(e.value)));
+  }
+  for (final e in data.cycleOrigins.entries) {
+    require(
+      day(e.value) &&
+          e.value <= e.key &&
+          data.schedule.containsKey(e.key) &&
+          data.active(e.key)?.cycle != null,
+    );
   }
   for (final e in data.breaks.entries) {
     require(day(e.key) && day(e.value) && e.key <= e.value);

@@ -320,6 +320,7 @@ class _DaySheet extends StatelessWidget {
 
   List<Widget> rows(BuildContext c) {
     final slot = day.slot;
+    final editable = diary.currentPlan(slot?.plan.id);
     return [
       if (day.needsChoice) ...[
         _WorkoutRow(
@@ -359,7 +360,7 @@ class _DaySheet extends StatelessWidget {
                       value: 'view',
                       child: Text('Состав дня'),
                     ),
-                    if (diary.visiblePlans.any((p) => p.id == slot.plan.id))
+                    if (editable != null)
                       const PopupMenuItem(
                         value: 'edit',
                         child: Text('Изменить программу'),
@@ -373,9 +374,9 @@ class _DaySheet extends StatelessWidget {
                   onSelected: (key) {
                     if (key == 'move') {
                       transfer(c);
-                    } else if (key == 'edit') {
+                    } else if (key == 'edit' && editable != null) {
                       close(c);
-                      push(home, PlanEditor(slot.plan));
+                      push(home, PlanEditor(editable));
                     } else {
                       program(c, slot);
                     }

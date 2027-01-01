@@ -460,6 +460,10 @@ class TrainingCycle {
 
 class Plan {
   final String id;
+  // Sessions and calendar entries keep the exact revision they started with.
+  // An edit draft and saved revisions share the first plan's identity.
+  String? _origin;
+  String get programId => _origin ?? id;
   final PlanInfo info;
   String get name => info.name;
   set name(String value) => info.name = value;
@@ -516,6 +520,7 @@ class Plan {
 
   Json toJson() => {
     'id': id,
+    if (_origin != null) 'origin': _origin,
     ...info.toJson(),
     'goal': goal?.name,
     'createdAt': createdAt,
@@ -535,17 +540,18 @@ class Plan {
     j['goal'] == null ? null : PlanGoal.values.byName(j['goal']),
     j['createdAt'],
     j['cycle'] == null ? null : TrainingCycle.read(j['cycle']),
-  );
-  Plan copy({bool newVersion = false}) => Plan._(
-    newVersion ? uid() : id,
+  ).._origin = j['origin'];
+  Plan copy({bool newVersion = false, String? id}) => Plan._(
+    newVersion ? uid() : id ?? this.id,
     info.copy(),
     days.map((k, v) => MapEntry(k, [for (final m in v) m.copy()])),
     dayInfo.map((k, v) => MapEntry(k, v.copy())),
     goal,
     newVersion ? nowMs() : createdAt,
     cycle,
-  );
+  ).._origin = newVersion ? null : _origin;
   Plan version() => copy(newVersion: true);
+  Plan editDraft({String? id}) => copy(id: id ?? uid()).._origin = programId;
   String dayName(int key) =>
       dayInfo[key]?.name ??
       'День №${(days.keys.toList()..sort()).indexOf(key) + 1}';
@@ -905,8 +911,28 @@ class Journal {
   Set<String> favorites = {}, archived = {};
   List<Plan> plans = [];
   Set<String> deletedPlans = {};
+  List<Plan> get latestPlans =>
+      {for (final p in plans) p.programId: p}.values.toList();
   List<Plan> get visiblePlans =>
-      plans.where((p) => !deletedPlans.contains(p.id)).toList();
+      latestPlans.where((p) => !deletedPlans.contains(p.id)).toList();
+  Map<String, String> get programIds => {
+    for (final p in plans) p.id: p.programId,
+  };
+
+  Plan? currentPlan(String? id) {
+    final ref = plans.where((p) => p.id == id).firstOrNull;
+    if (ref == null || deletedPlans.contains(id)) return null;
+    return plans.lastWhere((p) => p.programId == ref.programId);
+  }
+
+  Plan _savedPlan(String id) {
+    final p = currentPlan(id);
+    if (p == null || p.id != id) {
+      throw const FormatException('Программа не найдена');
+    }
+    return p;
+  }
+
   bool hasSchedule(Plan p) => schedule.containsValue(p.id);
 
   Day? pendingStart(String? id, Day day) {
@@ -917,31 +943,108 @@ class Journal {
 
   // Cancelling a future start lets the preceding program continue. Only its
   // restored slots can now collide with transfers from a different program.
-  void _cancelStarts(String id, Day day, {bool stopActive = false}) {
-    transfers.removeWhere((from, _) => from > day && active(from)?.id == id);
-    schedule.removeWhere((from, plan) => from > day && plan == id);
-    final restored = active(day + 1)?.id;
-    if ((stopActive && restored == id) || deletedPlans.contains(restored)) {
+  void _cancelStarts(Set<String> ids, Day day) {
+    transfers.removeWhere(
+      (from, _) => from > day && ids.contains(active(from)?.id),
+    );
+    _removeStarts((from, plan) => from > day && ids.contains(plan));
+    if (deletedPlans.contains(active(day + 1)?.id)) {
       schedule.putIfAbsent(day + 1, () => '');
     }
     transfers.removeWhere((_, to) => to > day && scheduledSlot(to) != null);
   }
 
-  bool _referenced(String id) =>
-      schedule.containsValue(id) ||
+  bool _referenced(String id, {Day? before}) =>
+      schedule.entries.any(
+        (e) => e.value == id && (before == null || e.key < before),
+      ) ||
       draft?.source == id ||
       bookings.values.any((b) => b.source == id) ||
       history.any((w) => w.source == id);
 
   void deletePlan(String id, Day day) {
-    require(visiblePlans.any((p) => p.id == id), 'Программа не найдена');
+    final original = _savedPlan(id);
+    final revisions = plans.where((p) => p.programId == original.programId);
+    final ids = revisions.map((p) => p.id).toSet();
+    planDrafts.removeWhere((d) => d.programId == original.programId);
     // Keep previous slots, one-off bookings and today's workout intact.
-    _cancelStarts(id, day, stopActive: true);
-    if (_referenced(id)) {
-      deletedPlans.add(id);
-    } else {
-      plans.removeWhere((p) => p.id == id);
+    deletedPlans.addAll(ids);
+    _cancelStarts(ids, day);
+    if (!ids.any(_referenced)) {
+      plans.removeWhere((p) => ids.contains(p.id));
+      deletedPlans.removeAll(ids);
     }
+  }
+
+  Plan _replace(Plan original, Plan edited, Day from) {
+    final keep = _referenced(original.id, before: from);
+    final next = edited.copy(id: keep ? uid() : original.id)
+      .._origin = keep ? original.programId : original._origin;
+    if (keep) {
+      plans.add(next);
+    } else {
+      plans[plans.indexOf(original)] = next;
+    }
+    planDrafts.removeWhere((d) => d.programId == original.programId);
+    return next;
+  }
+
+  Day _planEditStart(Day day) {
+    final locked =
+        (draft?.plan != null && draft?.day == day) ||
+        linked(day) != null ||
+        transfers.containsKey(day) ||
+        transfers.containsValue(day);
+    return locked ? day + 1 : day;
+  }
+
+  // Preview only the calendar. No diary entries or workouts are copied.
+  List<Day> conflictingTransfers(Plan original, Plan edited, Day day) {
+    final from = _planEditStart(day);
+    if (!transfers.values.any((d) => d >= from)) return const [];
+    final preview = Journal()
+      ..plans = [...plans, edited]
+      ..schedule = {...schedule}
+      ..cycleOrigins.addAll(cycleOrigins)
+      ..transfers = {...transfers};
+    preview._updateSchedule(original, edited, from);
+    return [
+      for (final e in transfers.entries)
+        if (!preview.transfers.containsKey(e.key)) e.value,
+    ]..sort();
+  }
+
+  /// A normal save changes only this program. Preserve the start of the
+  /// current round, future switches and any workout already in progress.
+  Plan updatePlan(String id, Plan edited, Day day) {
+    final original = _savedPlan(id);
+    require(edited.ready, 'Добавьте упражнение в каждый тренировочный день');
+    final from = _planEditStart(day);
+    final next = _replace(original, edited, from);
+    _updateSchedule(original, next, from);
+    return next;
+  }
+
+  void _updateSchedule(Plan original, Plan next, Day from) {
+    final id = original.id;
+    final start = _startAt(from);
+    if (schedule[start] == id && start < from) {
+      schedule[from] = next.id;
+      final cycle = original.cycle;
+      if (cycle != null && next.cycle != null) {
+        final origin = cycleOrigins[start] ?? start;
+        cycleOrigins[from] = from - (from - origin) % cycle.length;
+      }
+    }
+    schedule.updateAll((d, plan) => d >= from && plan == id ? next.id : plan);
+    if (next.cycle == null) {
+      cycleOrigins.removeWhere((d, _) => d >= from && schedule[d] == next.id);
+    }
+    transfers.removeWhere(
+      (src, dst) =>
+          dst >= from &&
+          (scheduledSlot(src) == null || scheduledSlot(dst) != null),
+    );
   }
 
   Plan activateSavedPlan(
@@ -950,31 +1053,29 @@ class Journal {
     Day day, {
     TrainingCycle? cycle,
     Day? start,
+    Plan? edited,
   }) {
-    final original = visiblePlans.where((p) => p.id == id).firstOrNull;
-    if (original == null) throw const FormatException('Программа не найдена');
-    final scheduled = original.scheduled(weekdays, cycle: cycle);
+    final original = _savedPlan(id);
+    final scheduled = (edited ?? original).scheduled(weekdays, cycle: cycle);
     final from = _checkedStart(day, start);
     final pending = pendingStart(id, day);
-    if (pending != null && pending < from) _cancelStarts(id, day);
-    var selected = original;
+    if (pending != null && pending < from) _cancelStarts({id}, day);
     final changed = cycle != null
         ? !cycle.sameAs(original.cycle)
         : original.cycle != null ||
               weekdays.entries.any((e) => e.key != e.value);
-    if (changed) {
-      if (_referenced(id)) {
-        selected = scheduled.version();
-      } else {
-        selected = scheduled;
-        plans[plans.indexOf(original)] = selected;
-      }
-    }
+    final selected = changed || edited != null
+        ? _replace(original, scheduled, from)
+        : original;
     activate(selected, day, start: from);
     return selected;
   }
 
   List<Plan> planDrafts = [];
+  List<Plan> get newPlanDrafts =>
+      planDrafts.where((d) => d.programId == d.id).toList();
+  Plan? editFor(Plan plan) =>
+      planDrafts.where((d) => d.programId == plan.programId).firstOrNull;
   void savePlanDraft(Plan draft) {
     planDrafts.removeWhere((p) => p.id == draft.id);
     planDrafts.add(draft);
@@ -987,10 +1088,18 @@ class Journal {
     } else {
       plans.add(plan);
     }
+    plan._origin = null;
     planDrafts.removeWhere((p) => p.id == plan.id);
   }
 
   Map<Day, String> schedule = {};
+  // Only edits that split an ongoing cycle need a separate time origin.
+  final Map<Day, Day> cycleOrigins = {};
+  void _removeStarts(bool Function(Day, String) remove) {
+    schedule.removeWhere(remove);
+    cycleOrigins.removeWhere((d, _) => !schedule.containsKey(d));
+  }
+
   Map<Day, Day> transfers = {};
   Map<Day, Day> breaks = {};
   final bookings = <Day, WorkoutSeed>{};
@@ -1077,7 +1186,7 @@ class Journal {
     final cycle = p.cycle;
     final key = cycle == null
         ? date(source).weekday
-        : cycle.keyAt(source - start);
+        : cycle.keyAt(source - (cycleOrigins[start] ?? start));
     if (key == null || !p.days.containsKey(key)) return null;
     return Slot(source, movedTo ?? source, p, key);
   }
@@ -1109,7 +1218,7 @@ class Journal {
   void activate(Plan? p, Day d, {Day? start}) {
     final from = _checkedStart(d, start);
     if (p != null && !plans.contains(p)) plans.add(p);
-    schedule.removeWhere((date, _) => date >= from);
+    _removeStarts((date, _) => date >= from);
     if (p != null || active(d) != null) schedule[from] = p?.id ?? '';
     transfers.removeWhere(
       (k, v) => k >= from || (v >= from && scheduledSlot(v) != null),
@@ -1187,6 +1296,8 @@ class Journal {
     if (deletedPlans.isNotEmpty) 'deletedPlans': deletedPlans.toList(),
     'planDrafts': planDrafts,
     'schedule': schedule.map((k, v) => MapEntry('$k', v)),
+    if (cycleOrigins.isNotEmpty)
+      'cycleOrigins': cycleOrigins.map((k, v) => MapEntry('$k', v)),
     'transfers': transfers.map((k, v) => MapEntry('$k', v)),
     if (bookings.isNotEmpty) 'bookings': bookings.values.toList(),
     'breaks': breaks.map((k, v) => MapEntry('$k', v)),
@@ -1236,6 +1347,9 @@ class Journal {
     for (final e in (j['schedule'] as Json).entries) {
       data.schedule[int.parse(e.key)] = e.value;
     }
+    for (final e in (j['cycleOrigins'] as Json? ?? {}).entries) {
+      data.cycleOrigins[int.parse(e.key)] = e.value;
+    }
     for (final e in (j['transfers'] as Json).entries) {
       data.transfers[int.parse(e.key)] = e.value;
     }
@@ -1251,7 +1365,7 @@ class Journal {
     );
     final tomorrow = data.active(day + 1);
     if (tomorrow != null && data.deletedPlans.contains(tomorrow.id)) {
-      data._cancelStarts(tomorrow.id, day);
+      data._cancelStarts({tomorrow.id}, day);
     }
     return data;
   }

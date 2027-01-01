@@ -35,6 +35,9 @@ Widget programInfoButton(BuildContext context, Plan plan, [int? day]) =>
       ),
     );
 
+String _exerciseCount(int count) =>
+    '$count ${plural(count, 'упражнение', 'упражнения', 'упражнений')}';
+
 Widget programDayRow(
   Plan plan,
   int day,
@@ -45,9 +48,7 @@ Widget programDayRow(
 }) => LayoutBuilder(
   builder: (context, bounds) {
     final count = plan.days[day]!.length;
-    final sub =
-        subtitle ??
-        '$count ${plural(count, 'упражнение', 'упражнения', 'упражнений')}';
+    final sub = subtitle ?? _exerciseCount(count);
     final marker = plan.dayInfo[day]?.marker ?? Marker.none;
     // Keep room for the day number and a separate 48 dp action.
     final available =
@@ -104,15 +105,17 @@ String _content(Plan plan) => jsonEncode([
 ]);
 
 int _number(Plan plan) =>
-    diary.visiblePlans.indexWhere((p) => p.id == plan.id) + 1;
+    diary.visiblePlans.indexWhere((p) => p.programId == plan.programId) + 1;
 
 String _status(Plan plan) {
   final day = today();
   final start = diary.pendingStart(plan.id, day);
-  if (diary.active(day)?.id == plan.id) {
+  if (diary.active(day)?.programId == plan.programId) {
     final changes =
         diary.schedule.keys
-            .where((d) => d > day && diary.schedule[d] != plan.id)
+            .where(
+              (d) => d > day && diary.active(d)?.programId != plan.programId,
+            )
             .toList()
           ..sort();
     return changes.isEmpty
@@ -145,7 +148,7 @@ class Programs extends StatelessWidget {
   final bool picking;
 
   Future<void> create(BuildContext context) async {
-    final plans = [...diary.visiblePlans, ...diary.planDrafts];
+    final plans = [...diary.visiblePlans, ...diary.newPlanDrafts];
     final names = plans.map((p) => p.name).toSet();
     var n = plans.length + 1;
     while (names.contains('Программа №$n')) {
@@ -169,8 +172,9 @@ class Programs extends StatelessWidget {
               'Удалить «${p.name}», версию №${_number(p)}?',
               _status(p),
               if (pending != null) 'Старт ${stamp(pending)} отменится.',
-              if (diary.active(day)?.id == p.id &&
-                  diary.active(day + 1)?.id == p.id)
+              if (diary.editFor(p) != null) 'Несохранённые изменения удалятся.',
+              if (diary.active(day)?.programId == p.programId &&
+                  diary.active(day + 1)?.programId == p.programId)
                 'С завтрашнего дня программа отключится.',
               'История и план на сегодня сохранятся.',
             ].join('\n'),
@@ -193,7 +197,7 @@ class Programs extends StatelessWidget {
         ? const <Day>[]
         : (diary.schedule.keys.where((d) => d > now).toList()..sort());
     final plans = diary.visiblePlans;
-    final drafts = picking ? const <Plan>[] : diary.planDrafts;
+    final drafts = picking ? const <Plan>[] : diary.newPlanDrafts;
 
     void open(Plan plan, {bool draft = false}) {
       if (picking) {
@@ -205,6 +209,7 @@ class Programs extends StatelessWidget {
 
     Widget card(Plan plan, {bool draft = false}) {
       final count = plan.days.length;
+      final edit = draft || picking ? null : diary.editFor(plan);
       final deletion = draft ? 'Удалить черновик' : 'Удалить программу';
       return box(
         Column(
@@ -227,14 +232,35 @@ class Programs extends StatelessWidget {
                   PopupMenuButton<String>(
                     tooltip: 'Действия · ${plan.name}',
                     icon: const Icon(Icons.more_horiz),
-                    onSelected: (v) => v == 'open'
-                        ? open(plan, draft: draft)
-                        : discard(context, plan, draft: draft),
+                    onSelected: (v) async {
+                      if (v == 'open') {
+                        open(plan, draft: draft);
+                      } else if (v == 'undo' && edit != null) {
+                        if (await confirm(
+                          context,
+                          'Отменить несохранённые изменения в «${plan.name}»?',
+                          yes: 'Отменить изменения',
+                        )) {
+                          await store.change(
+                            (j) => j.planDrafts.removeWhere(
+                              (d) => d.id == edit.id,
+                            ),
+                          );
+                        }
+                      } else {
+                        await discard(context, plan, draft: draft);
+                      }
+                    },
                     itemBuilder: (_) => [
                       const PopupMenuItem(
                         value: 'open',
                         child: Text('Изменить'),
                       ),
+                      if (edit != null)
+                        const PopupMenuItem(
+                          value: 'undo',
+                          child: Text('Отменить изменения'),
+                        ),
                       PopupMenuItem(
                         value: 'delete',
                         child: Text(
@@ -255,8 +281,9 @@ class Programs extends StatelessWidget {
                 ?plan.goal?.title,
                 '$count ${plural(count, 'день', 'дня', 'дней')}',
               ].join(' · '),
-              color: plan == active ? green : muted,
+              color: plan.programId == active?.programId ? green : muted,
             ),
+            if (edit != null) label('Есть изменения', color: orange),
             if (count > 0) ...[
               gap(9),
               label(
@@ -424,10 +451,9 @@ class _PlanEditorState extends State<PlanEditor> {
   _Draft prepareDraft() {
     final original = widget.original;
     if (widget.draft) return _Draft(original);
-    final copy = original.version();
-    if (_number(original) == 0) return _Draft(copy);
-    copy.createdAt = original.createdAt;
-    return _Draft(copy, original: original);
+    if (_number(original) == 0) return _Draft(original.version());
+    final edit = diary.editFor(original);
+    return _Draft(original.editDraft(id: edit?.id), original: original);
   }
 
   late final name = TextEditingController(text: draft.current.name);
@@ -463,7 +489,7 @@ class _PlanEditorState extends State<PlanEditor> {
       _DetailsForm(p, create: false, draft: draft),
     );
     if (mounted && saved == -1) {
-      close(context);
+      close(context, diary.currentPlan(p.id));
       hint('Копия сохранена');
       return;
     }
@@ -496,7 +522,7 @@ class _PlanEditorState extends State<PlanEditor> {
     await push(context, _DayPage(draft, day));
   }
 
-  Future<void> save(bool activate) async {
+  Future<void> save({required bool activate}) async {
     if (saving) return;
     final plan = edited();
     if (plan == null) return;
@@ -526,37 +552,72 @@ class _PlanEditorState extends State<PlanEditor> {
         context,
         _Activation(
           plan,
-          savedId: saved ? original.id : null,
+          savedId: draft.original?.id,
+          edited: draft.original != null && !saved,
           prefill:
-              original.cycle == null &&
+              plan.cycle == null &&
                   (diary.hasSchedule(original) || templates.contains(original))
-              ? original.days.keys.toSet()
+              ? plan.days.keys.toSet()
               : const {},
         ),
       );
       if (mounted && result != null) {
-        close(context);
+        close(context, diary.active(result));
         hint(
           result == today()
               ? 'Программа активна'
               : result == today() + 1
-              ? 'Новая программа начнётся завтра'
+              ? 'Расписание изменится завтра'
               : 'Программа начнётся ${stamp(result)}',
         );
       }
       return;
     }
+    final existing = draft.original;
+    final day = today();
+    if (existing != null) {
+      final conflicts = diary.conflictingTransfers(existing, plan, day);
+      if (conflicts.isNotEmpty &&
+          !await confirm(
+            context,
+            'После изменения программы отменятся переносы на ${conflicts.map(stamp).join(', ')}. Сохранить изменения?',
+            yes: 'Сохранить',
+          )) {
+        return;
+      }
+      if (!mounted) return;
+      if (day != today()) {
+        hint('Дата изменилась. Проверьте расписание и сохраните ещё раз.');
+        return;
+      }
+    }
     setState(() => saving = true);
-    final ok = await store.change(
-      (j) => j.finishPlan(plan, today(), select: false),
-    );
+    late final Plan result;
+    final ok = await store.change((j) {
+      if (existing == null) {
+        j.finishPlan(plan, day, select: false);
+        result = plan;
+      } else {
+        result = j.updatePlan(existing.id, plan, day);
+      }
+    });
     if (!mounted) return;
     if (!ok) {
       setState(() => saving = false);
       return;
     }
-    close(context);
-    hint('Версия сохранена');
+    close(context, result);
+    final tomorrow =
+        diary.active(day)?.programId == result.programId &&
+        diary.active(day)?.id != result.id &&
+        diary.active(day + 1)?.id == result.id;
+    hint(
+      existing == null
+          ? 'Программа сохранена'
+          : tomorrow
+          ? 'Изменения вступят в силу завтра'
+          : 'Изменения сохранены',
+    );
   }
 
   Future<void> removeDay(int d) async {
@@ -581,16 +642,20 @@ class _PlanEditorState extends State<PlanEditor> {
     final unchanged =
         existing && draft.unchanged(p.copy()..name = name.text.trim());
     final active = diary.active(today());
-    final activeNumber = active == null ? 0 : _number(active);
+    final activeHere = existing && active?.programId == original.programId;
+    final changed = existing && !unchanged;
+    final scheduled = existing && diary.hasSchedule(original);
+    final scheduleAction =
+        activeHere || diary.pendingStart(original.id, today()) != null
+        ? 'Изменить расписание'
+        : 'Активировать';
     final state = widget.draft
         ? 'Черновик'
         : !existing
         ? 'Шаблон'
         : unchanged
         ? 'Версия №${_number(original)} · ${_status(original)}'
-        : activeNumber == 0
-        ? 'Новая версия'
-        : 'Новая версия · действует №$activeNumber';
+        : 'Есть изменения';
     final created = widget.draft || existing ? p.createdAt : null;
     return page(
       'Редактор программы',
@@ -630,10 +695,7 @@ class _PlanEditorState extends State<PlanEditor> {
                 label(p.goal!.title, color: AppColors.text, size: 16),
               ],
               gap(Space.inset),
-              label(
-                state,
-                color: unchanged && active?.id == original.id ? green : muted,
-              ),
+              label(state, color: unchanged && activeHere ? green : muted),
               if (created != null) ...[
                 gap(Space.inset),
                 label(
@@ -664,6 +726,9 @@ class _PlanEditorState extends State<PlanEditor> {
                   p,
                   d,
                   i,
+                  subtitle: scheduled && p.cycle == null
+                      ? '${week[d - 1]} · ${_exerciseCount(p.days[d]!.length)}'
+                      : null,
                   onTap: () => openDay(d),
                   trailing: PopupMenuButton<String>(
                     tooltip: 'Действия · ${p.dayName(d)}',
@@ -746,12 +811,12 @@ class _PlanEditorState extends State<PlanEditor> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextButton(
-                  onPressed: saving ? null : () => save(false),
+                  onPressed: saving ? null : () => save(activate: changed),
                   child: Text(
-                    unchanged
+                    changed
+                        ? scheduleAction
+                        : unchanged
                         ? 'Закрыть'
-                        : existing
-                        ? 'Сохранить как новую версию'
                         : 'Сохранить программу',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.text, fontSize: 16),
@@ -759,13 +824,11 @@ class _PlanEditorState extends State<PlanEditor> {
                 ),
                 gap(14),
                 action(
-                  unchanged && active?.id == original.id
-                      ? 'Изменить расписание'
-                      : 'Активировать',
-                  saving ? null : () => save(true),
+                  changed ? 'Сохранить изменения' : scheduleAction,
+                  saving ? null : () => save(activate: !changed),
                   accent: true,
                   fontSize: 17,
-                  icon: Icons.calendar_month_outlined,
+                  icon: changed ? Icons.check : Icons.calendar_month_outlined,
                 ),
               ],
             )

@@ -108,7 +108,7 @@ final _sections = [
 
 Iterable<_Result> _journalResults() sync* {
   for (final (plans, kind, draft) in [
-    (diary.planDrafts.reversed, 'Черновик', true),
+    (diary.newPlanDrafts.reversed, 'Черновик', true),
     (diary.visiblePlans.reversed, 'Моя программа', false),
     (templates, 'Шаблон', false),
   ]) {

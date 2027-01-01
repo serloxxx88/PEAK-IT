@@ -134,15 +134,20 @@ class _ExerciseViewState extends State<_ExerciseView> {
 
   Iterable<_Previous> get earlier {
     final s = session;
-    return diary.previousMoves(move.ex, s.day, s.start, exclude: s.id).where((
-      p,
-    ) {
-      if (!sameDay) return true;
-      final other = p.session;
-      int dayKey(Session w) =>
-          w.setup?.weekday ?? diary.slot(w.day)?.dayKey ?? date(w.day).weekday;
-      return other.source == s.source && dayKey(other) == dayKey(s);
-    });
+    final previous = diary.previousMoves(
+      move.ex,
+      s.day,
+      s.start,
+      exclude: s.id,
+    );
+    if (!sameDay) return previous;
+    final ids = diary.programIds;
+    String? program(Session w) => ids[w.source] ?? w.source;
+    int dayKey(Session w) =>
+        w.setup?.weekday ?? diary.slot(w.day)?.dayKey ?? date(w.day).weekday;
+    return previous.where(
+      (p) => program(p.session) == program(s) && dayKey(p.session) == dayKey(s),
+    );
   }
 
   String blockId(_Previous p) =>

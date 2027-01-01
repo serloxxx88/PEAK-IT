@@ -604,11 +604,14 @@ class _StatisticsState extends State<StatisticsScreen> {
         : period == 0
         ? 0
         : end - period + 1;
+    // Recorded sessions keep the exact plan they used, even after edits.
+    final programIds = diary.programIds;
+    String? programOf(Session w) => programIds[w.source] ?? w.source;
     final scope = diary.history.where(
       (w) =>
           w.day >= begin &&
           w.day <= end &&
-          (program == null || program == w.source),
+          (program == null || program == programOf(w)),
     );
     final list = scope
         .where(
@@ -660,7 +663,7 @@ class _StatisticsState extends State<StatisticsScreen> {
         final slot = diary.slot(day);
         if (slot == null ||
             diary.stopped(day) ||
-            program != null && slot.plan.id != program) {
+            program != null && slot.plan.programId != program) {
           continue;
         }
         if (linked.contains(day)) {
@@ -670,15 +673,14 @@ class _StatisticsState extends State<StatisticsScreen> {
         }
       }
     }
+    final used = diary.history.map(programOf).toSet();
     final sources = [
-      ...diary.plans.where(
-        (p) =>
-            !diary.deletedPlans.contains(p.id) ||
-            diary.history.any((w) => w.source == p.id),
+      ...diary.latestPlans.where(
+        (p) => !diary.deletedPlans.contains(p.id) || used.contains(p.programId),
       ),
-      ...templates.where((p) => diary.history.any((w) => w.source == p.id)),
+      ...templates.where((p) => used.contains(p.id)),
     ];
-    final selected = sources.where((p) => p.id == program).firstOrNull;
+    final selected = sources.where((p) => p.programId == program).firstOrNull;
     final divider = Divider(
       height: 1,
       indent: _filterInset,
@@ -714,7 +716,7 @@ class _StatisticsState extends State<StatisticsScreen> {
                   ? '${p.name} · №${diary.visiblePlans.indexOf(p) + 1}'
                   : p.name,
               () {
-                setState(() => program = p.id);
+                setState(() => program = p.programId);
                 close(c);
               },
             ),

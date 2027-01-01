@@ -179,14 +179,27 @@ class _WorkoutSetupState extends State<WorkoutSetup> {
   Future<void> chooseWeekday() async {
     final current = plan;
     if (current == null) return;
+    final wasCurrent = diary.currentPlan(current.id) == current;
     final selected = await push<_DayChoice>(context, _ChooseDay(current));
-    if (selected == null || !mounted) return;
-    setState(() {
-      autoSelect = false;
-      plan = selected.plan;
-      weekday = selected.weekday;
-      error = null;
-    });
+    if (!mounted) return;
+    if (selected != null) {
+      setState(() {
+        autoSelect = false;
+        plan = selected.plan;
+        weekday = selected.weekday;
+        error = null;
+      });
+    } else if (autoSelect) {
+      setState(selectSlot);
+    } else if (wasCurrent && widget.initial?.source != current.id) {
+      // Returning after an edit must not switch a booking or a historic slot.
+      final latest = diary.currentPlan(current.id);
+      if (latest == null || latest == current) return;
+      setState(() {
+        plan = latest;
+        if (!latest.days.containsKey(weekday)) weekday = null;
+      });
+    }
   }
 
   WorkoutSeed get seed => WorkoutSeed(
@@ -581,17 +594,15 @@ class _ChooseDay extends StatefulWidget {
 class _ChooseDayState extends State<_ChooseDay> {
   late Plan plan = widget.plan;
 
-  Future<void> editCopy() async {
-    final previous = diary.plans.length;
-    await push(context, PlanEditor(plan));
-    if (mounted && diary.plans.length > previous) {
-      setState(() => plan = diary.plans.last);
-    }
+  Future<void> editProgram(Plan editable) async {
+    final updated = await push<Plan>(context, PlanEditor(editable));
+    if (mounted && updated != null) setState(() => plan = updated);
   }
 
   @override
   Widget build(BuildContext context) {
     final days = plan.days.keys.toList()..sort();
+    final editable = diary.currentPlan(plan.id);
     return page('Выбор дня', [
       Row(
         children: [
@@ -615,11 +626,11 @@ class _ChooseDayState extends State<_ChooseDay> {
         indent: 14 + Space.touch + Space.page,
         colors: AppColors.calendarGradient,
       ),
-      if (days.length < 7) ...[
+      if ((editable ?? plan).days.length < 7) ...[
         gap(12),
         action(
-          'Добавить день в новой версии',
-          editCopy,
+          editable == null ? 'Добавить день в копии' : 'Добавить день',
+          () => editProgram(editable ?? plan),
           icon: Icons.add,
           primary: false,
           background: AppColors.panel,

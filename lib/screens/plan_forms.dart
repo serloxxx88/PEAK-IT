@@ -145,6 +145,7 @@ class _DetailsForm extends StatefulWidget {
 
 class _DetailsFormState extends State<_DetailsForm> {
   late final plan = widget.plan.copy();
+  late int? weekday = widget.day;
   bool get isDay => widget.day != null;
   late final info = !isDay
       ? plan.info
@@ -190,7 +191,7 @@ class _DetailsFormState extends State<_DetailsForm> {
     final result = plan.copy();
     if (isDay) {
       result.setDay(
-        widget.day!,
+        weekday!,
         info.copy(),
         previous: widget.create ? null : widget.day,
       );
@@ -208,7 +209,7 @@ class _DetailsFormState extends State<_DetailsForm> {
         : await draft.persist(result);
     if (!mounted) return;
     if (ok) {
-      close(context, copy ? -1 : widget.day ?? 0);
+      close(context, copy ? -1 : weekday ?? 0);
     } else {
       setState(() => busy = false);
     }
@@ -262,6 +263,7 @@ class _DetailsFormState extends State<_DetailsForm> {
 
   @override
   Widget build(BuildContext context) {
+    final original = widget.draft?.original;
     final button = !widget.create
         ? 'Сохранить'
         : isDay
@@ -289,6 +291,21 @@ class _DetailsFormState extends State<_DetailsForm> {
               },
             ),
             gap(Space.field),
+            if (isDay &&
+                widget.create &&
+                plan.cycle == null &&
+                original != null &&
+                diary.hasSchedule(original)) ...[
+              label('День недели'),
+              gap(Space.inset),
+              GlassSegments<int>(
+                options: {for (final (i, name) in week.indexed) i + 1: name},
+                value: weekday,
+                disabled: plan.days.keys.toSet(),
+                onChanged: (v) => setState(() => weekday = v),
+              ),
+              gap(Space.field),
+            ],
             field(description, 'Краткое описание', lines: 2),
             gap(),
             if (!isDay) ...[

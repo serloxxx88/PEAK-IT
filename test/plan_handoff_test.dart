@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:peakit/domain/workout_markers.dart';
 import 'package:peakit/screens/plans.dart';
 import 'package:peakit/screens/home_screen.dart';
+import 'package:peakit/screens/statistics_screen.dart';
 import 'package:peakit/screens/workout_day_sheet.dart';
 import 'package:peakit/screens/workout_setup.dart';
 import 'package:peakit/ui.dart';
@@ -51,6 +52,108 @@ void main() {
   Move press() => Move(bench, target: 3, goal: 8);
   setUp(() {
     store.data = Journal();
+  });
+
+  testWidgets('Фильтр программы объединяет занятия до и после изменения', (
+    t,
+  ) async {
+    final old = Plan('Старое название', {
+      key: [Move(bench)],
+    });
+    void record(Day day, Plan plan) {
+      diary.history.add(
+        Session(
+          day,
+          [
+            Move(bench, sets: [Entry(g: 40000, reps: 6)]),
+          ],
+          plan: plan.id,
+          start: day * millis,
+          end: day * millis + 60000,
+        ),
+      );
+    }
+
+    diary.activate(old, d - 7);
+    record(d - 7, old);
+    final latest = diary.updatePlan(old.id, old.version()..name = 'Жим', d);
+    record(d, latest);
+    expect(diary.history.every(diary.passed), isTrue);
+    await show(t, const StatisticsScreen(standalone: true));
+    await tap(t, find.text('Все программы'));
+    expect(find.textContaining(old.name), findsNothing);
+    await tap(t, find.text('Жим · №1'));
+    await t.scrollUntilVisible(find.text('Выполнение плана'), 250);
+    expect(find.text('2 из 2'), findsOneWidget);
+    final row = find
+        .ancestor(of: find.text('Тренировок'), matching: find.byType(Row))
+        .first;
+    expect(find.descendant(of: row, matching: find.text('2')), findsOneWidget);
+    diary.deletePlan(latest.id, d);
+    await t.pumpWidget(const SizedBox.shrink());
+    await show(t, const StatisticsScreen(standalone: true));
+    await tap(t, find.text('Все программы'));
+    expect(find.textContaining(old.name), findsNothing);
+    expect(find.text('Жим · удалена'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Перенесённое занятие открывает для правок актуальную программу',
+    (t) async {
+      final from = d - 1, to = d + 1;
+      final old = Plan('Старое название', {
+        date(from).weekday: [press()],
+      });
+      diary
+        ..activate(old, from)
+        ..transfers[from] = to;
+      final latest = diary.updatePlan(old.id, old.version()..name = 'Жим', d);
+      expect(diary.slot(to)!.plan.id, old.id);
+      await openDay(t, to);
+      await tap(t, find.byTooltip('По плану · День №1 · Действия'));
+      await tap(t, find.text('Изменить программу'));
+      expect(
+        t.widget<PlanEditor>(find.byType(PlanEditor)).original.id,
+        latest.id,
+      );
+      expect(diary.transfers[from], to);
+    },
+  );
+
+  testWidgets('Выбор дня обновляется после правки программы без копирования', (
+    t,
+  ) async {
+    final plan = Plan('Первое название', {
+      key: [press()],
+    });
+    diary.plans.add(plan);
+    WorkoutSeed? started;
+    await show(
+      t,
+      WorkoutSetup(
+        day: d,
+        planned: false,
+        onConfirm: (_, seed) async {
+          started = seed;
+          return false;
+        },
+      ),
+    );
+    await tap(t, find.text('Без программы'));
+    await tap(t, find.text(plan.name));
+    await tap(t, find.text('День №1'));
+    await tap(t, find.text('Добавить день'));
+    await t.enterText(find.byType(TextField), 'Жим');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Сохранить изменения'));
+    expect(find.text('Жим'), findsOneWidget);
+    await back(t);
+    expect(find.text('Жим'), findsOneWidget);
+    await tap(t, find.text('День №1'));
+    await tap(t, find.text('День №1'));
+    await tap(t, find.text('Начать тренировку'));
+    expect(started!.source, plan.id);
+    expect(diary.visiblePlans.single.name, 'Жим');
   });
 
   testWidgets(

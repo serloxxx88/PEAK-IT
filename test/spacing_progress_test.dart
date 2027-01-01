@@ -180,7 +180,12 @@ void main() {
     await show(t, const Measurements());
     expect(t.getTopLeft(row('Масса тела')).dy, 96);
     expect(t.getTopLeft(find.byType(Trend)).dy, 169);
-    expect(t.getTopLeft(row(stamp(day))).dy, closeTo(489, 2));
+    // At a year boundary the chart axis also shows the full date.
+    final measurement = find.ancestor(
+      of: find.text(stamp(day)),
+      matching: find.byWidgetPredicate((w) => w is InkWell && w.onTap != null),
+    );
+    expect(t.getTopLeft(measurement).dy, closeTo(489, 2));
     await show(t, const Settings());
     expect(t.getTopLeft(row('Фон')).dy, closeTo(134, 2));
     final outlines = find.widgetWithText(ListTile, 'Обводка карточек');

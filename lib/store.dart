@@ -77,6 +77,7 @@ class DiaryStore extends ChangeNotifier {
     meta['body'],
     meta['plans'],
     meta['schedule'],
+    meta['cycleOrigins'],
     meta['transfers'],
     meta['breaks'],
   ]);
