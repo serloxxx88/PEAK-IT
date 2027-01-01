@@ -2,8 +2,8 @@ name: PEAK-IT RuStore Release
 on:
   workflow_dispatch:
     inputs:
-      package_check:
-        description: Только для проверки com.peakit.app в RuStore, без публикации
+      verify_only:
+        description: Только проверить подпись без APK и резерва номера
         type: boolean
         default: false
 
@@ -15,8 +15,38 @@ permissions:
   contents: read
 
 jobs:
+  verify-signing:
+    if: github.ref == 'refs/heads/beta' && inputs.verify_only
+    runs-on: ubuntu-24.04
+    environment: beta-signing
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Проверить сертификат и подписать пробный архив
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.PEAKIT_V1_ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$(cat android/application-id.txt)" = com.peakit.app
+          export PEAKIT_ANDROID_KEYSTORE
+          PEAKIT_ANDROID_KEYSTORE="$(mktemp --tmpdir="$RUNNER_TEMP")"
+          trap 'rm -f -- "$PEAKIT_ANDROID_KEYSTORE" "$RUNNER_TEMP/probe.jar"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PEAKIT_ANDROID_KEYSTORE"
+          unset ANDROID_KEYSTORE_BASE64
+          python3 tool/check_release_signer.py --keystore
+          jar cf "$RUNNER_TEMP/probe.jar" android/application-id.txt
+          jarsigner -keystore "$PEAKIT_ANDROID_KEYSTORE" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -keypass:env ANDROID_KEY_PASSWORD "$RUNNER_TEMP/probe.jar" "$ANDROID_KEY_ALIAS"
+          jarsigner -verify "$RUNNER_TEMP/probe.jar"
+
   reserve:
-    if: github.ref == 'refs/heads/beta' && !github.event.deleted
+    if: github.ref == 'refs/heads/beta' && !inputs.verify_only && !github.event.deleted
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -34,7 +64,7 @@ jobs:
 
   rustore:
     needs: reserve
-    if: github.ref == 'refs/heads/beta'
+    if: github.ref == 'refs/heads/beta' && !inputs.verify_only
     runs-on: ubuntu-latest
     environment: beta-signing
     timeout-minutes: 45
@@ -66,20 +96,14 @@ jobs:
           flutter analyze --no-pub
           flutter test --no-pub
 
-      - name: Подставить проверочный ID только в копии runner
-        if: inputs.package_check
-        run: |
-          test "$(cat android/application-id.txt)" = com.example.peakit
-          printf '%s\n' com.peakit.app > android/application-id.txt
-
       - name: Собрать release APK и проверить подпись и версию
         id: apk
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.PEAKIT_V1_ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEY_PASSWORD }}
           PEAKIT_RUSTORE: "true"
         run: |
           python3 tool/beta_telegram.py verify-reservation rustore
@@ -95,6 +119,7 @@ jobs:
           trap 'rm -f -- "$PEAKIT_ANDROID_KEYSTORE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PEAKIT_ANDROID_KEYSTORE"
           unset ANDROID_KEYSTORE_BASE64
+          test "$(cat android/application-id.txt)" = com.peakit.app
           python3 tool/check_release_signer.py --keystore
 
           # Flutter регенерирует список плагинов для release во время pub get.
@@ -111,9 +136,6 @@ jobs:
             exit 1
           fi
           package="$(git show HEAD:android/application-id.txt)"
-          if [[ "${{ inputs.package_check }}" == true ]]; then
-            package=com.peakit.app
-          fi
           if ! grep -Fq "package: name='$package' versionCode='$BUILD_NUMBER' versionName='$PUBLIC_NAME'" <<< "$badging"; then
             echo 'Версия в манифесте APK отличается от рассчитанной.' >&2
             exit 1
@@ -123,7 +145,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: artifact
         with:
-          name: PEAK-IT-RuStore-${{ inputs.package_check && 'CHECK-com.peakit.app-' || '' }}${{ needs.reserve.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: PEAK-IT-RuStore-${{ needs.reserve.outputs.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/app/outputs/flutter-apk/app-rustore-release.apk
           if-no-files-found: error
           compression-level: 0

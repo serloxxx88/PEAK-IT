@@ -1,10 +1,10 @@
 # Перенос PEAK-IT между пакетами Android
 
-**Смена пакетов отложена.** Действуют `com.example.peakit` и `com.example.peakit.debug`. Целевые имена — `com.peakit.app` для Telegram Beta и RuStore, `com.peakit.app.debug` для QA Debug, Profile и Release.
+Для Telegram Beta и RuStore действует `com.peakit.app`, для QA Debug, Profile и Release — `com.peakit.app.debug`. Прежние пакеты `com.example.peakit` и `com.example.peakit.debug` сохраняют собственные дневники.
 
-## До смены
+## До переноса данных
 
-1. Подтвердите доступность основного `com.peakit.app` для владельца через [Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console) и [RuStore](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/app-publication). Сохраните дату и результат без ключей и паролей. Для проверки используйте отдельный артефакт `CHECK-com.peakit.app` из ручной сборки RuStore с флагом `package_check`. Не отправляйте его на модерацию или публикацию. Регистрация локальной QA `com.peakit.app.debug` не блокирует переход. Дождитесь отдельной команды владельца на смену ID.
+1. 01.01.2027 на эмуляторе PeakIT проверено обновление Beta №64 → RuStore №65 с сохранением замера. RuStore Console обработала APK №65 без ошибки подписи. Владелец утвердил переход. Перед публичным выпуском проверьте регистрацию в [Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console) и результат модерации RuStore. Обе проверки пока открыты.
 2. Запишите локально список дневников в каждой установке. Учитывайте гостя и каждый аккаунт отдельно. Проверьте возможность повторного входа до выхода из текущего профиля. Пароли в ZIP не входят. Для каждой пары «установка и профиль» используйте отдельную папку вне проекта, с доступом только владельцу. ZIP содержит личные данные без шифрования.
 3. Завершите активные таймеры, дождитесь сохранения. В профиле старой версии создайте резервную копию ZIP. CSV для переноса не подходит. Не редактируйте исходник после экспорта. Если дневник изменился, сделайте новый комплект копий.
 4. На компьютере из корня проекта выполните команду для каждого ZIP. Папка назначения должна быть новой, её родитель должен существовать.

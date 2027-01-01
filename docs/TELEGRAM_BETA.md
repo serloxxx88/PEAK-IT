@@ -12,24 +12,17 @@
 
 | Окружение | GitHub Secret | Значение |
 | --- | --- | --- |
-| `beta-signing` | `ANDROID_KEYSTORE_BASE64` | Хранилище релизного ключа JKS или PKCS12 целиком в Base64 |
-| `beta-signing` | `ANDROID_KEYSTORE_PASSWORD` | Пароль хранилища |
-| `beta-signing` | `ANDROID_KEY_ALIAS` | Псевдоним ключа подписи |
-| `beta-signing` | `ANDROID_KEY_PASSWORD` | Пароль ключа. Для PKCS12 обычно совпадает с паролем хранилища |
+| `beta-signing` | `PEAKIT_V1_ANDROID_KEYSTORE_BASE64` | Хранилище релизного ключа JKS или PKCS12 целиком в Base64 |
+| `beta-signing` | `PEAKIT_V1_ANDROID_KEYSTORE_PASSWORD` | Пароль хранилища |
+| `beta-signing` | `PEAKIT_V1_ANDROID_KEY_ALIAS` | Псевдоним ключа подписи |
+| `beta-signing` | `PEAKIT_V1_ANDROID_KEY_PASSWORD` | Пароль ключа. Для PKCS12 обычно совпадает с паролем хранилища |
 | `beta-telegram` | `TELEGRAM_BOT_TOKEN` | Токен бота от `@BotFather` |
 | `beta-telegram` | `TELEGRAM_API_ID` | Числовой ID приложения Telegram для режима `local` |
 | `beta-telegram` | `TELEGRAM_API_HASH` | Хеш приложения Telegram для режима `local` |
 | `beta-telegram` | `TELEGRAM_CHAT_ID` | Числовой ID группы со знаком минус |
 | `beta-telegram` | `TELEGRAM_MESSAGE_THREAD_ID` | Числовой ID отдельной темы. Секрет необязателен |
 
-Если у проекта ещё нет релизного ключа, создайте его вне репозитория. Например, `keytool -genkeypair -storetype PKCS12 -keystore <путь-к-хранилищу> -alias peakit-beta -keyalg RSA -keysize 2048 -validity 10000` запросит пароль интерактивно. В PowerShell можно передать содержимое хранилища в GitHub Secrets через `gh`, без вывода Base64 в терминал.
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\secure\peakit-beta.p12')) |
-    gh secret set ANDROID_KEYSTORE_BASE64 --env beta-signing
-```
-
-Для обновлений нужен тот же сертификат. Участникам, установившим старую бету с отладочной подписью, при переходе на релизный ключ нужно сначала экспортировать ZIP-копию дневника, затем установить подписанную бету после удаления старой и восстановить данные из копии. [Подпись Android-приложений](https://developer.android.com/studio/publish/app-signing)
+Для `com.peakit.app` используйте [постоянный ключ](RELEASE_SIGNING.md). Из прежней установки `com.example.peakit` перенесите каждый дневник по [инструкции](ANDROID_MIGRATION.md). Не удаляйте старую установку.
 
 ### Необязательные переменные Actions
 

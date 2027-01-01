@@ -81,10 +81,10 @@ jobs:
         id: apk
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.PEAKIT_V1_ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.PEAKIT_V1_ANDROID_KEY_PASSWORD }}
           BUILD_NAME: ${{ needs.reserve.outputs.version }}
           PUBLIC_NAME: ${{ needs.reserve.outputs.public_name }}
           BUILD_NUMBER: ${{ needs.reserve.outputs.number }}
@@ -104,6 +104,7 @@ jobs:
           trap 'rm -f -- "$PEAKIT_ANDROID_KEYSTORE"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PEAKIT_ANDROID_KEYSTORE"
           unset ANDROID_KEYSTORE_BASE64
+          test "$(cat android/application-id.txt)" = com.peakit.app
           python3 tool/check_release_signer.py --keystore
 
           # Flutter регенерирует список плагинов для release во время pub get.

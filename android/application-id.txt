@@ -1,1 +1,1 @@
-com.example.peakit
+com.peakit.app

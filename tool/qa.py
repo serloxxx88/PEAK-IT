@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "android/application-id.txt").read_text(encoding="utf-8").strip()
-if APP not in {"com.example.peakit", "com.peakit.app"}:
+if APP != "com.peakit.app":
     raise RuntimeError("Unknown PEAK-IT application ID.")
 PACKAGE = APP + ".debug"
 

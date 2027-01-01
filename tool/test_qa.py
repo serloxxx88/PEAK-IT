@@ -23,9 +23,12 @@ class QaTest(unittest.TestCase):
             phone.assert_not_called()
 
     def test_reject_personal_apk(self):
-        with patch.object(qa, "run", return_value="package: name='com.example.peakit' versionCode='52' versionName='0.1-beta'"):
-            with self.assertRaisesRegex(RuntimeError, "package"):
-                qa.inspect("test.apk", Path("."), "java")
+        self.assertEqual(qa.PACKAGE, "com.peakit.app.debug")
+        for package in ("com.peakit.app", "com.example.peakit", "com.example.peakit.debug"):
+            info = f"package: name='{package}' versionCode='64' versionName='0.2-beta'"
+            with self.subTest(package=package), patch.object(qa, "run", return_value=info):
+                with self.assertRaisesRegex(RuntimeError, "package"):
+                    qa.inspect("test.apk", Path("."), "java")
 
     def test_no_downgrade_or_resign(self):
         old = (52, "beta", "key")

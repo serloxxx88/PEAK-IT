@@ -1,4 +1,4 @@
-"""Pin the public release certificate from the verified Telegram APK #61."""
+"""Pin the public release certificate for com.peakit.app (Beta #64 and RuStore #65)."""
 import hashlib
 import os
 from pathlib import Path
@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-APPROVED = "c4528f00220c9225caf0204d69b3a09f16257be5886c60651344d70ea8db165d"
+APPROVED = "209daffc19d6049da7d809151fdc590a1d1418626074f054c4e1e7d137055629"
 
 
 def check_signers(report):
@@ -23,7 +23,7 @@ def check_keystore():
         "-alias", os.environ["ANDROID_KEY_ALIAS"],
     ], capture_output=True)
     if result.returncode or hashlib.sha256(result.stdout).hexdigest() != APPROVED:
-        raise SystemExit("Signing certificate unavailable or different from PEAK-IT #61.")
+        raise SystemExit("Signing certificate unavailable or different from the approved com.peakit.app signer.")
 
 
 def check_apk(apk):
